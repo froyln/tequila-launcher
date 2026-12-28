@@ -195,8 +195,13 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 | Quilt | `meta.quiltmc.org/v3` | Same shape as Fabric |
 | NeoForge | `maven.neoforged.net` | Installer jar with `install_profile.json`: download libraries, then run its processors in Java to patch the client |
 | Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions only bring a version file (`oldInstaller`). Before 1.13 it refuses to run as the demo |
+| LiteLoader | A table in `liteloader.go` | One jar on top of launchwrapper and ASM, started with a tweak class |
 
 MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself (`installer.go`). They are deterministic, so their output goes in `libraries/` and is shared by every instance.
+
+LiteLoader ended in 2017 and its download site answers with errors, but its author's Maven repository still has the files. Files there can be replaced, and some were in 2026. So the last build of each version is fixed by its SHA-1, and only the six versions of Minecraft are offered whose file is the same in a second, independent collection: 1.10, 1.11, 1.11.2, 1.12, 1.12.1 and 1.12.2.
+
+LiteLoader, and Forge before 1.13, also load mods from a folder with the version of the game, such as `mods/1.12.2`. `Dir.ModFolders` tells where to look, and the list of mods names such files with that folder. LiteLoader's own mods end in `.litemod`.
 
 **Built.** An instance without a loader version gets one when it is played first: the one Forge recommends, or else the newest that is not a beta. It is written to `instance.json`, so an instance does not change by itself later. Changing the Minecraft version or the loader clears it.
 
@@ -222,7 +227,7 @@ A pack can also come from a file on the computer (**Built** in `packfile.go`). T
 
 `Copy` builds the new instance in a hidden folder, like all others. Where the file system can, as on Btrfs, the system shares the data of both copies, so they take no extra space. The size alone does not tell whether there is room, so the free space is checked before each file, and copying stops when less than 1 GB is left. Links are replaced with what they lead to, because a copied link would let the game change the original.
 
-Modrinth is then asked for the SHA-1 of the mods, resource packs and shaders, so that they get their names and can be updated. Java settings, icons, and the link to a modpack do not come along. Parts that Tequila-Launcher cannot start, such as LiteLoader, are named before the import.
+Modrinth is then asked for the SHA-1 of the mods, resource packs and shaders, so that they get their names and can be updated. Java settings, icons, and the link to a modpack do not come along. Parts that Tequila-Launcher cannot start, such as LiteLoader next to Forge, are named before the import.
 
 ### Updating a modpack without losing settings
 
