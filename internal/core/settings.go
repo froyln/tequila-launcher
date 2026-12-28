@@ -13,8 +13,8 @@ const (
 
 // Settings are the user's launcher-wide preferences.
 type Settings struct {
-	// Hotbar holds instance IDs. An empty string is a free slot.
-	Hotbar [9]string `json:"hotbar"`
+	// Collapsed holds the names of instance groups shown closed.
+	Collapsed []string `json:"collapsed"`
 	// Selected is the instance shown when the launcher opens.
 	Selected string `json:"selected"`
 	// Still keeps the background from following the mouse.

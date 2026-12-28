@@ -55,6 +55,8 @@ type Instance struct {
 	Loader      Loader    `json:"loader"`
 	MemoryMB    int       `json:"memoryMB"`
 	Created     time.Time `json:"created"`
+	// Group is a heading to list the instance under. Empty means none.
+	Group string `json:"group,omitempty"`
 
 	// Scene and Seed choose the block world used as the instance's picture.
 	Scene string `json:"scene"`
@@ -67,19 +69,50 @@ func (d Dir) InstanceDir(id string) string { return filepath.Join(d.Instances(),
 // GameDir returns the folder the game runs in: mods, configs and saves.
 func (d Dir) GameDir(id string) string { return filepath.Join(d.InstanceDir(id), "minecraft") }
 
+// tidy cleans up the text fields and reports what is wrong with the rest.
+func (in *Instance) tidy() error {
+	in.Name, in.Group = strings.TrimSpace(in.Name), strings.TrimSpace(in.Group)
+	switch {
+	case in.Name == "":
+		return errors.New("the instance needs a name")
+	case in.GameVersion == "":
+		return errors.New("the instance needs a Minecraft version")
+	case !slices.Contains(Loaders, in.Loader):
+		return fmt.Errorf("unknown mod loader %q", in.Loader)
+	case in.MemoryMB < MinMemory || in.MemoryMB > MaxMemory:
+		return fmt.Errorf("memory must be between %d and %d MB", MinMemory, MaxMemory)
+	}
+	return nil
+}
+
 // CreateInstance stores a new instance and its empty game folder. It fills in
 // the ID, format and creation time.
 func (d Dir) CreateInstance(in Instance) (Instance, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	switch {
-	case in.Name == "":
-		return in, errors.New("the instance needs a name")
-	case in.GameVersion == "":
-		return in, errors.New("the instance needs a Minecraft version")
-	case !slices.Contains(Loaders, in.Loader):
-		return in, fmt.Errorf("unknown mod loader %q", in.Loader)
-	case in.MemoryMB < MinMemory || in.MemoryMB > MaxMemory:
-		return in, fmt.Errorf("memory must be between %d and %d MB", MinMemory, MaxMemory)
+	return d.addInstance(in, func(game string) error {
+		for _, sub := range []string{"mods", "config", "saves", "resourcepacks", "shaderpacks"} {
+			if err := os.MkdirAll(filepath.Join(game, sub), 0o755); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// CopyInstance makes a second instance with the same settings and files.
+func (d Dir) CopyInstance(in Instance) (Instance, error) {
+	if err := checkID(in.ID); err != nil {
+		return in, err
+	}
+	from := d.GameDir(in.ID)
+	in.Name += " copy"
+	return d.addInstance(in, func(game string) error { return os.CopyFS(game, os.DirFS(from)) })
+}
+
+// addInstance stores an instance in a new folder. The game folder is made by
+// the given function.
+func (d Dir) addInstance(in Instance, makeGame func(dir string) error) (Instance, error) {
+	if err := in.tidy(); err != nil {
+		return in, err
 	}
 	in.Format = instanceFormat
 	in.Created = time.Now().UTC().Truncate(time.Second)
@@ -96,10 +129,8 @@ func (d Dir) CreateInstance(in Instance) (Instance, error) {
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return in, err
 	}
-	for _, sub := range []string{"mods", "config", "saves", "resourcepacks", "shaderpacks"} {
-		if err := os.MkdirAll(filepath.Join(tmp, "minecraft", sub), 0o755); err != nil {
-			return in, err
-		}
+	if err := makeGame(filepath.Join(tmp, "minecraft")); err != nil {
+		return in, err
 	}
 	if err := WriteJSON(filepath.Join(tmp, "instance.json"), in); err != nil {
 		return in, err
@@ -118,6 +149,21 @@ func (d Dir) CreateInstance(in Instance) (Instance, error) {
 		}
 		return in, os.Rename(tmp, d.InstanceDir(in.ID))
 	}
+}
+
+// SaveInstance stores changes to an existing instance. Its folder keeps its
+// name, so nothing that points there breaks.
+func (d Dir) SaveInstance(in Instance) error {
+	if err := checkID(in.ID); err != nil {
+		return err
+	}
+	if err := in.tidy(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(d.InstanceDir(in.ID)); err != nil {
+		return err
+	}
+	return WriteJSON(filepath.Join(d.InstanceDir(in.ID), "instance.json"), in)
 }
 
 // ListInstances returns the instances sorted by name. Folders that cannot be
@@ -175,11 +221,19 @@ func (d Dir) Contents(id string) (mods, worlds int) {
 	return mods, worlds
 }
 
+// checkID makes sure an ID is a single folder name. Anything else could lead
+// out of the data folder.
+func checkID(id string) error {
+	if id == "" || strings.HasPrefix(id, ".") || filepath.Base(id) != id || !filepath.IsLocal(id) {
+		return fmt.Errorf("invalid instance ID %q", id)
+	}
+	return nil
+}
+
 // DeleteInstance moves an instance to the trash folder and returns where it went.
 func (d Dir) DeleteInstance(id string) (string, error) {
-	// An ID is a single folder name. Anything else could leave the data folder.
-	if id == "" || strings.HasPrefix(id, ".") || filepath.Base(id) != id || !filepath.IsLocal(id) {
-		return "", fmt.Errorf("invalid instance ID %q", id)
+	if err := checkID(id); err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(d.Trash(), 0o755); err != nil {
 		return "", err

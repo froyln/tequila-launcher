@@ -45,6 +45,32 @@ func TestInstanceLifecycle(t *testing.T) {
 		t.Fatalf("counted %d mods and %d worlds", mods, worlds)
 	}
 
+	// A copy takes the files along. Editing it leaves the original alone.
+	c, err := d.CopyInstance(a)
+	if err != nil || c.ID != "sky-pack-copy" {
+		t.Fatalf("copied to %+v, %v", c, err)
+	}
+	if mods, worlds := d.Contents(c.ID); mods != 2 || worlds != 1 {
+		t.Fatalf("the copy has %d mods and %d worlds", mods, worlds)
+	}
+	c.Name, c.Group = "Zoo", " Modded "
+	if err := d.SaveInstance(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Name = " "
+	if d.SaveInstance(c) == nil {
+		t.Fatal("saved an instance without a name")
+	}
+	if d.SaveInstance(Instance{ID: "missing", Name: "x", GameVersion: "1", Loader: Fabric, MemoryMB: 4096}) == nil {
+		t.Fatal("saved an instance that does not exist")
+	}
+	if list, _ := d.ListInstances(); len(list) != 3 || list[0] != a || list[2].Name != "Zoo" || list[2].Group != "Modded" {
+		t.Fatalf("got %+v", list)
+	}
+	if _, err := d.DeleteInstance(c.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	// A damaged instance is reported but does not hide the rest.
 	if err := os.MkdirAll(d.InstanceDir("broken"), 0o755); err != nil {
 		t.Fatal(err)
@@ -67,7 +93,7 @@ func TestInstanceLifecycle(t *testing.T) {
 	}
 }
 
-func TestDeleteRejectsPaths(t *testing.T) {
+func TestRejectsPaths(t *testing.T) {
 	d := Dir(t.TempDir())
 	if err := os.MkdirAll(d.Instances(), 0o755); err != nil {
 		t.Fatal(err)
@@ -75,6 +101,13 @@ func TestDeleteRejectsPaths(t *testing.T) {
 	for _, id := range []string{"", ".", "..", "../instances", "a/b", "/"} {
 		if _, err := d.DeleteInstance(id); err == nil {
 			t.Errorf("DeleteInstance(%q) succeeded", id)
+		}
+		in := Instance{ID: id, Name: "x", GameVersion: "1", Loader: Fabric, MemoryMB: 4096}
+		if _, err := d.CopyInstance(in); err == nil {
+			t.Errorf("CopyInstance(%q) succeeded", id)
+		}
+		if d.SaveInstance(in) == nil {
+			t.Errorf("SaveInstance(%q) succeeded", id)
 		}
 	}
 }
@@ -99,11 +132,11 @@ func TestSettings(t *testing.T) {
 	if err != nil || s.MemoryMB != 4096 {
 		t.Fatalf("defaults: %+v, %v", s, err)
 	}
-	s.Hotbar[2], s.MemoryMB = "sky-pack", 1
+	s.Selected, s.MemoryMB = "sky-pack", 1
 	if err := d.SaveSettings(s); err != nil {
 		t.Fatal(err)
 	}
-	if s, err = d.LoadSettings(); err != nil || s.Hotbar[2] != "sky-pack" || s.MemoryMB != MinMemory {
+	if s, err = d.LoadSettings(); err != nil || s.Selected != "sky-pack" || s.MemoryMB != MinMemory {
 		t.Fatalf("got %+v, %v", s, err)
 	}
 	if err := os.WriteFile(d.settings(), []byte("{"), 0o644); err != nil {
