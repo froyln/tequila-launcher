@@ -33,6 +33,7 @@ var (
 	iconFolder  = icon{icons.FileFolderOpen}
 	iconTrash   = icon{icons.ActionDelete}
 	iconDice    = icon{icons.PlacesCasino}
+	iconGet     = icon{icons.FileFileDownload}
 	iconSearch  = icon{icons.ActionSearch}
 	iconPlus    = icon{icons.ContentAdd}
 	iconMinus   = icon{icons.ContentRemove}

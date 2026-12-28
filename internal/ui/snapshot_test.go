@@ -264,7 +264,7 @@ func TestLibrary(t *testing.T) {
 	if a.modal == nil || l.current().Name != "Beans copy" {
 		t.Fatal("a right click did not open the menu")
 	}
-	l.menu[6].Click() // the panel has a button with the same name
+	l.menu[7].Click() // the panel has a button with the same name
 	s.frame()
 	s.frame()
 	if a.modal == nil || a.modalAt != nil {

@@ -28,8 +28,10 @@ import (
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/launch"
+	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -43,6 +45,7 @@ const (
 	pageSettings
 	pageCount // the pages above have a tab
 	pageForm
+	pageContents
 )
 
 // App is the state of the whole window.
@@ -64,6 +67,7 @@ type App struct {
 	shots    shots
 	discover discover
 	prefs    prefs
+	contents contents
 	form     *instanceForm
 
 	// modal, when set, is drawn above everything and takes all input.
@@ -75,6 +79,9 @@ type App struct {
 
 	runs      map[string]*run // by instance
 	player    player
+	jobs      map[string]*mods.Job // installations under way
+	getMods   func(context.Context, core.Dir, content.Source, core.Instance, []mods.Want, *mods.Job) ([]mods.Item, error)
+	sites     []content.Source // instead of the real ones, for tests
 	startGame func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
 
 	toast   toast
@@ -100,7 +107,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, getMods: mods.Install}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
@@ -167,6 +174,8 @@ func (a *App) refresh() {
 		a.skins.reload(a)
 	case pageShots:
 		a.shots.reload(a)
+	case pageContents:
+		a.contents.reload(a)
 	}
 }
 
@@ -400,6 +409,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		return a.prefs.layout(gtx, a)
 	case pageForm:
 		return a.form.layout(gtx)
+	case pageContents:
+		return a.contents.layout(gtx, a)
 	}
 	return a.library.layout(gtx, a)
 }
@@ -612,7 +623,7 @@ func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, acti
 		a.goTo(page(i))
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	active = a.page == page(i) || a.page == pageForm && page(i) == pageLibrary
+	active = a.page == page(i) || a.page > pageCount && page(i) == pageLibrary
 	fg = mist
 	if active || c.Hovered() || a.page == pageForm && !a.minimal() { // there they lie on a world
 		fg = white

@@ -1,0 +1,186 @@
+package ui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gioui.org/io/key"
+
+	"github.com/froyln/tequila-launcher/internal/content"
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/mods"
+)
+
+// fakeSite has two mods, with two versions each.
+type fakeSite struct{}
+
+var fakeMods = []content.Project{
+	{ID: "sodium", Title: "Sodium", Description: "The fastest and most compatible rendering optimization mod for Minecraft", Author: "jellysquid3", Page: "https://example.org/sodium", Color: 0x4fae58, Downloads: 90e6},
+	{ID: "iris", Title: "Iris Shaders", Description: "A modern shader pack loader that works with Sodium", Author: "coderbot", Page: "https://example.org/iris", Color: 0x8a5cc8, Downloads: 70e6},
+}
+
+func (fakeSite) Name() string          { return "Test" }
+func (fakeSite) Kinds() []content.Kind { return mods.Kinds }
+func (fakeSite) Filters() bool         { return true }
+func (fakeSite) Categories(context.Context, content.Kind) ([]content.Category, error) {
+	return nil, nil
+}
+func (fakeSite) Search(context.Context, content.Query) (content.Result, error) {
+	return content.Result{Hits: fakeMods, Total: 2}, nil
+}
+func (fakeSite) Project(_ context.Context, id string) (content.Project, error) {
+	return content.Project{ID: id}, nil
+}
+func (fakeSite) Versions(_ context.Context, id, _, _ string) ([]content.Version, error) {
+	v := func(n string, day int) content.Version {
+		return content.Version{ID: id + n, Name: id + " " + n, Channel: "release", Published: time.Date(2026, 3, day, 12, 0, 0, 0, time.UTC),
+			GameVersions: []string{"1.21.1"}, Loaders: []string{"fabric"}, File: content.File{Name: id + n + ".jar", Size: 1.6e6}}
+	}
+	return []content.Version{v("2", 9), v("1", 2)}, nil
+}
+
+// TestMods installs from Discover and looks after what is installed.
+func TestMods(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.sites = []content.Source{fakeSite{}}
+	proceed := make(chan struct{}, 9)
+	a.getMods = func(_ context.Context, d core.Dir, _ content.Source, in core.Instance, wants []mods.Want, _ *mods.Job) ([]mods.Item, error) {
+		<-proceed
+		list, err := mods.List(d, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		w := wants[0]
+		if w.Version == nil {
+			w.Version = &content.Version{ID: w.Project.ID + "2", Name: w.Project.ID + " 2", Published: time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC)}
+		}
+		for i, old := range list {
+			if old.Project == w.Project.ID {
+				list = append(list[:i], list[i+1:]...)
+				break
+			}
+		}
+		it := mods.Item{Kind: w.Kind, File: w.Project.ID + ".jar", Site: "Test", Project: w.Project.ID, Title: w.Project.Title, Color: w.Project.Color,
+			Page: w.Project.Page, Version: w.Version.ID, VersionName: w.Version.Name, Published: w.Version.Published}
+		if it.Project == "iris" {
+			it.Needs = []string{"sodium"}
+		}
+		folder := filepath.Join(d.GameDir(in.ID), "mods")
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(folder, it.File), []byte("x"), 0o644); err != nil {
+			return nil, err
+		}
+		return []mods.Item{it}, core.WriteJSON(d.ContentFile(in.ID), append(list, it))
+	}
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	picture := func(name string) {
+		if out != "" {
+			s.waitFor("pictures", func() bool { return a.worlds.loading == 0 && a.toast.slide.at == 0 })
+			s.save(out, name)
+		}
+	}
+	for _, in := range []core.Instance{{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric}, {Name: "Plain", GameVersion: "1.21.1", Loader: core.Vanilla}} {
+		in.MemoryMB = 4096
+		if _, err := a.dir.CreateInstance(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.library.reload(a)
+	s.waitFor("the instances", func() bool { return len(a.library.items) == 2 })
+
+	// Without an instance in mind, it asks. The one without a loader is no choice.
+	s.click("Discover")
+	s.waitFor("results", func() bool { return len(a.discover.hits) == 2 })
+	s.click("Sodium")
+	s.waitFor("versions", func() bool { return len(a.discover.versions) == 2 })
+	s.click("Install sodium 1")
+	if a.modal == nil || s.has("Plain") {
+		t.Fatal("nobody was asked which instance, or one was offered that cannot use mods")
+	}
+	s.click("Beans")
+	if !s.has("Installing, 0%") {
+		t.Fatal("nothing shows that it is being installed")
+	}
+	picture("mods-installing")
+	a.start(a.library.instance(a.discover.target))
+	if len(a.runs) > 0 {
+		t.Fatal("the game started while a mod was being installed")
+	}
+	a.toast = toast{}
+	proceed <- struct{}{}
+	s.waitFor("the installation", func() bool { return len(a.jobs) == 0 })
+	if a.toast.text != "Installed Sodium in Beans." {
+		t.Fatalf("shows %q", a.toast.text)
+	}
+
+	// From the page of the instance it is clear where things go.
+	s.click("Instances")
+	s.click("Beans")
+	s.press("M", key.ModShortcut)
+	s.waitFor("the list", func() bool { return s.has("Use Sodium") })
+	s.click("Add mods")
+	s.waitFor("results", func() bool { return len(a.discover.hits) == 2 && a.discover.have != nil })
+	s.click("Iris Shaders")
+	s.click("Install")
+	if a.modal != nil {
+		t.Fatal("asked for the instance again")
+	}
+	proceed <- struct{}{}
+	s.waitFor("the installation", func() bool { return len(a.jobs) == 0 && s.has("Installed") })
+	a.toast = toast{}
+	picture("mods-discover")
+
+	s.click("Instances")
+	s.press("M", key.ModShortcut)
+	s.waitFor("the list", func() bool { return s.has("Use Iris Shaders") })
+	s.click("Look for updates")
+	s.waitFor("updates", func() bool { return s.has("Update all (1)") })
+	picture("mods-list")
+	s.app.toast = toast{}
+	s.click("Update")
+	proceed <- struct{}{}
+	s.waitFor("the update", func() bool { return len(a.jobs) == 0 && !s.has("Update") })
+
+	// Iris needs Sodium.
+	s.click("Use Sodium")
+	if a.modal == nil {
+		t.Fatal("no warning")
+	}
+	s.click("Turn off")
+	file := filepath.Join(a.dir.GameDir(a.contents.id), "mods", "sodium.jar")
+	s.waitFor("the file to change", func() bool { _, err := os.Stat(file + ".disabled"); return err == nil })
+	s.waitFor("the list", func() bool { return len(a.contents.items) == 2 && a.contents.items[1].Off })
+	s.click("Use Sodium")
+	s.waitFor("the file to change back", func() bool { _, err := os.Stat(file); return err == nil })
+	s.waitFor("the list", func() bool { return !a.contents.items[1].Off })
+	s.click("Remove Iris Shaders")
+	s.click("Move to trash")
+	s.waitFor("the list to shrink", func() bool { return len(a.contents.items) == 1 })
+	if a.toast.bad {
+		t.Fatal(a.toast.text)
+	}
+
+	// Files of a game that runs are left alone.
+	a.toast = toast{}
+	a.start(a.library.instance(a.contents.id))
+	s.click("Use Sodium")
+	if !strings.Contains(a.toast.text, "in use") {
+		t.Errorf("shows %q", a.toast.text)
+	}
+	s.press(key.NameEscape)
+	if a.page != pageLibrary {
+		t.Error("Escape does not lead back")
+	}
+	a.library.selected = a.library.items[1].ID
+	s.press("M", key.ModShortcut)
+	s.frame()
+	a.settings.Design = "minimal"
+	picture("mods-plain")
+}

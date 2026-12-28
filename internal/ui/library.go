@@ -47,7 +47,7 @@ type library struct {
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	panel, menu [7]clickable     // the same actions beside the grid and on right-click
+	panel, menu [8]clickable     // the same actions beside the grid and on right-click
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
 	lastIn      f32.Point        // where the click that opened the panel was
@@ -238,9 +238,10 @@ type action struct {
 	do         func()
 }
 
-func (l *library) actions(a *App, it *instanceItem) [7]action {
-	return [7]action{
+func (l *library) actions(a *App, it *instanceItem) [8]action {
+	return [8]action{
 		l.playAction(a, it),
+		{"Mods and packs", "Ctrl+M", &iconCube, func() { a.openContents(it) }},
 		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
 		{"Open folder", "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
 		{"Screenshots", "", &iconPicture, func() {
@@ -407,15 +408,18 @@ func (l *library) update(gtx layout.Context, a *App) {
 	case key.NameReturn, key.NameEnter:
 		act = 0
 	case key.NameF2:
-		act = 1
+		act = 2
 	case key.NameDeleteForward:
-		act = 6
+		act = 7
+	}
+	if chord(gtx, "M") {
+		act = 1
 	}
 	if chord(gtx, "O") {
-		act = 2
+		act = 3
 	}
 	if chord(gtx, "D") {
-		act = 4
+		act = 5
 	}
 	if act == 0 && it != nil {
 		l.launch(a, it) // never Stop, which is easy to hit by mistake

@@ -18,6 +18,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/curseforge"
 	"github.com/froyln/tequila-launcher/internal/ftb"
 	"github.com/froyln/tequila-launcher/internal/modrinth"
+	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 )
 
@@ -61,6 +62,11 @@ type discover struct {
 	versionList    widget.List
 	page, close    clickable
 	versionsRetry  clickable
+
+	target string            // the instance to install into, if the user chose one
+	have   map[string]string // versions it has, by site and project
+	get    clickable
+	gets   map[string]*clickable // by version
 }
 
 type projectItem struct {
@@ -76,6 +82,9 @@ var kindNames = map[content.Kind]string{
 var sortNames = []string{"Best match", "Most downloaded", "Most popular", "Recently updated", "Newest"}
 
 func (a *App) sources() []content.Source {
+	if a.sites != nil {
+		return a.sites
+	}
 	return []content.Source{modrinth.Client{}, curseforge.Client{Key: a.settings.CurseForgeKey}, ftb.Client{}}
 }
 
@@ -280,6 +289,14 @@ func (d *discover) update(gtx layout.Context, a *App) {
 		}
 	}
 	if d.project != nil {
+		if d.get.Clicked(gtx) {
+			d.installInto(a, nil)
+		}
+		for i := range d.versions {
+			if d.getVersion(d.versions[i].ID).Clicked(gtx) {
+				d.installInto(a, &d.versions[i])
+			}
+		}
 		if d.page.Clicked(gtx) && d.project.Page != "" {
 			a.open(d.project.Page)
 		}
@@ -302,11 +319,7 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 			a.say("You have no instances yet.")
 		} else {
 			a.pickFrom(names, -1, func(i int) {
-				it := a.library.items[i]
-				d.version, d.loader = it.GameVersion, ""
-				if it.Loader != core.Vanilla {
-					d.loader = string(it.Loader)
-				}
+				d.fit(a, a.library.items[i])
 				d.restart(a)
 			})
 		}
@@ -342,6 +355,114 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 		d.version, d.loader, d.wanted = "", "", nil
 		d.restart(a)
 	}
+}
+
+// fit sets the filters to what an instance can use, and makes it the one to
+// install into.
+func (d *discover) fit(a *App, it *instanceItem) {
+	d.version, d.loader, d.target = it.GameVersion, "", it.ID
+	if it.Loader != core.Vanilla {
+		d.loader = string(it.Loader)
+	}
+	d.recall(a)
+}
+
+// find opens the page to look for something for an instance.
+func (d *discover) find(a *App, it *instanceItem, kind content.Kind) {
+	if !d.opened {
+		d.open(a)
+	}
+	if !slices.Contains(d.source(a).Kinds(), kind) {
+		d.site = 0
+	}
+	d.kind.index, d.wanted = slices.Index(d.source(a).Kinds(), kind), nil
+	d.query.SetText("")
+	d.fit(a, it)
+	d.restart(a)
+	a.goTo(pageDiscover)
+}
+
+// chosen is the instance that the user is looking for something for. The
+// filters can be changed later, and then it is no longer clear.
+func (d *discover) chosen(a *App) *instanceItem {
+	if it := a.library.instance(d.target); it != nil && it.GameVersion == d.version {
+		return it
+	}
+	return nil
+}
+
+// recall reads again what the chosen instance has.
+func (d *discover) recall(a *App) {
+	id := d.target
+	if id == "" {
+		return
+	}
+	a.async(func() func() {
+		list, _ := mods.List(a.dir, id) // the page of the instance tells about errors
+		return func() {
+			if d.target != id {
+				return
+			}
+			d.have = map[string]string{}
+			for _, i := range list {
+				d.have[i.Site+" "+i.Project] = i.Version
+			}
+		}
+	})
+}
+
+// installed returns which version of a project the chosen instance has.
+func (d *discover) installed(a *App, p *projectItem) string {
+	if d.chosen(a) == nil {
+		return ""
+	}
+	return d.have[d.source(a).Name()+" "+p.ID]
+}
+
+func (d *discover) installable(a *App) bool { return slices.Contains(mods.Kinds, d.kindNow(a)) }
+
+// installInto asks for an instance if none is chosen, and installs a version of
+// the project, or the best one.
+func (d *discover) installInto(a *App, v *content.Version) {
+	src, p, kind := d.source(a), d.project.Project, d.kindNow(a)
+	do := func(it *instanceItem) {
+		a.install(it, src, jobKey(it.ID, src.Name(), p.ID), []mods.Want{{Kind: kind, Project: p, Version: v}}, nil)
+	}
+	if it := d.chosen(a); it != nil && (v == nil || mods.Fits(*v, kind, it.Instance)) {
+		do(it)
+		return
+	}
+	var fit []*instanceItem
+	var names []string
+	for _, it := range a.library.items {
+		if kind == content.Mod && it.Loader == core.Vanilla || v != nil && !mods.Fits(*v, kind, it.Instance) {
+			continue
+		}
+		fit, names = append(fit, it), append(names, it.Name)
+	}
+	if len(fit) == 0 {
+		a.say("None of your instances can use this. Its versions show what it is made for.")
+		return
+	}
+	a.pickFrom(names, -1, func(i int) {
+		d.target, d.have = fit[i].ID, nil
+		d.recall(a)
+		do(fit[i])
+	})
+}
+
+// installButton is the main thing to do with a project.
+func (d *discover) installButton(gtx layout.Context, a *App) layout.Dimensions {
+	t := a.theme
+	if it := a.library.instance(d.target); it != nil {
+		if text, busy := a.progress(gtx, jobKey(it.ID, d.source(a).Name(), d.project.ID), "Installing"); busy {
+			return t.button(gtx.Disabled(), &d.get, stone, nil, text)
+		}
+	}
+	if d.installed(a, d.project) != "" {
+		return t.button(gtx.Disabled(), &d.get, stone, &iconCheck, "Installed")
+	}
+	return t.button(gtx, &d.get, gold, &iconGet, "Install")
 }
 
 func (d *discover) categoryClick(c content.Category) *clickable {
@@ -588,12 +709,21 @@ func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image
 }
 
 func (d *discover) icon(gtx layout.Context, a *App, p *projectItem, side int) layout.Dimensions {
+	return projectIcon(gtx, a, p.Icon, p.Color, side)
+}
+
+// projectIcon draws the icon of a project, or its colour until it is there.
+func projectIcon(gtx layout.Context, a *App, address string, c uint32, side int) layout.Dimensions {
 	size := image.Pt(side, side)
 	defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
-	if pic := a.remote(p.Icon, iconPixels); pic != nil {
+	if pic := a.remote(address, iconPixels); pic != nil {
 		cover(gtx, pic.img, size)
 	} else {
-		fill(gtx, rgb(p.Color), image.Rectangle{Max: size})
+		face := pebble
+		if c != 0 {
+			face = rgb(c)
+		}
+		fill(gtx, face, image.Rectangle{Max: size})
 	}
 	return layout.Dimensions{Size: size}
 }
@@ -620,7 +750,12 @@ func (d *discover) card(gtx layout.Context, a *App, p *projectItem) layout.Dimen
 					return column(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return row(gtx, layout.Flexed(1, t.strong(16, white, p.Title)), gap(8),
-								layout.Rigid(t.text(small, regular, mist, count(p.Downloads))))
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									if d.installed(a, p) != "" {
+										return iconCheck.layout(18, gold)(gtx)
+									}
+									return t.text(small, regular, mist, count(p.Downloads))(gtx)
+								}))
 						}),
 						gap(3),
 						layout.Rigid(t.lines(2, 14, regular, mist, p.Description)))
@@ -673,10 +808,16 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 					gap(14),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = 0
-						if p.Page == "" {
-							return layout.Dimensions{}
+						var children []layout.FlexChild
+						if d.installable(a) {
+							children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.installButton(gtx, a) }), gap(8))
 						}
-						return t.button(gtx, &d.page, stone, nil, "View on "+d.source(a).Name())
+						if p.Page != "" {
+							children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return t.button(gtx, &d.page, stone, nil, "View page")
+							}))
+						}
+						return row(gtx, children...)
 					}),
 					gap(16),
 					layout.Rigid(t.strong(17, white, "Versions")),
@@ -686,6 +827,16 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 			})
 		}),
 	)
+}
+
+func (d *discover) getVersion(id string) *clickable {
+	if d.gets == nil {
+		d.gets = map[string]*clickable{}
+	}
+	if d.gets[id] == nil {
+		d.gets[id] = new(clickable)
+	}
+	return d.gets[id]
 }
 
 func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
@@ -709,10 +860,22 @@ func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
 	return t.list(gtx, &d.versionList, len(d.versions), func(gtx layout.Context, i int) layout.Dimensions {
 		v := d.versions[i]
 		return pad(6, 0, func(gtx layout.Context) layout.Dimensions {
-			return column(gtx,
-				layout.Rigid(t.text(body, medium, white, v.Name)),
-				layout.Rigid(t.text(small, regular, mist, support(v))),
-				layout.Rigid(t.text(small, regular, mist, release(v))))
+			return row(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return column(gtx,
+						layout.Rigid(t.text(body, medium, white, v.Name)),
+						layout.Rigid(t.text(small, regular, mist, support(v))),
+						layout.Rigid(t.text(small, regular, mist, release(v))))
+				}), gap(8),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					switch {
+					case !d.installable(a):
+						return layout.Dimensions{}
+					case d.installed(a, d.project) == v.ID:
+						return pad(9, 9, iconCheck.layout(18, gold))(gtx)
+					}
+					return t.iconButton(gtx, d.getVersion(v.ID), &iconGet, "Install "+v.Name)
+				}), gap(12))
 		})(gtx)
 	})
 }

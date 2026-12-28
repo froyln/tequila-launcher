@@ -36,7 +36,7 @@ type prefs struct {
 	loader, source                            choice
 	animate, gifs, snapshots                  clickable
 	choose                                    clickable
-	parts                                     [9]clickable
+	parts                                     [10]clickable
 	memory                                    stepper
 
 	key            widget.Editor
@@ -139,9 +139,9 @@ func loaderNames() []string {
 }
 
 // panelParts are what can be left out of the panel: facts, then actions.
-var panelParts = [9][2]string{
+var panelParts = [10][2]string{
 	{"version", "Version"}, {"memory", "Memory"}, {"mods", "Mods"}, {"worlds", "Worlds"},
-	{"Edit", "Edit"}, {"Open folder", "Open folder"}, {"Screenshots", "Screenshots"}, {"Duplicate", "Duplicate"}, {"Move to trash", "Move to trash"},
+	{"Mods and packs", "Mods and packs"}, {"Edit", "Edit"}, {"Open folder", "Open folder"}, {"Screenshots", "Screenshots"}, {"Duplicate", "Duplicate"}, {"Move to trash", "Move to trash"},
 }
 
 func (p *prefs) update(gtx layout.Context, a *App) {
@@ -310,6 +310,9 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 					for j := i; j < i+cols; j++ {
 						cells = append(cells, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							w := gtx.Constraints.Max.X
+							if j >= len(panelParts) { // the last row may be shorter
+								return layout.Dimensions{Size: image.Pt(w, 0)}
+							}
 							gtx.Constraints.Min.X = 0
 							d := t.checkbox(gtx, &p.parts[j], !slices.Contains(s.PanelHide, panelParts[j][0]), panelParts[j][1])
 							d.Size.X = w // so that the columns line up

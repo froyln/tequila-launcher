@@ -172,7 +172,16 @@ func (c *choice) column(gtx layout.Context, t *theme, names ...string) layout.Di
 	return column(gtx, children...)
 }
 
+// tick is a checkbox whose name is written elsewhere.
+func (t *theme) tick(gtx layout.Context, c *clickable, on bool, name string) layout.Dimensions {
+	return t.box(gtx, c, on, name, "")
+}
+
 func (t *theme) checkbox(gtx layout.Context, c *clickable, on bool, name string) layout.Dimensions {
+	return t.box(gtx, c, on, name, name)
+}
+
+func (t *theme) box(gtx layout.Context, c *clickable, on bool, name, shown string) layout.Dimensions {
 	return c.layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
 		semantic.SelectedOp(on).Add(gtx.Ops)
 		return pad(4, 4, func(gtx layout.Context) layout.Dimensions {
@@ -195,7 +204,7 @@ func (t *theme) checkbox(gtx layout.Context, c *clickable, on bool, name string)
 					iconCheck.layout(18, umber)(gtx)
 				}
 				return layout.Dimensions{Size: size}
-			}), gap(8), layout.Rigid(t.text(body, regular, white, name)))
+			}), gap(8), layout.Rigid(t.text(body, regular, white, shown)))
 		})(gtx)
 	})
 }
@@ -316,6 +325,12 @@ func (s *stepper) layout(gtx layout.Context, t *theme, mb int) layout.Dimensions
 			return layout.Center.Layout(gtx, t.strong(17, white, memory(mb)))
 		})),
 		step(&s.more, &iconPlus, "More memory", mb < core.MemoryLimit()))
+}
+
+// flat is a quiet card behind something.
+func flat(gtx layout.Context, face color.NRGBA) layout.Dimensions {
+	sheet(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
+	return layout.Dimensions{Size: gtx.Constraints.Min}
 }
 
 // message fills a view that has nothing to list: loading, empty or failed.

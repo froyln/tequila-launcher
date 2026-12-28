@@ -1,0 +1,418 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget"
+
+	"github.com/froyln/tequila-launcher/internal/content"
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/mods"
+)
+
+// contents is the page with what is installed in one instance.
+type contents struct {
+	id     string // instance
+	items  []mods.Item
+	loaded bool
+	err    error
+	kind   choice // index into mods.Kinds
+	search widget.Editor
+	list   widget.List
+	rows   map[string]*contentRow
+
+	back, add, folder, check, all clickable
+
+	checking bool
+	updates  map[string][]mods.Want // by site
+}
+
+type contentRow struct{ on, page, update, remove clickable }
+
+// instance returns the one with an ID, or nil if it is gone.
+func (l *library) instance(id string) *instanceItem {
+	if i := slices.IndexFunc(l.items, func(it *instanceItem) bool { return it.ID == id }); i >= 0 {
+		return l.items[i]
+	}
+	return nil
+}
+
+// openContents shows what an instance has.
+func (a *App) openContents(it *instanceItem) {
+	a.contents = contents{id: it.ID, rows: map[string]*contentRow{}}
+	a.contents.reload(a)
+	a.goTo(pageContents)
+}
+
+func (c *contents) reload(a *App) {
+	id := c.id
+	a.async(func() func() {
+		list, err := mods.List(a.dir, id)
+		return func() {
+			if c.id == id {
+				c.items, c.err, c.loaded = list, err, true
+			}
+		}
+	})
+}
+
+// change does something to the files of an instance that is not running.
+func (a *App) change(it *instanceItem, do func() error) {
+	if a.active(it.ID) != nil {
+		a.say(it.Name + " is in use. Stop it first.")
+		return
+	}
+	a.async(func() func() {
+		err := do()
+		return func() {
+			if err != nil {
+				a.fail(sentence(err))
+			}
+			a.contents.reload(a)
+			a.discover.recall(a)
+			a.library.reload(a)
+		}
+	})
+}
+
+// install gets projects into an instance. The key is what the interface knows
+// the job by.
+func (a *App) install(it *instanceItem, src content.Source, key string, wants []mods.Want, done func()) {
+	if a.jobs[key] != nil {
+		return
+	}
+	if a.active(it.ID) != nil {
+		a.say(it.Name + " is in use. Stop it first.")
+		return
+	}
+	if a.jobs == nil {
+		a.jobs = map[string]*mods.Job{}
+	}
+	j, in := new(mods.Job), it.Instance
+	a.jobs[key] = j
+	a.async(func() func() {
+		added, err := a.getMods(context.Background(), a.dir, src, in, wants, j)
+		return func() {
+			delete(a.jobs, key)
+			a.contents.reload(a)
+			a.discover.recall(a)
+			a.library.reload(a)
+			var page *mods.WebOnly
+			switch {
+			case errors.As(err, &page) && page.Page != "":
+				a.offer("Get "+page.Title+" from its page", sentence(err)+".", "Not now", nil, "Open the page", func() { a.open(page.Page) })
+			case err != nil:
+				a.fail(sentence(err))
+			default:
+				var names []string
+				for _, i := range added {
+					names = append(names, i.Name())
+				}
+				a.say("Installed " + listed(names) + " in " + in.Name + ".")
+				if done != nil {
+					done()
+				}
+			}
+		}
+	})
+}
+
+// listed joins names for a sentence, and only counts them when there are many.
+func listed(names []string) string {
+	switch n := len(names); {
+	case n == 0:
+		return "nothing new"
+	case n == 1:
+		return names[0]
+	case n > 4:
+		return names[0] + " and " + fmt.Sprint(n-1) + " more"
+	default:
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+}
+
+func jobKey(instance, site, project string) string { return instance + " " + site + " " + project }
+
+// progress names a job that is under way, and keeps the window up to date.
+func (a *App) progress(gtx layout.Context, key, verb string) (string, bool) {
+	j := a.jobs[key]
+	if j == nil {
+		return "", false
+	}
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(pollEvery)})
+	return fmt.Sprintf("%s, %d%%", verb, int(j.Part()*100)), true
+}
+
+func (c *contents) kindNow() content.Kind { return mods.Kinds[c.kind.index] }
+
+// newer returns the update for an item, if one was found.
+func (c *contents) newer(it mods.Item) *mods.Want {
+	for i, w := range c.updates[it.Site] {
+		if it.Same(it.Site, w.Project.ID) {
+			return &c.updates[it.Site][i]
+		}
+	}
+	return nil
+}
+
+// updated forgets the update of a project, or all of a site. By then the page
+// may show another instance.
+func (c *contents) updated(instance, site, project string) {
+	if c.id != instance || c.updates == nil {
+		return
+	}
+	c.updates[site] = slices.DeleteFunc(c.updates[site], func(w mods.Want) bool { return project == "" || w.Project.ID == project })
+}
+
+// updatable reports whether anything came from a site.
+func (c *contents) updatable() bool {
+	return slices.ContainsFunc(c.items, func(i mods.Item) bool { return i.Project != "" })
+}
+
+func (c *contents) shown() (list []mods.Item) {
+	text := strings.ToLower(strings.TrimSpace(c.search.Text()))
+	for _, it := range c.items {
+		if it.Kind == c.kindNow() && strings.Contains(strings.ToLower(it.Name()), text) {
+			list = append(list, it)
+		}
+	}
+	return list
+}
+
+func (c *contents) row(it mods.Item) *contentRow {
+	name := string(it.Kind) + " " + it.File
+	if c.rows[name] == nil {
+		c.rows[name] = new(contentRow)
+	}
+	return c.rows[name]
+}
+
+func (c *contents) lookForUpdates(a *App, it *instanceItem) {
+	c.checking = true
+	id, items, in, sources := c.id, c.items, it.Instance, a.sources()
+	a.async(func() func() {
+		found, err := mods.Updates(context.Background(), sources, in, items)
+		return func() {
+			if c.id != id {
+				return
+			}
+			c.checking, c.updates = false, found
+			n := 0
+			for _, list := range found {
+				n += len(list)
+			}
+			switch {
+			case err != nil:
+				a.fail("Not everything could be checked. " + sentence(err))
+			case n == 0:
+				a.say("Everything is up to date.")
+			}
+		}
+	})
+}
+
+func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
+	if c.back.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
+		a.goTo(pageLibrary)
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
+	if c.kind.update(gtx, len(mods.Kinds)) || changed(gtx, &c.search) {
+		c.list.Position = layout.Position{}
+	}
+	if c.folder.Clicked(gtx) {
+		a.open(a.dir.GameDir(it.ID))
+	}
+	if c.add.Clicked(gtx) {
+		a.discover.find(a, it, c.kindNow())
+		return
+	}
+	if c.check.Clicked(gtx) && !c.checking {
+		c.lookForUpdates(a, it)
+	}
+	if c.all.Clicked(gtx) {
+		for _, src := range a.sources() {
+			if wants := c.updates[src.Name()]; len(wants) > 0 {
+				a.install(it, src, jobKey(it.ID, src.Name(), "updates"), wants, func() { c.updated(it.ID, src.Name(), "") })
+			}
+		}
+	}
+	for _, m := range c.shown() {
+		r := c.row(m)
+		if r.on.Clicked(gtx) {
+			if by := m.NeededBy(c.items); !m.Off && len(by) > 0 {
+				a.offer("Turn off "+m.Name()+"?", "The game will probably not start, as "+listed(by)+" cannot do without it.", "Keep it on", nil,
+					"Turn off", func() { a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, false) }) })
+				continue
+			}
+			a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, m.Off) })
+		}
+		if r.page.Clicked(gtx) && m.Page != "" {
+			a.open(m.Page)
+		}
+		if r.update.Clicked(gtx) {
+			if w := c.newer(m); w != nil {
+				src := a.sources()[slices.IndexFunc(a.sources(), func(s content.Source) bool { return s.Name() == m.Site })]
+				a.install(it, src, jobKey(it.ID, m.Site, m.Project), []mods.Want{*w}, func() { c.updated(it.ID, m.Site, m.Project) })
+			}
+		}
+		if r.remove.Clicked(gtx) {
+			detail := "You can still get it back from the trash folder in the launcher's data folder."
+			if by := m.NeededBy(c.items); len(by) > 0 {
+				detail = "The game will probably not start, as " + listed(by) + " cannot do without it."
+			}
+			a.ask("Move "+m.Name()+" to the trash?", detail, "Keep it", "Move to trash", func() {
+				a.change(it, func() error { return mods.Remove(a.dir, it.ID, m) })
+			})
+		}
+	}
+}
+
+func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
+	t, it := a.theme, a.library.instance(c.id)
+	if it == nil { // removed in the meantime
+		a.goTo(pageLibrary)
+		gtx.Execute(op.InvalidateCmd{})
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	c.search.SingleLine = true
+	c.update(gtx, a, it)
+	names := make([]string, len(mods.Kinds))
+	for i, k := range mods.Kinds {
+		n := 0
+		for _, m := range c.items {
+			if m.Kind == k {
+				n++
+			}
+		}
+		names[i] = kindNames[k]
+		if n > 0 {
+			names[i] += fmt.Sprintf(" (%d)", n)
+		}
+	}
+	what := strings.ToLower(kindNames[c.kindNow()])
+	button := func(cl *clickable, face int, ic *icon, name string) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if face == 0 {
+				return t.button(gtx, cl, gold, ic, name)
+			}
+			return t.button(gtx, cl, stone, ic, name)
+		})
+	}
+	return layout.Inset{Top: 12, Left: 24, Right: 24}.Layout(gtx, width(1000, func(gtx layout.Context) layout.Dimensions {
+		return column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return row(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return t.iconButton(gtx, &c.back, &iconBack, "Back to instances")
+					}), gap(14),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return column(gtx, layout.Rigid(t.strong(heading, white, it.Name)), layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
+					}), gap(12),
+					button(&c.folder, 1, &iconFolder, "Open folder"), gap(8),
+					button(&c.add, 0, &iconPlus, "Add "+what))
+			}), gap(14),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return row(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.kind.layout(gtx, t, names...) }), gap(8),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return t.input(gtx, &c.search, &iconSearch, "Search "+what)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if c.updatable() {
+							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.updateButton(gtx, a, it) })
+						}
+						return layout.Dimensions{}
+					}))
+			}), gap(12),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				list := c.shown()
+				switch {
+				case !c.loaded:
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				case c.err != nil:
+					return t.message(gtx, "The mods cannot be listed", sentence(c.err), nil)
+				case len(list) == 0 && c.search.Len() > 0:
+					return t.message(gtx, "Nothing found", "No "+what+" with that name are installed.", nil)
+				case len(list) == 0 && c.kindNow() == content.Mod && it.Loader == core.Vanilla:
+					return t.message(gtx, "Mods need a mod loader", "Edit "+it.Name+" and choose one, such as Fabric. Resource packs work without one.", nil)
+				case len(list) == 0:
+					return t.message(gtx, "No "+what+" yet", "Add some from Discover, or put files into the folder.", nil)
+				}
+				return t.list(gtx, &c.list, len(list), func(gtx layout.Context, i int) layout.Dimensions {
+					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.line(gtx, a, list[i]) })
+				})
+			}))
+	}))
+}
+
+func (c *contents) updateButton(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
+	t, n := a.theme, 0
+	for site, list := range c.updates {
+		if text, busy := a.progress(gtx, jobKey(it.ID, site, "updates"), "Updating"); busy {
+			return t.button(gtx.Disabled(), &c.all, stone, nil, text)
+		}
+		n += len(list)
+	}
+	switch {
+	case c.checking:
+		return t.button(gtx.Disabled(), &c.check, stone, nil, "Checking")
+	case n > 0:
+		return t.button(gtx, &c.all, gold, nil, "Update all ("+fmt.Sprint(n)+")")
+	}
+	return t.button(gtx, &c.check, stone, nil, "Look for updates")
+}
+
+// line is one installed thing: whether it is on, what it is, and what can be
+// done with it.
+func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensions {
+	t, r := a.theme, c.row(m)
+	fg := white
+	if m.Off {
+		fg = mist
+	}
+	detail := m.VersionName
+	if m.Project == "" {
+		detail = "Added by you"
+	}
+	if m.Off {
+		detail += ", off"
+	}
+	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return flat(gtx, obsidian)
+	}, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
+		return row(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.tick(gtx, &r.on, !m.Off, "Use "+m.Name()) }), gap(10),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return projectIcon(gtx, a, m.Icon, m.Color, gtx.Dp(36))
+			}), gap(12),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return column(gtx, layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail)))
+			}), gap(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if text, busy := a.progress(gtx, jobKey(c.id, m.Site, m.Project), "Updating"); busy {
+					return t.button(gtx.Disabled(), &r.update, stone, nil, text)
+				}
+				if c.newer(m) == nil {
+					return layout.Dimensions{}
+				}
+				return t.button(gtx, &r.update, gold, nil, "Update")
+			}), gap(6),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if m.Page == "" {
+					return layout.Dimensions{}
+				}
+				return t.button(gtx, &r.page, stone, nil, "Page")
+			}), gap(6),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return t.iconButton(gtx, &r.remove, &iconTrash, "Remove "+m.Name())
+			}))
+	}))
+}
