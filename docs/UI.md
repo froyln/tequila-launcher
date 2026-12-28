@@ -39,13 +39,13 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 ### Arrangement
 
-`App.arrange` divides the window into navigation and page, and `App.besides` takes the room for the panel (the "side bar" in Settings) from the page. The panel is a card below the tabs that is only as tall as its content, so it never becomes an empty column. Without a selection there is no panel and the page gets the whole width. When the user turns it off (`panel` is `hidden`), Play appears on the picture of the instance (`corner`) and everything else stays on the right-click. Layout is changed in Settings only, so no control for it gets in the way elsewhere. Pages only see the space they are given, so none of them knows which side the panel is on.
+`App.arrange` divides the window into navigation and page, and `App.besides` takes the room for the panel (the "side bar" in Settings) from the page. The panel is a card below the tabs that is only as tall as its content, so it never becomes an empty column. Without a selection there is no panel and the page gets the whole width. When the user turns it off (`panel` is `hidden`), Play appears on the picture of the instance (`corner`) and everything else stays on the right-click. Layout is changed in Settings only, so no control for it gets in the way elsewhere. Beyond 1920 dp the content stays in the middle of the window. While a message is shown, the page ends above it, so it covers nothing. Pages only see the space they are given, so none of them knows which side the panel is on.
 
 ### Instances page
 
 `actions` in `library.go` is the single list of what can be done with an instance. The panel and the right-click menu both draw it, and `update` ties the shortcuts to it. The README lists the keys.
 
-`arrange` turns the instances into lines, each a group heading or a row of tiles, after applying the search. Closed groups are stored in `settings.json`, and searching looks inside them too. `move` walks the same lines for the arrow keys.
+`arrange` turns the instances into lines, each a group heading or a row of tiles, after applying the search. Groups that fit beside each other share a line, so a few small groups do not fill the window with gaps. `sorted` applies the order chosen in the toolbar. Closed groups are stored in `settings.json`, and searching looks inside them too. `move` walks the same lines for the arrow keys.
 
 Opening the panel moves the tiles. After the first selection it therefore waits a moment for a second click. One that comes later, but still in time, counts for the instance clicked first (`catchSecond`).
 
@@ -114,13 +114,17 @@ The aim is a calm screen. The pictures bring colour and detail, so everything el
 
 **Type.** Barlow, medium for names and buttons (`strong`), regular for reading (`lines`). It is embedded. Characters it lacks fall back to system fonts.
 
+On a plain background `lift` makes these surfaces lighter, because no picture sets the cards apart there.
+
+`plain` leaves emoji out of all text. Most systems only have them in a format that Gio cannot draw.
+
 **Shapes.** `radius` rounds controls by 8 dp and larger things by 12 dp. `sheet` fills such a shape, `rounded` clips to it. Only what is selected, or focused with the keyboard, has a border (`frame`).
 
 **Text on a world** needs the backdrop to be shaded where it sits. Behind lists the world is out of focus and dark.
 
 **Icons** (`icons.go`) are the Material drawings that come with Gio, in the colour of secondary text. The mark, an agave, is drawn in code.
 
-**Less at once.** Keyboard shortcuts appear when the mouse is on an action. Search results in Discover show an icon, and the large picture waits for the details.
+**Less at once.** Discover starts with its filters closed, and the button counts those in use. Keyboard shortcuts appear when the mouse is on an action. Search results in Discover show an icon, and the large picture waits for the details.
 
 **Widgets** (`widgets.go`) are drawn here. Only the scrollbar comes from Gio's Material set. `clickable` adds a frame that appears for keyboard users only, plus a label for assistive technology.
 

@@ -10,7 +10,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 - **Separate instances.** Every instance has its own mods, configs, saves and resource packs.
 - **A world for each one.** Every instance has its own block world as its picture. Pick a landscape and shuffle until you like it, or use a picture or GIF of your own.
-- **Everything in one place.** See all your instances at once, sorted into groups and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
+- **Everything in one place.** See all your instances at once, sorted into groups, in the order you like, and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
 - **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D. Type a player's name to see the skins and capes they have worn.
 - **Screenshots.** Browse the pictures from all your instances in one place.
 - **Two designs.** Fill the window with worlds, or switch to a minimal one with small icons on a plain background.
