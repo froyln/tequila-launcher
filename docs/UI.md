@@ -4,7 +4,7 @@ How the window, pages and widgets in `internal/ui` work, and how `internal/scene
 
 ## Idea
 
-The launcher should feel like the game has already started. Every instance is pictured by its own block world, and controls are chunky blocks that sink when pressed.
+The launcher should feel like the game has already started. Every instance is pictured by its own block world, and the controls around the worlds are quiet.
 
 It should also be comfortable. All instances are visible at once, one click selects, and everything that can be done with the selection is written out in words and always in the same place.
 
@@ -28,7 +28,7 @@ An idle launcher draws nothing. See [Motion](#motion).
 | New or edit instance | `form.go` | Name, group, world, mod loader, memory and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
 | Skins | `skins.go` | The user's skins as a grid. Three parts: the user's own with the recently used ones first, those a player has worn, and capes. The selected skin and cape stand in the panel and turn with the mouse. Looking at a player's skins saves nothing until one is used or kept. The choice is stored, but reaches the game only once sign-in exists |
 | Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
-| Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's own picture. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions |
+| Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's icon. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions |
 | Settings | `settings.go` | Five parts: look, panel, new instances, Discover, files. The panel part shows the panel beside it as a preview. Saved immediately |
 
 Play cannot start the game yet and says so when pressed.
@@ -53,6 +53,15 @@ Shortcuts are ignored while the search field has the focus. Clicking a tile clea
 
 A reload keeps the existing `instanceItem` of each instance. Replacing it would lose a click that is under way, for example the one that brought the window to the front.
 
+### Two designs
+
+`settings.Design` is "worlds" or "minimal", and `App.minimal` asks for it. Both use the same colours, widgets and motion, so a new page works in both without extra code. The minimal one differs in these places:
+
+- The background is plain (`ground`), and the panel is a plain column with a picture at its top (`bannerHeight`). The details and buttons below are the same as on a large world.
+- Instances are small pictures with their names below (`iconTile` in `minimal.go`).
+- The form stands in the middle, as no world is shown beside it.
+- Worlds are painted at 800 by 450 instead of the size of the screen, which takes less time and memory.
+
 ## Worlds
 
 `internal/scene` paints seven kinds of landscape: agave fields, river meadow, cherry grove, frozen night, ember caverns, coral islands and sky isles. A kind and a seed always give the same picture. No game files or downloaded artwork are involved.
@@ -70,7 +79,7 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 
 | When | What moves |
 | --- | --- |
-| Pressing anything | It shrinks by a few pixels and springs back, and a few pixels fly off like a broken block |
+| Pressing anything | It shrinks by a few pixels and springs back, and a soft light spreads from the mouse |
 | Changing page | The page slides up, the mark glides to the new tab |
 | Selecting the first instance, or deselecting | The panel slides in from its edge, or out again. The page gives way first and grows back last, so nothing overlaps |
 | Opening a dialog or menu | It grows into place |
@@ -88,25 +97,30 @@ The player is painted on the processor. It is painted again only when the angle,
 
 ## Design system
 
-**Colours** (`theme.go`). The worlds bring the colour, so the interface has little of its own.
+The aim is a calm screen. The pictures bring colour and detail, so everything else stays back: flat surfaces, soft corners, one typeface, and as few things at once as possible.
+
+**Colours** (`theme.go`).
 
 | Name | Value | Use |
 | --- | --- | --- |
-| `obsidian` | `#191320` | Panels, cards, dialogs |
-| `hollow` | `#0D0912` | Slots, inputs, outlines, shading over a world |
-| `stone` | `#5B5568` | Ordinary buttons |
-| `pebble` | `#3A3447` | Unselected choices, hovered rows |
-| `white`, `mist` | `#FFFFFF`, `#CFC8DC` | Text and secondary text |
-| `gold` | `#FFBE3B` | The main action and the current selection. The user can choose another colour for it (`accents`) |
+| `obsidian` | `#191320` | Panels, cards |
+| `ground` | `#110C17` | The window in the minimal design |
+| `hollow` | `#0D0912` | Shading over a world |
+| `pebble` | `#2B2535` | Fields, choices, a card under the mouse |
+| `stone` | `#4A4358` | The chosen option, ordinary buttons |
+| `white`, `mist` | `#FFFFFF`, `#B4ADC2` | Text and secondary text |
+| `gold` | `#FFBE3B` | The main action and the current selection, nothing else. The user can choose another colour for it (`accents`) |
 | `brick`, `blush` | `#B93A34`, `#FFA79C` | Destructive buttons, errors |
 
-**Type.** Jersey 15, a pixel face, for names, titles and buttons. Barlow for everything that is read. Both are embedded. Characters they lack fall back to system fonts.
+**Type.** Barlow, medium for names and buttons (`strong`), regular for reading (`lines`). It is embedded. Characters it lacks fall back to system fonts.
 
-**Pixel unit.** `px` is 2 dp. Bevels, notched corners, outlines and focus frames are multiples of it. Nothing is rounded.
+**Shapes.** `radius` rounds controls by 8 dp and larger things by 12 dp. `sheet` fills such a shape, `rounded` clips to it. Only what is selected, or focused with the keyboard, has a border (`frame`).
 
-**Text on a world** always has a hard shadow (`pixel`, `lit`), and the backdrop is shaded where text sits. Behind lists the world is out of focus.
+**Text on a world** needs the backdrop to be shaded where it sits. Behind lists the world is out of focus and dark.
 
-**Icons** are 12 by 12 pixel drawings written as text in `icons.go`.
+**Icons** (`icons.go`) are the Material drawings that come with Gio, in the colour of secondary text. The mark, an agave, is drawn in code.
+
+**Less at once.** Keyboard shortcuts appear when the mouse is on an action. Search results in Discover show an icon, and the large picture waits for the details.
 
 **Widgets** (`widgets.go`) are drawn here. Only the scrollbar comes from Gio's Material set. `clickable` adds a frame that appears for keyboard users only, plus a label for assistive technology.
 
@@ -114,7 +128,7 @@ The player is painted on the processor. It is painted again only when the angle,
 
 `App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. `App.see` loads it and falls back to the world if a file is gone.
 
-`pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon blown up to 12 by 6 large pixels.
+`pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon out of focus.
 
 ## Tests
 
