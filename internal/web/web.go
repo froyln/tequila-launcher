@@ -126,9 +126,39 @@ func get(ctx context.Context, url string, header http.Header, limit int64) (data
 // Post sends data and returns the answer with its status, whatever that is, as
 // sign-in services explain in the answer what is wrong. It is never repeated.
 func Post(ctx context.Context, url, kind string, body []byte) (data []byte, status int, err error) {
+	return post(ctx, url, nil, kind, body, 1<<20)
+}
+
+// Ask sends a question as JSON and decodes the answer into v.
+func Ask(ctx context.Context, url string, header http.Header, question, v any) error {
+	body, err := json.Marshal(question)
+	if err != nil {
+		return err
+	}
+	data, status, err := post(ctx, url, header, "application/json", body, maxJSON)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		host := url
+		if req, err := http.NewRequest(http.MethodPost, url, nil); err == nil {
+			host = req.URL.Host
+		}
+		return &StatusError{Host: host, Code: status}
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("unexpected response from the server: %w", err)
+	}
+	return nil
+}
+
+func post(ctx context.Context, url string, header http.Header, kind string, body []byte, limit int64) (data []byte, status int, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
+	}
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Content-Type", kind)
@@ -141,6 +171,6 @@ func Post(ctx context.Context, url, kind string, body []byte) (data []byte, stat
 		return nil, 0, fmt.Errorf("cannot reach %s. Check your connection: %w", req.URL.Host, err)
 	}
 	defer res.Body.Close()
-	data, err = io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	data, err = io.ReadAll(io.LimitReader(res.Body, limit))
 	return data, res.StatusCode, err
 }

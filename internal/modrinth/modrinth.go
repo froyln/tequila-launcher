@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,21 +134,27 @@ func (c Client) Search(ctx context.Context, q content.Query) (content.Result, er
 	return out, nil
 }
 
+type project struct {
+	ID          string `json:"id"`
+	Slug        string `json:"slug"`
+	Type        string `json:"project_type"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Icon        string `json:"icon_url"`
+	Downloads   int    `json:"downloads"`
+	Color       uint32 `json:"color"`
+}
+
+func (p project) content() content.Project {
+	return content.Project{ID: p.ID, Title: p.Title, Description: p.Description, Icon: p.Icon, Downloads: p.Downloads, Color: p.Color,
+		Page: "https://modrinth.com/" + url.PathEscape(cmp.Or(p.Type, "project")) + "/" + url.PathEscape(p.Slug)}
+}
+
 // Project describes a single project. The site leaves out the author here.
 func (c Client) Project(ctx context.Context, id string) (content.Project, error) {
-	var p struct {
-		ID          string `json:"id"`
-		Slug        string `json:"slug"`
-		Type        string `json:"project_type"`
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Icon        string `json:"icon_url"`
-		Downloads   int    `json:"downloads"`
-		Color       uint32 `json:"color"`
-	}
+	var p project
 	err := c.get(ctx, "/project/"+url.PathEscape(id), nil, &p)
-	return content.Project{ID: p.ID, Title: p.Title, Description: p.Description, Icon: p.Icon, Downloads: p.Downloads, Color: p.Color,
-		Page: "https://modrinth.com/" + url.PathEscape(cmp.Or(p.Type, "project")) + "/" + url.PathEscape(p.Slug)}, err
+	return p.content(), err
 }
 
 type file struct {
@@ -170,39 +177,79 @@ func (c Client) Versions(ctx context.Context, project, gameVersion, loader strin
 	if loader != "" {
 		p.Set("loaders", jsonText([]string{loader}))
 	}
-	var all []struct {
-		ID           string    `json:"id"`
-		Name         string    `json:"name"`
-		Channel      string    `json:"version_type"`
-		Published    time.Time `json:"date_published"`
-		GameVersions []string  `json:"game_versions"`
-		Loaders      []string  `json:"loaders"`
-		Files        []file    `json:"files"`
-		Dependencies []struct {
-			ProjectID string `json:"project_id"`
-			VersionID string `json:"version_id"`
-			Type      string `json:"dependency_type"`
-		} `json:"dependencies"`
-	}
+	var all []version
 	if err := c.get(ctx, "/project/"+url.PathEscape(project)+"/version", p, &all); err != nil {
 		return nil, err
 	}
 	list := make([]content.Version, len(all))
 	for i, v := range all {
-		f := primary(v.Files)
-		list[i] = content.Version{
-			ID: v.ID, Name: v.Name, Channel: v.Channel, Published: v.Published,
-			GameVersions: v.GameVersions, Loaders: v.Loaders,
-			File: content.File{URL: f.URL, Name: f.Name, Size: f.Size, SHA1: f.Hashes.SHA1, SHA512: f.Hashes.SHA512},
+		list[i] = v.content()
+	}
+	return list, nil
+}
+
+type version struct {
+	ID           string    `json:"id"`
+	Project      string    `json:"project_id"`
+	Name         string    `json:"name"`
+	Channel      string    `json:"version_type"`
+	Published    time.Time `json:"date_published"`
+	GameVersions []string  `json:"game_versions"`
+	Loaders      []string  `json:"loaders"`
+	Files        []file    `json:"files"`
+	Dependencies []struct {
+		ProjectID string `json:"project_id"`
+		VersionID string `json:"version_id"`
+		Type      string `json:"dependency_type"`
+	} `json:"dependencies"`
+}
+
+func (v version) content() content.Version {
+	f := primary(v.Files)
+	out := content.Version{
+		ID: v.ID, Name: v.Name, Channel: v.Channel, Published: v.Published,
+		GameVersions: v.GameVersions, Loaders: v.Loaders,
+		File: content.File{URL: f.URL, Name: f.Name, Size: f.Size, SHA1: f.Hashes.SHA1, SHA512: f.Hashes.SHA512},
+	}
+	for _, d := range v.Dependencies {
+		if d.Type == "required" || d.Type == "optional" {
+			out.Dependencies = append(out.Dependencies, content.Dependency{
+				ProjectID: d.ProjectID, VersionID: d.VersionID, Required: d.Type == "required"})
 		}
-		for _, d := range v.Dependencies {
-			if d.Type == "required" || d.Type == "optional" {
-				list[i].Dependencies = append(list[i].Dependencies, content.Dependency{
-					ProjectID: d.ProjectID, VersionID: d.VersionID, Required: d.Type == "required"})
+	}
+	return out
+}
+
+// Lookup describes many versions at once. Those that are gone are left out.
+func (c Client) Lookup(ctx context.Context, ids []string) (map[string]content.Found, error) {
+	found, projects := map[string]content.Found{}, map[string]project{}
+	for part := range slices.Chunk(ids, 100) { // so that the address does not get too long
+		var versions []version
+		if err := c.get(ctx, "/versions", url.Values{"ids": {jsonText(part)}, "include_changelog": {"false"}}, &versions); err != nil {
+			return nil, err
+		}
+		var need []string
+		for _, v := range versions {
+			if _, ok := projects[v.Project]; !ok {
+				need = append(need, v.Project)
+			}
+		}
+		if len(need) > 0 {
+			var list []project
+			if err := c.get(ctx, "/projects", url.Values{"ids": {jsonText(need)}}, &list); err != nil {
+				return nil, err
+			}
+			for _, p := range list {
+				projects[p.ID] = p
+			}
+		}
+		for _, v := range versions {
+			if p, ok := projects[v.Project]; ok {
+				found[v.ID] = content.Found{Kind: content.Kind(p.Type), Project: p.content(), Version: v.content()}
 			}
 		}
 	}
-	return list, nil
+	return found, nil
 }
 
 // primary returns the file to install. Older versions mark none as primary,

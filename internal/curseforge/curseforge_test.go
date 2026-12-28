@@ -1,6 +1,7 @@
 package curseforge
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -59,6 +60,33 @@ func TestRequests(t *testing.T) {
 	}
 
 	if _, err := (Client{Key: "wrong", BaseURL: srv.URL}).Search(t.Context(), content.Query{Kind: content.Mod}); err == nil || !strings.Contains(err.Error(), "key") {
+		t.Errorf("a bad key gave %v", err)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case r.Method != http.MethodPost || r.Header.Get("x-api-key") != "k":
+			w.WriteHeader(http.StatusForbidden)
+		case r.URL.Path == "/mods/files" && string(body) == `{"fileIds":[9,8]}`:
+			w.Write([]byte(`{"data":[{"id":9,"modId":4,"fileName":"a.jar","downloadUrl":"https://edge.forgecdn.net/a.jar"},{"id":8,"modId":4,"fileName":"b.jar","downloadUrl":"https://forgecdn.net.evil.example/b.jar"}]}`))
+		case r.URL.Path == "/mods" && string(body) == `{"modIds":[4]}`:
+			w.Write([]byte(`{"data":[{"id":4,"classId":12,"name":"Faithful"}]}`))
+		default:
+			t.Errorf("asked for %v %s", r.URL, body)
+		}
+	}))
+	defer srv.Close()
+	f, err := Client{Key: "k", BaseURL: srv.URL}.Lookup(t.Context(), []string{"9", "8"})
+	if err != nil || len(f) != 2 || f["9"].Kind != content.ResourcePack || f["9"].Project.Title != "Faithful" || f["9"].Version.File.Header["X-Api-Key"] != "k" {
+		t.Fatalf("got %+v, %v", f, err)
+	}
+	if f["8"].Version.File.Header != nil {
+		t.Error("the key goes to a stranger")
+	}
+	if _, err := (Client{Key: "no", BaseURL: srv.URL}).Lookup(t.Context(), []string{"9"}); err == nil || !strings.Contains(err.Error(), "key") {
 		t.Errorf("a bad key gave %v", err)
 	}
 }

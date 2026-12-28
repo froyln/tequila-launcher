@@ -4,9 +4,11 @@ package ftb
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -134,6 +136,44 @@ func (c Client) Versions(ctx context.Context, project, _, _ string) ([]content.V
 	}
 	slices.SortStableFunc(list, func(a, b content.Version) int { return b.Published.Compare(a.Published) })
 	return list, nil
+}
+
+// Pack lists the files of a version. This site has no archives.
+func (c Client) Pack(ctx context.Context, project, version string) (content.Pack, error) {
+	var v struct {
+		Targets []struct{ Name, Version, Type string }
+		Specs   struct{ Recommended int }
+		Files   []struct {
+			Path, Name, URL, SHA1 string
+			Size                  int64
+			ServerOnly            bool
+			CurseForge            struct{ Project json.RawMessage } // a number or a text
+		}
+	}
+	if err := c.get(ctx, "/"+url.PathEscape(project)+"/"+url.PathEscape(version), &v); err != nil {
+		return content.Pack{}, err
+	}
+	out := content.Pack{MemoryMB: v.Specs.Recommended}
+	for _, t := range v.Targets {
+		switch t.Type {
+		case "game":
+			out.GameVersion = t.Version
+		case "modloader":
+			out.Loader, out.LoaderVersion = t.Name, t.Version
+		}
+	}
+	for _, f := range v.Files {
+		if f.ServerOnly {
+			continue
+		}
+		file := content.PackFile{Path: strings.TrimPrefix(strings.TrimSuffix(f.Path, "/")+"/"+f.Name, "./"),
+			File: content.File{URL: f.URL, Name: f.Name, Size: f.Size, SHA1: f.SHA1}}
+		if id := strings.Trim(string(f.CurseForge.Project), `"`); f.URL == "" && id != "" {
+			file.Page = "https://www.curseforge.com/projects/" + url.PathEscape(id)
+		}
+		out.Files = append(out.Files, file)
+	}
+	return out, nil
 }
 
 func (c Client) get(ctx context.Context, path string, v any) error {

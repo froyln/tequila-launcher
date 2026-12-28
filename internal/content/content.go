@@ -128,3 +128,28 @@ func CompareGames(a, b string) int {
 		return cmp.Or(cmp.Compare(m, n), cmp.Compare(x, y))
 	})
 }
+
+// Found is a version with the project that it belongs to.
+type Found struct {
+	Kind    Kind
+	Project Project
+	Version Version
+}
+
+// Pack is what a modpack consists of, without the files that come inside of it.
+type Pack struct {
+	GameVersion   string
+	Loader        string
+	LoaderVersion string
+	MemoryMB      int // that it asks for, or 0
+	Files         []PackFile
+}
+
+// PackFile is a file that a modpack wants in the game folder.
+type PackFile struct {
+	Path string // with slashes
+	Off  bool   // the player has to turn it on
+	File File   // without an address if it can only be downloaded from the page
+	Page string
+	From *Found // if known
+}
