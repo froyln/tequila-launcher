@@ -63,7 +63,7 @@ var All = []Scene{
 	}, {
 		ID: "frost", Name: "Frozen night",
 		zenith: hex(0x070d26), horizon: hex(0x2c4f7e), below: hex(0x1c3558),
-		sun: vec{-0.45, 0.42, 0.72}.unit(), sunColour: hex(0xa9c6ff).scale(0.75), sunSize: 0.03,
+		sun: vec{-0.2, 0.33, 0.85}.unit(), sunColour: hex(0xa9c6ff).scale(0.75), sunSize: 0.03,
 		skyLight: hex(0x4d8fb0).scale(0.42), bounce: hex(0x4a6fa8).scale(0.16),
 		fog: 260, deep: hex(0x0c2947), stars: 1, aurora: 1, exposure: 1.25, build: buildFrost,
 	}, {
