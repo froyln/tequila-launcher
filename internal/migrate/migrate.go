@@ -1,5 +1,5 @@
-// Package migrate finds the instances of Prism Launcher and MultiMC, and copies
-// them. It never writes to their folders.
+// Package migrate finds the instances of Prism Launcher, MultiMC and the Modrinth
+// App, and copies them. It never writes to their folders.
 package migrate
 
 import (
@@ -48,12 +48,13 @@ func Places() []string {
 		more = []string{"/Applications/MultiMC.app/Data"}
 	default:
 		base = cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share"))
-		more = []string{filepath.Join(home, ".var", "app", "org.prismlauncher.PrismLauncher", "data", "PrismLauncher")}
+		more = []string{filepath.Join(home, ".var", "app", "org.prismlauncher.PrismLauncher", "data", "PrismLauncher"),
+			filepath.Join(home, ".var", "app", "com.modrinth.ModrinthApp", "data", "ModrinthApp")}
 	}
 	if base == "" {
 		return more
 	}
-	for _, name := range []string{"MultiMC", "multimc", "PolyMC", "PrismLauncher"} {
+	for _, name := range []string{"MultiMC", "multimc", "PolyMC", "ModrinthApp", "PrismLauncher"} {
 		more = append([]string{filepath.Join(base, name)}, more...)
 	}
 	return more
@@ -67,18 +68,32 @@ var launchers = [][2]string{{"prismlauncher.cfg", "Prism Launcher"}, {"polymc.cf
 func Find(folders []string) []Old {
 	var list []Old
 	var seen []os.FileInfo
-	add := func(launcher, dir, id string, groups map[string]string) {
-		info, err := os.Stat(dir)
+	keep := func(o Old) {
+		info, err := os.Stat(o.game)
 		if err != nil || slices.ContainsFunc(seen, func(o os.FileInfo) bool { return os.SameFile(o, info) }) {
 			return
 		}
+		seen, list = append(seen, info), append(list, o)
+	}
+	add := func(launcher, dir, id string, groups map[string]string) {
 		if o, ok := read(dir); ok {
-			seen = append(seen, info)
 			o.Launcher, o.In.Group = launcher, groups[id]
-			list = append(list, o)
+			keep(o)
 		}
 	}
 	for _, folder := range folders {
+		// The folder of the Modrinth App, that with its instances, or one of them.
+		for _, root := range []string{folder, filepath.Dir(folder), filepath.Dir(filepath.Dir(folder))} {
+			found, err := modrinth(root)
+			for _, o := range found {
+				if root == folder || o.game == folder || filepath.Dir(o.game) == folder {
+					keep(o)
+				}
+			}
+			if err == nil {
+				break
+			}
+		}
 		launcher, instances := settings(folder)
 		if launcher == "" {
 			launcher, _ = settings(filepath.Dir(folder)) // it is the one with the instances
@@ -157,7 +172,7 @@ func read(dir string) (o Old, ok bool) {
 	if err != nil || json.Unmarshal(data, &pack) != nil {
 		return o, false
 	}
-	o.In = core.Instance{Name: strings.Join(strings.Fields(cmp.Or(cfg["name"], filepath.Base(dir))), " "), Loader: core.Vanilla}
+	o.In = core.Instance{Name: tidyName(cmp.Or(cfg["name"], filepath.Base(dir))), Loader: core.Vanilla}
 	lite := false
 	for _, c := range pack.Components {
 		version := cmp.Or(c.Version, c.CachedVersion)
@@ -190,12 +205,19 @@ func read(dir string) (o Old, ok bool) {
 		return o, false
 	}
 	if mb, err := strconv.Atoi(cfg["MaxMemAlloc"]); err == nil && cfg["OverrideMemory"] == "true" {
-		o.In.MemoryMB = min(max(mb, core.MinMemory), core.MemoryLimit())
+		o.In.MemoryMB = memoryOf(int64(mb))
 	}
 	if ms, err := strconv.ParseInt(cfg["lastLaunchTime"], 10, 64); err == nil && ms > 0 {
 		o.In.Played = time.UnixMilli(ms).UTC().Truncate(time.Second)
 	}
 	return o, true
+}
+
+func tidyName(name string) string { return strings.Join(strings.Fields(name), " ") }
+
+// memoryOf keeps an amount within what is allowed here.
+func memoryOf(mb int64) int {
+	return int(min(max(mb, core.MinMemory), int64(core.MemoryLimit())))
 }
 
 // readINI reads the general settings of a file that Qt has written.
