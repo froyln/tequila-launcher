@@ -1,0 +1,204 @@
+// Package curseforge is a client for the parts of the CurseForge API that the
+// launcher uses. It needs an API key. See https://docs.curseforge.com.
+package curseforge
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/froyln/tequila-launcher/internal/content"
+	"github.com/froyln/tequila-launcher/internal/web"
+)
+
+// Client talks to CurseForge.
+type Client struct {
+	Key string
+	// BaseURL replaces the API root, for tests.
+	BaseURL string
+}
+
+var _ content.Source = Client{}
+
+const minecraft = "432"
+
+func (Client) Name() string  { return "CurseForge" }
+func (Client) Filters() bool { return true }
+func (Client) Kinds() []content.Kind {
+	return []content.Kind{content.Mod, content.Modpack, content.ResourcePack, content.Shader, content.DataPack}
+}
+
+var classes = map[content.Kind]string{
+	content.Mod: "6", content.Modpack: "4471", content.ResourcePack: "12", content.Shader: "6552", content.DataPack: "6945",
+}
+
+var loaders = map[string]string{"forge": "1", "fabric": "4", "quilt": "5", "neoforge": "6"}
+
+var orders = map[content.Sort]string{
+	content.Downloads: "6", content.Popularity: "2", content.Updated: "3", content.Newest: "11",
+}
+
+// Categories lists the topics for one kind of project.
+func (c Client) Categories(ctx context.Context, k content.Kind) ([]content.Category, error) {
+	var r struct {
+		Data []struct {
+			ID     int
+			Name   string
+			Parent int `json:"parentCategoryId"`
+		}
+	}
+	if err := c.get(ctx, "/categories", url.Values{"gameId": {minecraft}, "classId": {classes[k]}}, &r); err != nil {
+		return nil, err
+	}
+	var list []content.Category
+	for _, d := range r.Data {
+		if strconv.Itoa(d.Parent) == classes[k] { // leave out categories of categories
+			list = append(list, content.Category{ID: strconv.Itoa(d.ID), Name: d.Name})
+		}
+	}
+	slices.SortFunc(list, func(a, b content.Category) int { return cmp.Compare(a.Name, b.Name) })
+	return list, nil
+}
+
+// Search finds projects.
+func (c Client) Search(ctx context.Context, q content.Query) (content.Result, error) {
+	p := url.Values{"gameId": {minecraft}, "classId": {classes[q.Kind]}, "index": {strconv.Itoa(q.Offset)}}
+	set := func(key, value string) {
+		if value != "" {
+			p.Set(key, value)
+		}
+	}
+	set("searchFilter", q.Text)
+	set("gameVersion", q.GameVersion)
+	set("modLoaderType", loaders[q.Loader])
+	if len(q.Categories) > 0 {
+		p.Set("categoryIds", "["+strings.Join(q.Categories, ",")+"]")
+	}
+	sort := orders[q.Sort]
+	if sort == "" && q.Text == "" {
+		sort = orders[content.Popularity] // without words nothing is more relevant
+	}
+	if sort != "" {
+		p.Set("sortField", sort)
+		p.Set("sortOrder", "desc")
+	}
+	if q.Limit > 0 {
+		p.Set("pageSize", strconv.Itoa(min(q.Limit, 50)))
+	}
+	var r struct {
+		Data []struct {
+			ID        int
+			Name      string
+			Summary   string
+			Downloads float64 `json:"downloadCount"`
+			Links     struct {
+				Website string `json:"websiteUrl"`
+			}
+			Authors     []struct{ Name string }
+			Logo        struct{ ThumbnailURL string }
+			Screenshots []struct{ URL string }
+		}
+		Pagination struct{ TotalCount int }
+	}
+	if err := c.get(ctx, "/mods/search", p, &r); err != nil {
+		return content.Result{}, err
+	}
+	// The API refuses to go further than this.
+	out := content.Result{Total: min(r.Pagination.TotalCount, 10000)}
+	for _, d := range r.Data {
+		h := content.Project{ID: strconv.Itoa(d.ID), Title: d.Name, Description: d.Summary, Icon: d.Logo.ThumbnailURL, Downloads: int(d.Downloads)}
+		if strings.HasPrefix(d.Links.Website, "https://www.curseforge.com/") {
+			h.Page = d.Links.Website
+		}
+		if len(d.Authors) > 0 {
+			h.Author = d.Authors[0].Name
+		}
+		if len(d.Screenshots) > 0 {
+			h.Banner = d.Screenshots[0].URL
+		}
+		out.Hits = append(out.Hits, h)
+	}
+	return out, nil
+}
+
+// Versions lists the newest files of a project.
+func (c Client) Versions(ctx context.Context, project, gameVersion, loader string) ([]content.Version, error) {
+	p := url.Values{"pageSize": {"50"}}
+	if gameVersion != "" {
+		p.Set("gameVersion", gameVersion)
+	}
+	if l := loaders[loader]; l != "" {
+		p.Set("modLoaderType", l)
+	}
+	var r struct {
+		Data []struct {
+			ID           int
+			DisplayName  string
+			FileName     string
+			ReleaseType  int
+			FileDate     time.Time
+			FileLength   int64
+			DownloadURL  string
+			GameVersions []string
+			Hashes       []struct {
+				Value string
+				Algo  int
+			}
+			Dependencies []struct {
+				ModID        int
+				RelationType int
+			}
+		}
+	}
+	if err := c.get(ctx, "/mods/"+url.PathEscape(project)+"/files", p, &r); err != nil {
+		return nil, err
+	}
+	var list []content.Version
+	for _, d := range r.Data {
+		v := content.Version{
+			ID: strconv.Itoa(d.ID), Name: d.DisplayName, Published: d.FileDate,
+			File: content.File{URL: d.DownloadURL, Name: d.FileName, Size: d.FileLength},
+		}
+		if d.ReleaseType >= 1 && d.ReleaseType <= 3 {
+			v.Channel = [...]string{"release", "beta", "alpha"}[d.ReleaseType-1]
+		}
+		// Loaders, sides and Java versions are mixed in with the game's.
+		for _, g := range d.GameVersions {
+			if l := strings.ToLower(g); loaders[l] != "" {
+				v.Loaders = append(v.Loaders, l)
+			} else if g != "" && g[0] >= '0' && g[0] <= '9' {
+				v.GameVersions = append(v.GameVersions, g)
+			}
+		}
+		slices.SortFunc(v.GameVersions, content.CompareGames)
+		for _, h := range d.Hashes {
+			if h.Algo == 1 {
+				v.File.SHA1 = h.Value
+			}
+		}
+		for _, dep := range d.Dependencies {
+			if dep.RelationType == 2 || dep.RelationType == 3 {
+				v.Dependencies = append(v.Dependencies, content.Dependency{ProjectID: strconv.Itoa(dep.ModID), Required: dep.RelationType == 3})
+			}
+		}
+		list = append(list, v)
+	}
+	slices.SortStableFunc(list, func(a, b content.Version) int { return b.Published.Compare(a.Published) })
+	return list, nil
+}
+
+func (c Client) get(ctx context.Context, path string, p url.Values, v any) error {
+	err := web.JSONWith(ctx, cmp.Or(c.BaseURL, "https://api.curseforge.com/v1")+path+"?"+p.Encode(),
+		http.Header{"X-Api-Key": {c.Key}}, v)
+	var status *web.StatusError
+	if errors.As(err, &status) && (status.Code == http.StatusForbidden || status.Code == http.StatusUnauthorized) {
+		return errors.New("CurseForge did not accept the key. Check it in Settings, under Discover.")
+	}
+	return err
+}

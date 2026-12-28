@@ -41,8 +41,11 @@ func (e *StatusError) Error() string {
 }
 
 // JSON fetches url and decodes the response into v.
-func JSON(ctx context.Context, url string, v any) error {
-	data, err := Get(ctx, url, maxJSON)
+func JSON(ctx context.Context, url string, v any) error { return JSONWith(ctx, url, nil, v) }
+
+// JSONWith is JSON with extra request headers, such as an API key.
+func JSONWith(ctx context.Context, url string, header http.Header, v any) error {
+	data, err := fetch(ctx, url, header, maxJSON)
 	if err != nil {
 		return err
 	}
@@ -55,8 +58,12 @@ func JSON(ctx context.Context, url string, v any) error {
 // Get fetches url into memory, failing if the body is larger than limit bytes.
 // Network failures, rate limits and server errors are retried.
 func Get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	return fetch(ctx, url, nil, limit)
+}
+
+func fetch(ctx context.Context, url string, header http.Header, limit int64) ([]byte, error) {
 	for n := 1; ; n++ {
-		data, wait, err := get(ctx, url, limit)
+		data, wait, err := get(ctx, url, header, limit)
 		if err == nil || wait < 0 || n == attempts || ctx.Err() != nil {
 			return data, err
 		}
@@ -76,10 +83,13 @@ func Get(ctx context.Context, url string, limit int64) ([]byte, error) {
 
 // get makes one attempt. A negative wait means retrying cannot help, and zero
 // means the server did not say how long to wait.
-func get(ctx context.Context, url string, limit int64) (data []byte, wait time.Duration, err error) {
+func get(ctx context.Context, url string, header http.Header, limit int64) (data []byte, wait time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, -1, err
+	}
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	res, err := client.Do(req)
