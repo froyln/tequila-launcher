@@ -23,7 +23,7 @@ func (w *world) trace(o, d vec, limit float64) (hit, bool) {
 	const huge = 1e30
 	// Skip to the grid when starting outside it.
 	t0, t1 := 0.0, limit
-	for _, a := range [3][3]float64{{o.x, d.x, sizeX}, {o.y, d.y, sizeY}, {o.z, d.z, sizeZ}} {
+	for _, a := range [3][3]float64{{o.x, d.x, sizeX}, {o.y, d.y, float64(w.top)}, {o.z, d.z, sizeZ}} {
 		if a[1] == 0 {
 			if a[0] < 0 || a[0] >= a[2] {
 				return hit{}, false
@@ -168,13 +168,13 @@ func (p *painter) sky(o, d vec) vec {
 			h := (float64(i) + start) / steps
 			q := d.scale((70 + 60*h) / d.y)
 			wave := noise(q.x/70+0.4*noise(q.z/50, 2, 3), q.z/260, 31)
-			band := math.Pow(clamp(1-math.Abs(wave-0.5)*7), 3) * (0.4 + 0.6*noise(q.x/9, q.z/40, 5))
+			band := power(clamp(1-math.Abs(wave-0.5)*7), 3) * (0.4 + 0.6*noise(q.x/9, q.z/40, 5))
 			glow := mix(hex(0x3dffa8), hex(0xa050ff), h).scale(band * (1 - h) * 0.2 * smooth(0.04, 0.2, d.y))
 			c = c.add(glow)
 		}
 	}
 	if s := d.dot(p.sun); s > 0 {
-		glow := math.Pow(s, 6)*0.10 + math.Pow(s, 60)*0.22
+		glow := power(s, 6)*0.10 + power(s, 60)*0.22
 		c = c.add(p.sunColour.scale(glow * clamp(p.sunSize*20)))
 		if a, b := math.Abs(d.dot(p.right)), math.Abs(d.dot(p.up)); a < p.sunSize && b < p.sunSize {
 			c = p.sunColour.scale(1.5).add(vec{0.7, 0.7, 0.7})
@@ -236,7 +236,7 @@ func (p *painter) shade(o, d vec, h hit, mirror bool) vec {
 	level := vec{d.x, max(d.y, 0.02), d.z}.unit()
 	horizon := p.horizon
 	if s := level.dot(p.sun); s > 0 {
-		horizon = horizon.add(p.sunColour.scale(math.Pow(s, 6) * 0.1 * clamp(p.sunSize*20)))
+		horizon = horizon.add(p.sunColour.scale(power(s, 6) * 0.1 * clamp(p.sunSize*20)))
 	}
 	return mix(c, horizon, haze)
 }
@@ -257,7 +257,7 @@ func (p *painter) water(at, d vec, h hit, mirror bool) vec {
 	} else {
 		back = p.sky(o, r)
 	}
-	f := 0.12 + 0.88*math.Pow(1-clamp(-d.dot(n)), 4)
+	f := 0.12 + 0.88*power(1-clamp(-d.dot(n)), 4)
 	return mix(deep, back, f)
 }
 
@@ -269,6 +269,8 @@ func Render(s *Scene, seed uint64, width, height, samples int) *image.RGBA {
 	s = &look
 	w := newWorld(seed)
 	cam := s.build(w)
+	w.measure()
+	defer w.free()
 	p := &painter{world: w, Scene: s}
 	p.right = p.sun.cross(vec{0, 1, 0}).unit()
 	p.up = p.right.cross(p.sun)

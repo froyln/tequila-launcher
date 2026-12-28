@@ -1,6 +1,9 @@
 package scene
 
-import "math"
+import (
+	"math"
+	"sync"
+)
 
 const (
 	sizeX = 320
@@ -18,12 +21,41 @@ type light struct {
 // world is the block grid that a scene is drawn from.
 type world struct {
 	cells  []block
+	top    int // everything from this height on is air
 	lights []light
 	seed   uint64
 }
 
 func newWorld(seed uint64) *world {
+	if cells, ok := spare.Get().(*[]block); ok {
+		clear(*cells)
+		return &world{cells: *cells, seed: seed}
+	}
 	return &world{cells: make([]block, sizeX*sizeY*sizeZ), seed: seed}
+}
+
+// spare keeps the memory of finished worlds for the next one.
+var spare sync.Pool
+
+func (w *world) free() { spare.Put(&w.cells) }
+
+// measure finds the top, once all blocks are in place.
+func (w *world) measure() {
+	w.top = 1
+	for i := 0; i < len(w.cells); i += sizeY {
+		for w.top < sizeY && !empty(w.cells[i+w.top:i+sizeY]) {
+			w.top++
+		}
+	}
+}
+
+func empty(cells []block) bool {
+	for _, b := range cells {
+		if b != air {
+			return false
+		}
+	}
+	return true
 }
 
 func inside(x, y, z int) bool {

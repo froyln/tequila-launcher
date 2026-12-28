@@ -22,6 +22,18 @@ func smooth(lo, hi, x float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
+// power is math.Pow for whole numbers, which it is much slower at.
+func power(x float64, n int) float64 {
+	r := 1.0
+	for ; n > 0; n >>= 1 {
+		if n&1 == 1 {
+			r *= x
+		}
+		x *= x
+	}
+	return r
+}
+
 // hex converts an sRGB colour to linear light.
 func hex(v uint32) vec {
 	f := func(c uint32) float64 { return math.Pow(float64(c&0xff)/255, 2.2) }
