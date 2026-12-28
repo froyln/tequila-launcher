@@ -186,7 +186,8 @@ func (p *painter) sky(o, d vec) vec {
 			q := o.add(d.scale((94 + float64(i)*0.55 - o.y) / d.y))
 			if noise(math.Floor(q.x/9)/3.1, math.Floor(q.z/9)/2.2, p.seed+60) > p.clouds {
 				lit := mix(p.skyLight.scale(1.1), p.sunColour.scale(0.42).add(p.skyLight.scale(0.5)), float64(i)/steps*0.8+0.2)
-				return mix(c, lit, 0.88*smooth(0.015, 0.14, d.y))
+				clear := 1 - 0.85*smooth(0.975, 0.998, d.dot(p.sun)) // never hide the sun
+				return mix(c, lit, 0.88*clear*smooth(0.015, 0.14, d.y))
 			}
 		}
 	}

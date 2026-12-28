@@ -5,6 +5,10 @@ package scene
 
 import "math"
 
+// Version changes whenever scenes start to look different, so that stored
+// pictures can be told apart.
+const Version = 2
+
 // Scene is a kind of world.
 type Scene struct {
 	ID   string
@@ -70,8 +74,8 @@ var All = []Scene{
 		ID: "ember", Name: "Ember caverns",
 		zenith: hex(0x1a0a10), horizon: hex(0x5e1d16), below: hex(0x8a3010),
 		sun: vec{0.2, 0.9, -0.3}.unit(), sunColour: hex(0xff7040).scale(0.12),
-		skyLight: hex(0x8a5060).scale(0.42), bounce: hex(0xff7a30).scale(0.6),
-		fog: 125, exposure: 1.1, build: buildEmber,
+		skyLight: hex(0x9a6a80).scale(0.7), bounce: hex(0xff8a48).scale(0.7),
+		fog: 150, exposure: 1.1, build: buildEmber,
 	}, {
 		ID: "islands", Name: "Coral islands",
 		zenith: hex(0x1277d4), horizon: hex(0xa8ecf0), below: hex(0x5cc4d0),
@@ -111,7 +115,7 @@ func buildAgave(w *world) camera {
 			}
 		}
 	}
-	w.house(midX+21, 44, adobe, roof)
+	w.hacienda(midX+20, 46)
 	w.scatter(func(x, z int) float64 {
 		if z < 110 && x%3 == 0 {
 			return 0.62
@@ -123,7 +127,7 @@ func buildAgave(w *world) camera {
 		}
 	})
 	w.scatter(func(x, z int) float64 { return 0.0009 }, func(x, z int) {
-		if z > 28 && w.ground(x, z) < 21 && (x < midX+12 || x > midX+32) {
+		if z > 28 && w.ground(x, z) < 21 && (x < midX || x > midX+44) {
 			w.tree(x, z, leaves)
 		}
 	})
@@ -155,7 +159,12 @@ func buildValley(w *world, foliage block) camera {
 	}
 	w.flood(11, water)
 	hx := int(river(52)) + 22
-	w.house(hx, 50, planks, roof)
+	if foliage == petals {
+		w.pagoda(hx+2, 50)
+		w.gate(int(river(33)), 33, 11)
+	} else {
+		w.windmill(hx+3, 56)
+	}
 	density := 0.009
 	if foliage == petals {
 		density = 0.014
@@ -201,7 +210,13 @@ func buildFrost(w *world) camera {
 			}
 		}
 	}
-	w.house(midX+31, 66, planks, roof)
+	w.house(midX+31, 62, planks, snow)
+	for i := range 5 { // lanterns along the shore
+		x, z := midX+24-i*4, 60-i*2
+		y := w.ground(x, z)
+		w.box(x, y, z, x, y+1, z, log)
+		w.lamp(x, y+2, z, lamp, warm, 9)
+	}
 	w.scatter(func(x, z int) float64 {
 		if z < 40 && math.Abs(float64(x-midX)) < 10+float64(z)*0.5 || z > 160 || x > midX+20 && x < midX+43 && z < 80 {
 			return 0
@@ -233,6 +248,7 @@ func buildEmber(w *world) camera {
 		}
 	}
 	w.flood(9, lava)
+	w.fortress(midX+30, 66, 9)
 	for i := range 7 { // lava falls
 		z := 48 + i*22
 		side := float64(1 - 2*(i%2))
@@ -266,10 +282,11 @@ func buildIslands(w *world) camera {
 		}
 	}
 	w.flood(10, water)
-	w.house(midX+25, 50, planks, roof)
+	w.pier(midX+14, 26, 44, 12)
+	w.house(midX+25, 50, planks, fronds)
 	w.scatter(func(x, z int) float64 { return 0.016 }, func(x, z int) {
 		y := w.ground(x, z)
-		if near := x > midX+12 && x < midX+38 && z > 38 && z < 64; y > 11 && z > 14 && !near && w.at(x, y, z) == air {
+		if near := x > midX+2 && x < midX+40 && z < 64; y > 11 && z > 14 && !near && w.at(x, y, z) == air {
 			w.tree(x, z, fronds)
 		}
 	})
@@ -304,13 +321,17 @@ func buildIsles(w *world) camera {
 		}
 	}
 	isle(midX-4, 28, 7, 13)
-	isle(midX+27, 34, 54, 21)
+	isle(midX+27, 29, 54, 21)
 	for i := range 16 {
 		z := 62 + i*10
 		x := midX + int((hash(i, 1, 0, s)-0.5)*float64(z)*1.7)
-		isle(x, 24+int(hash(i, 2, 0, s)*36), z, 7+hash(i, 3, 0, s)*17)
+		r := 7 + hash(i, 3, 0, s)*17
+		if clear := 1.3*r + 8; math.Abs(float64(x-midX-25)) < clear && math.Abs(float64(z-57)) < clear {
+			continue // would lift the spire off its island
+		}
+		isle(x, 24+int(hash(i, 2, 0, s)*36), z, r)
 	}
-	w.house(midX+25, 50, planks, violet)
+	w.spire(midX+25, 52)
 	w.scatter(func(x, z int) float64 { return 0.011 }, func(x, z int) {
 		y := w.ground(x, z)
 		if y < 5 || z < 30 || w.at(x, y-1, z) != violet || x > midX+17 && x < midX+35 && z > 40 && z < 64 {

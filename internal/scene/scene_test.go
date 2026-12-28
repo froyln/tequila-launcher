@@ -25,6 +25,18 @@ func TestRepeatable(t *testing.T) {
 	}
 }
 
+// The island under the spire peaks at 35, so its crystal must end near 66. A
+// higher one means the spire was built on top of a stray island.
+func TestSpireStandsOnItsIsland(t *testing.T) {
+	for _, seed := range []uint64{1, 77, 4242, 990017, 5, 6, 7, 8, 9, 10, 11, 12} {
+		w := newWorld(seed)
+		buildIsles(w)
+		if top := w.ground(midX+25, 57); top > 68 {
+			t.Errorf("seed %d: the spire ends at %d", seed, top)
+		}
+	}
+}
+
 // TestSnapshot saves a picture of every scene.
 func TestSnapshot(t *testing.T) {
 	out := os.Getenv("TEQUILA_SNAPSHOT")
