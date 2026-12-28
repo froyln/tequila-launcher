@@ -61,6 +61,9 @@ type versionItem struct {
 
 // openForm shows the form for a new instance, or for changing an old one.
 func openForm(a *App, old *core.Instance) {
+	if old != nil && a.occupied(old) {
+		return
+	}
 	n := rand.Uint32()
 	f := &instanceForm{app: a, old: old, seed: n, scene: int(n % uint32(len(scene.All))), scenes: make([]clickable, len(scene.All))}
 	f.mb = a.settings.MemoryMB

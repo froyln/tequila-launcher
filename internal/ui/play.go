@@ -165,11 +165,8 @@ func (a *App) offer(head, detail, no string, other func(), yes string, do func()
 
 // start prepares and runs an instance in the background.
 func (a *App) start(it *instanceItem) {
-	for key := range a.jobs {
-		if strings.HasPrefix(key, it.ID+" ") {
-			a.say("Something is being installed in " + it.Name + ". Play when it is done.")
-			return
-		}
+	if a.occupied(&it.Instance) {
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &run{cancel: cancel}

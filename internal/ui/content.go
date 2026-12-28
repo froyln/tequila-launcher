@@ -32,6 +32,11 @@ type contents struct {
 
 	missing []mods.Missing // from the modpack
 
+	pack                 *mods.PackInfo // nil if it has none
+	versions             []content.Version
+	versionsErr          error
+	packUpdate, packPick clickable
+
 	checking bool
 	updates  map[string][]mods.Want // by site
 }
@@ -57,10 +62,40 @@ func (c *contents) reload(a *App) {
 	id := c.id
 	a.async(func() func() {
 		list, err := mods.List(a.dir, id)
-		missing := mods.StillMissing(a.dir, id)
+		missing, pack := mods.StillMissing(a.dir, id), mods.PackOf(a.dir, id)
 		return func() {
 			if c.id == id {
-				c.items, c.err, c.loaded, c.missing = list, err, true, missing
+				first := c.pack == nil && pack != nil
+				c.items, c.err, c.loaded, c.missing, c.pack = list, err, true, missing, pack
+				if first {
+					c.readVersions(a)
+				}
+			}
+		}
+	})
+}
+
+// packSite returns where the modpack comes from, or nil if the site cannot be
+// used, such as CurseForge without a key.
+func (c *contents) packSite(a *App) content.Source {
+	all := a.sources()
+	if i := slices.IndexFunc(all, func(s content.Source) bool { return s.Name() == c.pack.Site }); i >= 0 {
+		return all[i]
+	}
+	return nil
+}
+
+// readVersions finds out whether there is a newer version of the modpack.
+func (c *contents) readVersions(a *App) {
+	id, project, src := c.id, c.pack.Project.ID, c.packSite(a)
+	if src == nil {
+		return
+	}
+	a.async(func() func() {
+		list, err := src.Versions(context.Background(), project, "", "")
+		return func() {
+			if c.id == id {
+				c.versions, c.versionsErr = list, err
 			}
 		}
 	})
@@ -177,6 +212,65 @@ func (a *App) installPack(src content.Source, p content.Project, v content.Versi
 			}
 			a.say(in.Name + " is ready. It is with your instances.")
 		}
+	})
+}
+
+// occupied tells the user when something is being installed in an instance, as
+// nothing else should happen to it then.
+func (a *App) occupied(it *core.Instance) bool {
+	for key := range a.jobs {
+		if strings.HasPrefix(key, it.ID+" ") {
+			a.say("Something is being installed in " + it.Name + ". Wait until it is done.")
+			return true
+		}
+	}
+	return false
+}
+
+// changePack moves an instance to another version of its modpack, after a
+// question.
+func (a *App) changePack(it *instanceItem, src content.Source, v content.Version) {
+	if a.active(it.ID) != nil {
+		a.say(it.Name + " is in use. Stop it first.")
+		return
+	}
+	if a.occupied(&it.Instance) {
+		return
+	}
+	detail := "Files that you changed, removed or turned off stay that way, and so do your worlds."
+	if !slices.Contains(v.GameVersions, it.GameVersion) && len(v.GameVersions) > 0 {
+		detail = "It is for Minecraft " + v.GameVersions[len(v.GameVersions)-1] + ". A world cannot go back to an older Minecraft, so duplicate the instance first if yours matter. " + detail
+	}
+	a.offer("Change to "+v.Name+"?", detail, "Not now", nil, "Change", func() {
+		key := jobKey(it.ID, src.Name(), "modpack")
+		if a.jobs[key] != nil || a.active(it.ID) != nil {
+			return
+		}
+		id, name := it.ID, it.Name
+		ctx, j := a.begin(key, name)
+		a.async(func() func() {
+			defer j.cancel()
+			report, err := a.movePack(ctx, a.dir, src, id, v, &j.Job)
+			return func() {
+				delete(a.jobs, key)
+				a.library.reload(a)
+				if a.contents.id == id {
+					a.contents.updates = nil
+					a.contents.reload(a)
+				}
+				a.discover.recall(a)
+				switch {
+				case errors.Is(err, context.Canceled):
+				case err != nil:
+					a.fail(sentence(err))
+				case len(report.Beside) > 0:
+					a.offer(name+" now has "+v.Name, "You and the modpack both changed "+plural(len(report.Beside), "file")+". Yours stay in use. Those of the modpack are beside them, and their names end in .pack-new.",
+						"Done", nil, "Open folder", func() { a.open(a.dir.GameDir(id)) })
+				default:
+					a.say(name + " now has " + v.Name + ".")
+				}
+			}
+		})
 	})
 }
 
@@ -322,6 +416,28 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 	if c.get.Clicked(gtx) {
 		a.showMissing(it.Instance, c.missing)
 	}
+	if c.pack != nil {
+		src := c.packSite(a)
+		if c.packUpdate.Clicked(gtx) && src != nil {
+			if j := a.jobs[jobKey(it.ID, c.pack.Site, "modpack")]; j != nil {
+				a.stopPack(j)
+			} else if v := c.pack.Better(c.versions, it.GameVersion); v != nil {
+				a.changePack(it, src, *v)
+			}
+		}
+		if c.packPick.Clicked(gtx) && src != nil {
+			names := make([]string, len(c.versions))
+			for i, v := range c.versions {
+				names[i] = v.Name
+			}
+			now := slices.IndexFunc(c.versions, func(v content.Version) bool { return v.ID == c.pack.Version.ID })
+			a.pickFrom(names, now, func(i int) {
+				if i != now {
+					a.changePack(it, src, c.versions[i])
+				}
+			})
+		}
+	}
 	if c.add.Clicked(gtx) {
 		a.discover.find(a, it, c.kindNow())
 		return
@@ -420,6 +536,12 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 					button(&c.add, 0, &iconPlus, "Add "+what))
 			}), gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if c.pack == nil {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.packLine(gtx, a, it) })
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.kind.layout(gtx, t, names...) }), gap(8),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -449,6 +571,44 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 				return t.list(gtx, &c.list, len(list), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.line(gtx, a, list[i]) })
 				})
+			}))
+	}))
+}
+
+// packLine names the modpack and offers its other versions.
+func (c *contents) packLine(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
+	t, better := a.theme, c.pack.Better(c.versions, it.GameVersion)
+	detail := "Up to date"
+	switch {
+	case c.packSite(a) == nil:
+		detail = c.pack.Site + " is not set up, so its versions cannot be read"
+	case c.versionsErr != nil:
+		detail = "Its versions could not be read"
+	case c.versions == nil:
+		detail = "Looking for updates"
+	case better != nil:
+		detail = better.Name + " is out"
+	}
+	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) }, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
+		text, busy := a.progress(gtx, jobKey(it.ID, c.pack.Site, "modpack"), "Cancel")
+		return row(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return column(gtx, layout.Rigid(t.strong(label, white, c.pack.Project.Title+", "+c.pack.Version.Name)), layout.Rigid(t.text(small, regular, mist, detail)))
+			}), gap(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if busy || len(c.versions) < 2 {
+					return layout.Dimensions{}
+				}
+				return t.button(gtx, &c.packPick, stone, nil, "Other versions")
+			}), gap(6),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				switch {
+				case busy:
+					return t.button(gtx, &c.packUpdate, stone, &iconClose, text)
+				case better != nil:
+					return t.button(gtx, &c.packUpdate, gold, nil, "Update modpack")
+				}
+				return layout.Dimensions{}
 			}))
 	}))
 }

@@ -213,7 +213,7 @@ func TestPacks(t *testing.T) {
 		file := filepath.Join(d.GameDir(in.ID), "mods", "own.jar")
 		return in, missing, errors.Join(os.WriteFile(file, nil, 0o644),
 			core.WriteJSON(d.ContentFile(in.ID), []mods.Item{{Kind: content.Mod, File: "own.jar", Pack: true}}),
-			core.WriteJSON(d.PackFile(in.ID), map[string]any{"missing": missing}))
+			core.WriteJSON(d.PackFile(in.ID), map[string]any{"site": "Test", "project": p.ID, "title": p.Title, "version": p.ID + "1", "versionName": "sodium 1", "missing": missing}))
 	}
 	out := os.Getenv("TEQUILA_SNAPSHOT")
 	picture := func(name string) {
@@ -262,5 +262,47 @@ func TestPacks(t *testing.T) {
 	if s.has("Look for updates") {
 		t.Error("offers to update what belongs to the modpack")
 	}
+	s.waitFor("the versions", func() bool { return s.has("sodium 2 is out") })
 	picture("packs-list")
+
+	// An update asks first, can be stopped, and nothing else happens meanwhile.
+	report := mods.Report{Beside: []string{"config/a.txt"}}
+	a.movePack = func(ctx context.Context, d core.Dir, _ content.Source, id string, v content.Version, _ *mods.Job) (mods.Report, error) {
+		select {
+		case <-proceed:
+		case <-ctx.Done():
+			return mods.Report{}, ctx.Err()
+		}
+		return report, core.WriteJSON(d.PackFile(id), map[string]any{"site": "Test", "project": "sodium", "title": "Sodium", "version": v.ID, "versionName": v.Name})
+	}
+	s.click("Update modpack")
+	s.click("Change")
+	s.waitFor("the start", func() bool { return s.has("Cancel, 0%") })
+	it := a.library.instance(a.contents.id)
+	a.start(it)
+	openForm(a, &it.Instance)
+	a.library.remove(a, it)
+	if len(a.runs) > 0 || a.page != pageContents || !strings.Contains(a.toast.text, "being installed") {
+		t.Error("the instance could be used during its update")
+	}
+	a.toast = toast{}
+	picture("packs-updating")
+	s.click("Cancel, 0%")
+	s.click("Stop")
+	s.waitFor("the end", func() bool { return len(a.jobs) == 0 })
+	s.click("Update modpack")
+	s.click("Change")
+	proceed <- struct{}{}
+	s.waitFor("the report", func() bool { return a.modal != nil && s.has("Open folder") && len(a.jobs) == 0 })
+	picture("packs-report")
+	s.click("Done")
+	s.waitFor("the new version", func() bool { return s.has("Up to date") && s.has("Sodium, sodium 2") })
+
+	// Any other version can be chosen as well.
+	report = mods.Report{}
+	s.click("Other versions")
+	s.click("sodium 1")
+	s.click("Change")
+	proceed <- struct{}{}
+	s.waitFor("the old version", func() bool { return a.toast.text == "Sodium now has sodium 1." })
 }

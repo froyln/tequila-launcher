@@ -860,6 +860,9 @@ func plural(n int, noun string) string {
 }
 
 func (l *library) remove(a *App, it *instanceItem) {
+	if a.occupied(&it.Instance) {
+		return
+	}
 	a.async(func() func() {
 		_, err := a.dir.DeleteInstance(it.ID)
 		return func() {
