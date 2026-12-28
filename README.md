@@ -22,7 +22,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ## Install
 
-There are no prebuilt downloads yet. With [Go](https://go.dev/dl/) 1.25 or newer:
+There are no prebuilt downloads yet. With [Go](https://go.dev/dl/) 1.26 or newer:
 
 ```sh
 go install github.com/froyln/tequila-launcher/cmd/tequila-launcher@latest
