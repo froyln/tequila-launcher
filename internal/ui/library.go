@@ -509,7 +509,7 @@ func (l *library) sorted(a *App) []*instanceItem {
 // packButton shows how far a modpack is. Clicking it can stop it.
 func (l *library) packButton(gtx layout.Context, a *App, j *job) layout.Dimensions {
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(pollEvery)})
-	return a.theme.button(gtx, &l.pack, stone, &iconGet, fmt.Sprintf("Installing, %d%%", int(j.Part()*100)))
+	return a.theme.button(gtx, &l.pack, stone, &iconGet, fmt.Sprintf("%s, %d%%", j.verb(), int(j.Part()*100)))
 }
 
 func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
@@ -558,7 +558,7 @@ func (a *App) tileWidth() unit.Dp {
 func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	if j := a.installing(); j != nil && len(l.items) == 0 {
-		return t.message(gtx, "Installing "+j.pack, "It shows up here when it is done.", func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
+		return t.message(gtx, j.verb()+" "+j.pack, "It shows up here when it is done.", func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
 	}
 	if len(l.items) == 0 {
 		return t.message(gtx, "Start digging", "An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one.", func(gtx layout.Context) layout.Dimensions {

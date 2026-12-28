@@ -31,6 +31,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/launch"
+	"github.com/froyln/tequila-launcher/internal/migrate"
 	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
@@ -46,6 +47,7 @@ const (
 	pageCount // the pages above have a tab
 	pageForm
 	pageContents
+	pageImport
 )
 
 // App is the state of the whole window.
@@ -96,6 +98,9 @@ type App struct {
 	marks   [3]glide        // position and size of the mark on the current tab
 	values  map[string]any
 	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
+	pickDir func() (string, error)
+	places  func() []string // where other launchers may be
+	imports *imports
 	picking bool
 	away    bool // another window has the focus
 	movie   *movie
@@ -110,7 +115,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, places: migrate.Places}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
@@ -144,6 +149,7 @@ func Run(dir core.Dir) error {
 	}
 	files := explorer.NewExplorer(w)
 	a.pick = files.ChooseFile
+	a.pickDir = files.ChooseFolder
 	undo := oneDriver()
 	var ops op.Ops
 	focused := true
@@ -423,6 +429,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		return a.form.layout(gtx)
 	case pageContents:
 		return a.contents.layout(gtx, a)
+	case pageImport:
+		return a.imports.layout(gtx, a)
 	}
 	return a.library.layout(gtx, a)
 }

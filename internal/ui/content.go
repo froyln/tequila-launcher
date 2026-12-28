@@ -170,6 +170,14 @@ type job struct {
 	mods.Job
 	cancel context.CancelFunc
 	pack   string // name of the modpack, if it is one
+	copies bool   // it is an import from another launcher
+}
+
+func (j *job) verb() string {
+	if j.copies {
+		return "Importing"
+	}
+	return "Installing"
 }
 
 func (a *App) begin(key, pack string) (context.Context, *job) {
@@ -303,6 +311,10 @@ func (a *App) showMissing(in core.Instance, list []mods.Missing) {
 
 // stopPack asks before the work of minutes is thrown away.
 func (a *App) stopPack(j *job) {
+	if j.copies {
+		a.ask("Stop importing "+j.pack+"?", "Instances that are done stay. The originals are not touched.", "Keep going", "Stop", j.cancel)
+		return
+	}
 	a.ask("Stop installing "+j.pack+"?", "What has been downloaded for it is thrown away.", "Keep going", "Stop", j.cancel)
 }
 

@@ -379,4 +379,12 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
+// gigabytes is for what may be large.
+func gigabytes(n int64) string {
+	if n < 1e9 {
+		return megabytes(n)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+}
+
 func megabytes(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }

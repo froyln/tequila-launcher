@@ -195,7 +195,13 @@ func (f *instanceForm) update(gtx layout.Context) {
 		f.seed, f.picture = rand.Uint32(), ""
 	}
 	if f.fromPack.Clicked(gtx) {
-		a.pickPack()
+		a.pickFrom([]string{"A modpack file", "Prism Launcher or MultiMC"}, -1, func(i int) {
+			if i == 0 {
+				a.pickPack()
+			} else {
+				a.openImport()
+			}
+		})
 	}
 	if f.own.Clicked(gtx) {
 		a.pickPicture(func(file string) { f.picture = file })
@@ -276,7 +282,7 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 							if f.old != nil {
 								return layout.Dimensions{}
 							}
-							return t.button(gtx, &f.fromPack, stone, &iconFolder, "From a modpack file")
+							return t.button(gtx, &f.fromPack, stone, &iconFolder, "Import")
 						}))
 				}),
 				gap(10),

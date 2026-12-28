@@ -383,7 +383,8 @@ func TestPackFile(t *testing.T) {
 		a.toast = toast{}
 		openForm(a, nil)
 		s.frame()
-		s.click("From a modpack file")
+		s.click("Import")
+		s.click("A modpack file")
 	}
 	a.pick = func(...string) (io.ReadCloser, error) { return os.Open(file) }
 	proceed := make(chan struct{})
@@ -412,7 +413,8 @@ func TestPackFile(t *testing.T) {
 	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
 		s.save(out, "packfile-form")
 	}
-	s.click("From a modpack file")
+	s.click("Import")
+	s.click("A modpack file")
 	s.waitFor("the question", func() bool { return a.modal != nil && s.has("Install") })
 	s.click("Install")
 	if a.page != pageLibrary || len(a.jobs) != 1 {
@@ -427,9 +429,71 @@ func TestPackFile(t *testing.T) {
 	a.toast = toast{}
 	openForm(a, nil)
 	s.frame()
-	s.click("From a modpack file")
+	s.click("Import")
+	s.click("A modpack file")
 	s.waitFor("the end", func() bool { return !a.picking })
 	if a.toast.bad || a.modal != nil {
 		t.Error("choosing nothing is treated as a mistake")
+	}
+}
+
+func TestImport(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	prism := filepath.Join(t.TempDir(), "PrismLauncher")
+	add := func(id, name, part string) {
+		dir := filepath.Join(prism, "instances", id)
+		if err := errors.Join(core.WriteFile(filepath.Join(dir, "instance.cfg"), []byte("name="+name+"\nlastLaunchTime=179849692713"+id+"\n")),
+			core.WriteFile(filepath.Join(dir, "mmc-pack.json"), []byte(`{"components":[{"uid":"net.minecraft","version":"1.21.1"},{"uid":"`+part+`","version":"1"}]}`)),
+			core.WriteFile(filepath.Join(dir, "minecraft", "options.txt"), []byte("mine"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.places = func() []string { return nil }
+	openForm(a, nil)
+	s.frame()
+	s.click("Import")
+	s.click("Prism Launcher or MultiMC")
+	s.waitFor("nothing", func() bool { return s.has("No other launcher found") })
+
+	add("3", "Farm", "net.fabricmc.fabric-loader")
+	add("2", "Castle", "net.fabricmc.fabric-loader")
+	add("1", "Old one", "com.mumfrey.liteloader")
+	if err := core.WriteFile(filepath.Join(prism, "prismlauncher.cfg"), nil); err != nil {
+		t.Fatal(err)
+	}
+	a.pickDir = func() (string, error) { return t.TempDir(), nil }
+	s.click("Another folder")
+	s.waitFor("an explanation", func() bool { return a.toast.bad })
+	a.toast = toast{}
+	a.pickDir = func() (string, error) { return prism, nil }
+	s.click("Another folder")
+	s.waitFor("the instances", func() bool { return len(a.imports.list) == 3 && a.imports.list[2].size == 4 && s.has("Import Farm") })
+	s.click("Import Farm")
+	s.click("Import Old one")
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "import")
+	}
+	s.click("Import 2 instances")
+	if a.modal == nil {
+		t.Fatal("no warning about what will not work")
+	}
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("the dialog", func() bool { return a.modal != nil })
+		s.save(out, "import-ask")
+	}
+	s.click("Go back")
+	s.click("Import Old one")
+	s.click("Import Castle")
+	s.click("Import 2 instances")
+	s.waitFor("the copies", func() bool { return len(a.jobs) == 0 && len(a.library.items) == 2 })
+	if a.page != pageLibrary || a.toast.bad || !strings.HasPrefix(a.toast.text, "Imported 2 instances") {
+		t.Errorf("shows %q", a.toast.text)
+	}
+	for _, it := range a.library.items {
+		if data, err := os.ReadFile(filepath.Join(a.dir.GameDir(it.ID), "options.txt")); err != nil || string(data) != "mine" {
+			t.Errorf("%s: %q, %v", it.Name, data, err)
+		}
 	}
 }
