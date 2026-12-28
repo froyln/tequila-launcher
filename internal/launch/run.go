@@ -28,6 +28,12 @@ type Player struct {
 	Demo bool
 }
 
+// HasDemo reports whether an instance can run as the demo. Forge refuses that
+// before Minecraft 1.13.
+func HasDemo(in core.Instance) bool {
+	return in.Loader != core.Forge || compare(in.GameVersion, "1.13") >= 0
+}
+
 // Game is an instance with everything in place.
 type Game struct {
 	// LoaderVersion is the version of the mod loader in use.
@@ -84,11 +90,13 @@ func (g *Game) command(p Player, natives string) []string {
 		args = append(args, "-Djava.library.path="+natives)
 		add(g.version.Arguments.JVM)
 		args = append(args, "-cp", values["classpath"], g.version.MainClass)
+		if p.Demo {
+			// First, as old versions of Forge overlook it at the end and would
+			// start the whole game. See HasDemo.
+			args = append(args, "--demo")
+		}
 		for _, word := range strings.Fields(g.version.OldArguments) {
 			args = append(args, fill(word))
-		}
-		if p.Demo {
-			args = append(args, "--demo")
 		}
 		return args
 	}

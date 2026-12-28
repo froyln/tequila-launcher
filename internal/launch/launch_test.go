@@ -107,6 +107,23 @@ func TestCommand(t *testing.T) {
 	if args := g.command(Player{Demo: true}, "natives"); !slices.Contains(args, "--demo") {
 		t.Error("the demo is the whole game")
 	}
+	g.version = version{MainClass: "Main", OldArguments: "--username ${auth_player_name}"}
+	line = strings.Join(g.command(Player{Demo: true}, "natives"), " ")
+	if !strings.HasSuffix(line, "Main --demo --username Player") {
+		t.Errorf("an old version gets %s", line)
+	}
+}
+
+func TestHasDemo(t *testing.T) {
+	for _, c := range []struct {
+		loader core.Loader
+		game   string
+		want   bool
+	}{{core.Forge, "1.12.2", false}, {core.Forge, "1.7.10", false}, {core.Forge, "1.20.1", true}, {core.Forge, "26.4.1", true}, {core.Vanilla, "1.12.2", true}} {
+		if got := HasDemo(core.Instance{Loader: c.loader, GameVersion: c.game}); got != c.want {
+			t.Errorf("%s %s: got %v", c.loader, c.game, got)
+		}
+	}
 }
 
 func TestLog(t *testing.T) {

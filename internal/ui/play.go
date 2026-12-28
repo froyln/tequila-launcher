@@ -38,6 +38,9 @@ type process interface {
 
 // startGame gets an instance ready and starts it. Tests replace it.
 func startGame(ctx context.Context, d core.Dir, in core.Instance, who launch.Player, p *launch.Progress) (process, string, error) {
+	if who.Demo && !launch.HasDemo(in) {
+		return nil, "", errors.New("this version of Forge does not run as the demo, only with an account that owns the game")
+	}
 	g, err := launch.Prepare(ctx, d, in, p)
 	if err != nil {
 		return nil, "", err

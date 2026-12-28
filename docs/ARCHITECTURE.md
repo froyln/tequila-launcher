@@ -175,7 +175,7 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 | Fabric | `meta.fabricmc.net/v2` | `/versions/loader/{game}/{loader}/profile/json` returns a version JSON to merge over vanilla |
 | Quilt | `meta.quiltmc.org/v3` | Same shape as Fabric |
 | NeoForge | `maven.neoforged.net` | Installer jar with `install_profile.json`: download libraries, then run its processors in Java to patch the client |
-| Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions replace or add jars and need their own path |
+| Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions only bring a version file (`oldInstaller`). Before 1.13 it refuses to run as the demo |
 
 MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself (`installer.go`). They are deterministic, so their output goes in `libraries/` and is shared by every instance.
 
@@ -247,7 +247,7 @@ If the services cannot be reached, an account that has signed in before still pl
 5. **Command.** Fill in the `${...}` placeholders. Versions before 1.13 use the single `minecraftArguments` string.
 6. **Run.** Start Java in the instance's `minecraft` folder.
 
-**Java.** Every version names the Java it was made for, and Mojang publishes exactly that one. The launcher always uses it, from `java/`, and never one that happens to be installed. That costs disk space once per Java version and avoids the most common reason for crashes. Mojang has no Java for some platforms, such as Linux on ARM. Looking for an installed one there is still to be done.
+**Java.** Every version names the Java it was made for, and Mojang publishes exactly that one. The launcher always uses it, from `java/`, and never one that happens to be installed. That costs disk space once per Java version and avoids the most common reason for crashes. The folder is emptied whenever a new list of files is fetched, because files of two releases must not mix. Mojang has no Java for some platforms, such as Linux on ARM. Looking for an installed one there is still to be done.
 
 **Process and logs.** The game is started in its own process group and keeps running if the launcher closes. Output is read by one goroutine into a fixed-size ring of lines, so a chatty mod cannot grow the launcher's memory. The log view draws only visible lines. The access token is passed as an argument because the game offers no other way, so the command line is redacted wherever it is shown or logged. If the game ends with an error, its log opens. Mojang's logging settings, which also close the Log4Shell hole in old versions, make the game write XML; `ring.read` turns it back into lines.
 

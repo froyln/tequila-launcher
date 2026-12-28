@@ -180,6 +180,13 @@ func TestPlay(t *testing.T) {
 	picture("play-crash")
 }
 
+func TestNoDemo(t *testing.T) {
+	in := core.Instance{ID: "beans", GameVersion: "1.12.2", Loader: core.Forge}
+	if _, _, err := startGame(t.Context(), core.Dir(t.TempDir()), in, launch.Player{Demo: true}, &launch.Progress{}); err == nil || !strings.Contains(err.Error(), "demo") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestAccount(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
