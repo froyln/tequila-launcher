@@ -1,0 +1,103 @@
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestInstanceLifecycle(t *testing.T) {
+	d := Dir(t.TempDir())
+	if list, err := d.ListInstances(); err != nil || len(list) != 0 {
+		t.Fatalf("empty data folder: %v, %v", list, err)
+	}
+	spec := Instance{Name: " Sky Pack! ", GameVersion: "1.21.1", Loader: Fabric, MemoryMB: 4096}
+	a, err := d.CreateInstance(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := d.CreateInstance(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID != "sky-pack" || b.ID != "sky-pack-2" || a.Name != "Sky Pack!" {
+		t.Fatalf("got %+v and %+v", a, b)
+	}
+
+	// Isolation: a file in one instance is not in the other.
+	save := filepath.Join(d.GameDir(a.ID), "saves", "world")
+	if err := os.WriteFile(save, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(d.GameDir(b.ID), "saves", "world")); !os.IsNotExist(err) {
+		t.Fatal("instances share files")
+	}
+
+	// A damaged instance is reported but does not hide the rest.
+	if err := os.MkdirAll(d.InstanceDir("broken"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	list, err := d.ListInstances()
+	if err == nil || len(list) != 2 || list[0] != a {
+		t.Fatalf("got %+v, %v", list, err)
+	}
+
+	// Deleting keeps the files.
+	dst, err := d.DeleteInstance(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "minecraft", "saves", "world")); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := d.ListInstances(); len(list) != 1 {
+		t.Fatalf("got %+v", list)
+	}
+}
+
+func TestDeleteRejectsPaths(t *testing.T) {
+	d := Dir(t.TempDir())
+	if err := os.MkdirAll(d.Instances(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", ".", "..", "../instances", "a/b", "/"} {
+		if _, err := d.DeleteInstance(id); err == nil {
+			t.Errorf("DeleteInstance(%q) succeeded", id)
+		}
+	}
+}
+
+func TestSlug(t *testing.T) {
+	for in, want := range map[string]string{
+		"All the Mods 10": "all-the-mods-10",
+		"../../etc":       "etc",
+		"日本語":             "instance",
+		"NUL":             "nul-instance",
+		"com1":            "com1-instance",
+	} {
+		if got := slug(in); got != want {
+			t.Errorf("slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSettings(t *testing.T) {
+	d := Dir(t.TempDir())
+	s, err := d.LoadSettings()
+	if err != nil || s.MemoryMB != 4096 {
+		t.Fatalf("defaults: %+v, %v", s, err)
+	}
+	s.ListView, s.MemoryMB = true, 1
+	if err := d.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = d.LoadSettings(); err != nil || !s.ListView || s.MemoryMB != MinMemory {
+		t.Fatalf("got %+v, %v", s, err)
+	}
+	if err := os.WriteFile(d.settings(), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = d.LoadSettings(); err == nil || s.MemoryMB != 4096 {
+		t.Fatalf("damaged file: %+v, %v", s, err)
+	}
+}
