@@ -1,0 +1,239 @@
+// Package skin reads Minecraft player skins and draws the player wearing one.
+package skin
+
+import (
+	"bytes"
+	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"math"
+	"runtime"
+	"sync"
+	"sync/atomic"
+)
+
+// Skin is a decoded skin in the current 64 by 64 layout.
+type Skin struct {
+	// Slim skins have arms three pixels wide instead of four.
+	Slim bool
+	tex  *image.NRGBA
+}
+
+// Decode reads a skin file and checks that the game would accept it.
+func Decode(data []byte) (*Skin, error) {
+	// The size is checked before anything is unpacked.
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, errors.New("this is not a PNG picture")
+	}
+	if cfg.Width != 64 || cfg.Height != 64 && cfg.Height != 32 {
+		return nil, errors.New("a skin must be 64 by 64 pixels, or 64 by 32 for the old kind")
+	}
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	tex := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(tex, tex.Bounds(), src, src.Bounds().Min, draw.Src)
+	if cfg.Height == 32 { // the old kind uses mirrored right limbs on the left
+		mirrorLimb(tex, image.Pt(0, 16), image.Pt(16, 48))
+		mirrorLimb(tex, image.Pt(40, 16), image.Pt(32, 48))
+		// Many old skins fill the unused hat with a solid colour. Like the game,
+		// take a hat without a single hole as no hat.
+		hat := image.Rect(32, 0, 64, 16)
+		if solid(tex, hat) {
+			draw.Draw(tex, hat, image.Transparent, image.Point{}, draw.Src)
+		}
+		return &Skin{tex: tex}, nil
+	}
+	return &Skin{tex: tex, Slim: tex.NRGBAAt(54, 20).A == 0}, nil
+}
+
+func solid(tex *image.NRGBA, r image.Rectangle) bool {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if tex.NRGBAAt(x, y).A < 128 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func mirrorLimb(tex *image.NRGBA, from, to image.Point) {
+	flip := func(sx, dx, y, w, h int) {
+		for j := range h {
+			for i := range w {
+				tex.SetNRGBA(to.X+dx+i, to.Y+y+j, tex.NRGBAAt(from.X+sx+w-1-i, from.Y+y+j))
+			}
+		}
+	}
+	flip(4, 4, 0, 4, 4)    // top
+	flip(8, 8, 0, 4, 4)    // bottom
+	flip(8, 0, 4, 4, 12)   // the inner side becomes the outer one
+	flip(0, 8, 4, 4, 12)   // and the other way round
+	flip(4, 4, 4, 4, 12)   // front
+	flip(12, 12, 4, 4, 12) // back
+}
+
+type vec [3]float64
+
+// part is a box of the body. Its texture starts at uv and is laid out for a
+// box of the given size, however much the box itself is grown.
+type part struct {
+	min, max vec
+	size     [3]int
+	uv       image.Point
+	outer    bool // the second layer, which may have holes
+}
+
+func (s *Skin) parts() []part {
+	arm := 4
+	if s.Slim {
+		arm = 3
+	}
+	var out []part
+	add := func(x, y, z float64, w, h, d int, grow float64, uv, outer image.Point) {
+		min, max := vec{x, y, z}, vec{x + float64(w), y + float64(h), z + float64(d)}
+		out = append(out, part{min: min, max: max, size: [3]int{w, h, d}, uv: uv})
+		for i := range 3 {
+			min[i], max[i] = min[i]-grow, max[i]+grow
+		}
+		out = append(out, part{min: min, max: max, size: [3]int{w, h, d}, uv: outer, outer: true})
+	}
+	// Feet at y 0, facing +z. The character's right is at negative x.
+	add(-4, 24, -4, 8, 8, 8, 0.5, image.Pt(0, 0), image.Pt(32, 0))
+	add(-4, 12, -2, 8, 12, 4, 0.25, image.Pt(16, 16), image.Pt(16, 32))
+	add(-4-float64(arm), 12, -2, arm, 12, 4, 0.25, image.Pt(40, 16), image.Pt(40, 32))
+	add(4, 12, -2, arm, 12, 4, 0.25, image.Pt(32, 48), image.Pt(48, 48))
+	add(-4, 0, -2, 4, 12, 4, 0.25, image.Pt(0, 16), image.Pt(0, 32))
+	add(0, 0, -2, 4, 12, 4, 0.25, image.Pt(16, 48), image.Pt(0, 48))
+	return out
+}
+
+// texel returns the colour where a ray meets a face. Axis is the face's
+// normal and positive its direction.
+func (s *Skin) texel(p *part, hit vec, axis int, positive bool) color.NRGBA {
+	at := func(i int, flip bool) int { // position along an axis in texture pixels
+		f := (hit[i] - p.min[i]) / (p.max[i] - p.min[i])
+		if flip {
+			f = 1 - f
+		}
+		return min(max(int(f*float64(p.size[i])), 0), p.size[i]-1)
+	}
+	w, d := p.size[0], p.size[2]
+	var u, v int
+	switch {
+	case axis == 0 && !positive:
+		u, v = at(2, false), d+at(1, true)
+	case axis == 0:
+		u, v = d+w+at(2, true), d+at(1, true)
+	case axis == 1 && positive:
+		u, v = d+at(0, false), at(2, false)
+	case axis == 1:
+		u, v = d+w+at(0, false), at(2, false)
+	case positive:
+		u, v = d+at(0, false), d+at(1, true)
+	default:
+		u, v = 2*d+w+at(0, true), d+at(1, true)
+	}
+	return s.tex.NRGBAAt(p.uv.X+u, p.uv.Y+v)
+}
+
+// Render draws the player turned by yaw radians, on a transparent background.
+// Smooth takes four times as long and softens the edges.
+func (s *Skin) Render(yaw float64, w, h int, smooth bool) *image.RGBA {
+	const pitch = 0.16 // seen from slightly above
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	parts := s.parts()
+	sy, cy := math.Sincos(yaw)
+	sp, cp := math.Sincos(pitch)
+	// From the camera's axes to the body's.
+	turn := func(v vec) vec {
+		y, z := v[1]*cp+v[2]*sp, -v[1]*sp+v[2]*cp
+		return vec{v[0]*cy - z*sy, y, v[0]*sy + z*cy}
+	}
+	const distance, tall = 90.0, 38.0
+	eye := turn(vec{0, 0, distance})
+	eye[1] += 16
+	scale := tall / float64(h) / distance
+
+	trace := func(px, py float64) (color.NRGBA, bool) {
+		dir := turn(vec{(px - float64(w)/2) * scale, (float64(h)/2 - py) * scale, -1})
+		best, found := math.Inf(1), color.NRGBA{}
+		for i := range parts {
+			p := &parts[i]
+			near, far := math.Inf(-1), math.Inf(1)
+			nearAxis, farAxis := 0, 0
+			for a := range 3 {
+				t0, t1 := (p.min[a]-eye[a])/dir[a], (p.max[a]-eye[a])/dir[a]
+				if t0 > t1 {
+					t0, t1 = t1, t0
+				}
+				if t0 > near {
+					near, nearAxis = t0, a
+				}
+				if t1 < far {
+					far, farAxis = t1, a
+				}
+			}
+			if near > far || near >= best {
+				continue
+			}
+			look := func(t float64, axis int, positive bool) bool {
+				if t >= best {
+					return false
+				}
+				c := s.texel(p, vec{eye[0] + dir[0]*t, eye[1] + dir[1]*t, eye[2] + dir[2]*t}, axis, positive)
+				if p.outer && c.A < 128 {
+					return false
+				}
+				light := [3]float64{0.8, 1, 0.94}[axis]
+				if axis == 1 && !positive {
+					light = 0.55
+				}
+				best = t
+				found = color.NRGBA{uint8(float64(c.R) * light), uint8(float64(c.G) * light), uint8(float64(c.B) * light), 255}
+				return true
+			}
+			// Through a hole in the outer layer its inside can be seen.
+			if !look(near, nearAxis, dir[nearAxis] < 0) && p.outer {
+				look(far, farAxis, dir[farAxis] > 0)
+			}
+		}
+		return found, !math.IsInf(best, 1)
+	}
+
+	rays, first, step := 1, 0.5, 0.0
+	if smooth {
+		rays, first, step = 4, 0.25, 0.5
+	}
+	var next atomic.Int32
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), 8) {
+		wg.Go(func() {
+			for {
+				y := int(next.Add(1)) - 1
+				if y >= h {
+					return
+				}
+				for x := range w {
+					var r, g, b, n int
+					for i := range rays {
+						c, ok := trace(float64(x)+first+step*float64(i&1), float64(y)+first+step*float64(i>>1))
+						if ok {
+							r, g, b, n = r+int(c.R), g+int(c.G), b+int(c.B), n+1
+						}
+					}
+					if n > 0 {
+						img.SetRGBA(x, y, color.RGBA{uint8(r / rays), uint8(g / rays), uint8(b / rays), uint8(n * 255 / rays)})
+					}
+				}
+			}
+		})
+	}
+	wg.Wait()
+	return img
+}

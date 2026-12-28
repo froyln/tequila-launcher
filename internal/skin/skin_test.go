@@ -1,0 +1,96 @@
+package skin
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"testing"
+)
+
+var (
+	red   = color.NRGBA{200, 0, 0, 255}
+	green = color.NRGBA{0, 200, 0, 255}
+	blue  = color.NRGBA{0, 0, 200, 255}
+)
+
+func encode(t testing.TB, img image.Image) []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// painted has a green face, a blue back of the head and is red elsewhere.
+func painted(h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, 64, h))
+	paint := func(r image.Rectangle, c color.NRGBA) {
+		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	paint(image.Rect(0, 0, 32, 32), red)
+	paint(image.Rect(32, 16, 56, 32), red)
+	if h == 64 {
+		paint(image.Rect(16, 48, 48, 64), red)
+	}
+	paint(image.Rect(8, 8, 16, 16), green)
+	paint(image.Rect(24, 8, 32, 16), blue)
+	return img
+}
+
+func TestDecode(t *testing.T) {
+	for _, h := range []int{32, 64} {
+		s, err := Decode(encode(t, painted(h)))
+		if err != nil || s.Slim {
+			t.Fatalf("height %d: %+v, %v", h, s, err)
+		}
+		if s.tex.NRGBAAt(20, 56) != red {
+			t.Errorf("height %d: the left leg is missing", h)
+		}
+	}
+	hat := painted(32)
+	draw.Draw(hat, image.Rect(32, 0, 64, 16), image.Black, image.Point{}, draw.Src)
+	if s, err := Decode(encode(t, hat)); err != nil || s.tex.NRGBAAt(40, 10).A != 0 {
+		t.Errorf("a solid hat was kept: %v", err)
+	}
+	slim := painted(64)
+	draw.Draw(slim, image.Rect(54, 20, 56, 32), image.Transparent, image.Point{}, draw.Src)
+	if s, err := Decode(encode(t, slim)); err != nil || !s.Slim {
+		t.Errorf("slim arms not noticed: %v", err)
+	}
+	if _, err := Decode(encode(t, image.NewNRGBA(image.Rect(0, 0, 65, 64)))); err == nil {
+		t.Error("accepted a picture of the wrong size")
+	}
+	if _, err := Decode([]byte("no")); err == nil {
+		t.Error("accepted something that is not a picture")
+	}
+}
+
+func TestRender(t *testing.T) {
+	s, err := Decode(encode(t, painted(64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The middle of the head, seen from the front and from behind.
+	const w, h = 100, 190
+	if c := s.Render(0, w, h, true).RGBAAt(w/2, 38); c.G == 0 || c.A != 255 {
+		t.Errorf("the face is %v", c)
+	}
+	if c := s.Render(3.14159, w, h, false).RGBAAt(w/2, 38); c.B == 0 || c.A != 255 {
+		t.Errorf("the back of the head is %v", c)
+	}
+	if c := s.Render(0, w, h, true).RGBAAt(2, 2); c.A != 0 {
+		t.Errorf("the background is %v", c)
+	}
+}
+
+func BenchmarkRender(b *testing.B) {
+	s, err := Decode(encode(b, painted(64)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		s.Render(0.5, 240, 440, false)
+	}
+}
