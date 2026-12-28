@@ -10,11 +10,11 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 - **Separate instances.** Every instance has its own mods, configs, saves and resource packs.
 - **A world for each one.** Every instance has its own block world as its picture. Pick a landscape and shuffle until you like it, or use a picture or GIF of your own.
-- **Everything in one place.** See all your instances at once, sorted into groups and searchable. Edit, duplicate, open the folder or remove from the side panel, a right-click or the keyboard.
+- **Everything in one place.** See all your instances at once, sorted into groups and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
 - **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D. Type a player's name to see the skins and capes they have worn.
 - **Screenshots.** Browse the pictures from all your instances in one place.
 - **Two designs.** Fill the window with worlds, or switch to a minimal one with small icons on a plain background.
-- **Your layout.** Put the details panel and the tabs on the side you like, choose what the panel shows, and set the colour, background and size of the interface.
+- **Your layout.** Put the side bar and the tabs on the side you like or turn the side bar off, choose what it shows, and set the colour, background and size of the interface.
 - **Any version.** Pick from every Minecraft release and snapshot, with Fabric, Quilt, Forge, NeoForge or no mod loader.
 - **Modrinth, CurseForge and FTB.** Search mods, modpacks, resource packs, shaders and data packs. Filter by category, Minecraft version and mod loader, or by what fits one of your instances.
 - **Safe removal.** Deleted instances go to a trash folder, so a misclick does not cost you a world.
@@ -48,10 +48,10 @@ Windows needs nothing else. macOS needs the Xcode command line tools (`xcode-sel
 
 1. Start `tequila-launcher`.
 2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading.
-3. Click an instance to select it. What you can do with it is in the panel beside the list, and on a right-click.
+3. Click an instance to select it. What you can do with it is in the side bar, and on a right-click. With the side bar off, Play is on the instance itself.
 4. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.
 5. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
-6. **Settings** has the layout, what the panel shows, your own picture or GIF for it, defaults for new instances, and your files.
+6. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
 
 ### Keyboard
 

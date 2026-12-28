@@ -29,7 +29,7 @@ An idle launcher draws nothing. See [Motion](#motion).
 | Skins | `skins.go` | The user's skins as a grid. Three parts: the user's own with the recently used ones first, those a player has worn, and capes. The selected skin and cape stand in the panel and turn with the mouse. Looking at a player's skins saves nothing until one is used or kept. The choice is stored, but reaches the game only once sign-in exists |
 | Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
 | Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's icon. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions |
-| Settings | `settings.go` | Five parts: look, panel, new instances, Discover, files. The panel part shows the panel beside it as a preview. Saved immediately |
+| Settings | `settings.go` | Five parts: look, side bar, new instances, Discover, files. The side bar part shows it as a preview. Saved immediately |
 
 Play cannot start the game yet and says so when pressed.
 
@@ -39,7 +39,7 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 ### Arrangement
 
-`App.arrange` divides the window into navigation, page and panel from three settings: `tabs`, `panel` and what is selected. Without a selection there is no panel and the page gets the whole width. Layout is changed in Settings only, so no control for it gets in the way elsewhere. The panel is a column of its own from top to bottom, and the tabs end where it begins. With the panel on the left the tabs keep to the right, so they do not move when it comes and goes. Pages only see the space they are given, so none of them knows which side it is on.
+`App.arrange` divides the window into navigation and page, and `App.besides` takes the room for the panel (the "side bar" in Settings) from the page. The panel is a card below the tabs that is only as tall as its content, so it never becomes an empty column. Without a selection there is no panel and the page gets the whole width. When the user turns it off (`panel` is `hidden`), Play appears on the picture of the instance (`corner`) and everything else stays on the right-click. Layout is changed in Settings only, so no control for it gets in the way elsewhere. Pages only see the space they are given, so none of them knows which side the panel is on.
 
 ### Instances page
 
@@ -57,7 +57,7 @@ A reload keeps the existing `instanceItem` of each instance. Replacing it would 
 
 `settings.Design` is "worlds" or "minimal", and `App.minimal` asks for it. Both use the same colours, widgets and motion, so a new page works in both without extra code. The minimal one differs in these places:
 
-- The background is plain (`ground`), and the panel is a plain column with a picture at its top (`bannerHeight`). The details and buttons below are the same as on a large world.
+- The background is plain (`ground`), and the picture in the panel is lower.
 - Instances are small pictures with their names below (`iconTile` in `minimal.go`).
 - The form stands in the middle, as no world is shown beside it.
 - Worlds are painted at 800 by 450 instead of the size of the screen, which takes less time and memory.
@@ -126,7 +126,7 @@ The aim is a calm screen. The pictures bring colour and detail, so everything el
 
 ## Pictures and memory
 
-`App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. `App.see` loads it and falls back to the world if a file is gone.
+`App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. Only the form shows a world in full size, so no other page paints or keeps a large one. `App.see` loads the picture and falls back to the world if a file is gone.
 
 `pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon out of focus.
 
