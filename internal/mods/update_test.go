@@ -57,7 +57,7 @@ func TestUpdatePack(t *testing.T) {
 	mod := func(p, f, b string) [3]string { return [3]string{p, f, b} }
 	v1 := s.packOf("v1", "1.21.1", [][3]string{
 		mod("a", "a-1.jar", "a1"), mod("same", "same.jar", "same"), mod("off", "off-1.jar", "off1"), mod("gone", "gone-1.jar", "gone1"),
-		mod("own", "own-1.jar", "own1"), mod("lib", "lib.jar", "lib"), mod("dropped", "dropped.jar", "dropped"), mod("", "plain.jar", "plain1"),
+		mod("own", "own-1.jar", "own1"), mod("lib", "lib.jar", "lib"), mod("dropped", "dropped.jar", "dropped"), mod("", "plain.jar", "plain1"), mod("", "Case.jar", "case1"), mod("", "CaseOff.jar", "caseoff1"),
 	}, "config/untouched.txt", "1", "config/edited.txt", "1", "config/editedsame.txt", "1", "config/removed.txt", "1", "config/old.txt", "1", "config/oldedited.txt", "1", "config/deleted.txt", "1")
 	in, _, err := InstallPack(t.Context(), d, s, content.Project{ID: "P", Title: "Pack"}, v1, 2048, &Job{})
 	if err != nil {
@@ -72,7 +72,7 @@ func TestUpdatePack(t *testing.T) {
 	item := func(name string) Item {
 		return list[slices.IndexFunc(list, func(i Item) bool { return i.File == name })]
 	}
-	if err := errors.Join(Turn(d, in.ID, item("off-1.jar"), false), Turn(d, in.ID, item("plain.jar"), false), Remove(d, in.ID, item("gone-1.jar")), Remove(d, in.ID, item("own-1.jar"))); err != nil {
+	if err := errors.Join(Turn(d, in.ID, item("off-1.jar"), false), Turn(d, in.ID, item("plain.jar"), false), Turn(d, in.ID, item("CaseOff.jar"), false), Remove(d, in.ID, item("gone-1.jar")), Remove(d, in.ID, item("own-1.jar"))); err != nil {
 		t.Fatal(err)
 	}
 	mine := "mine"
@@ -97,7 +97,7 @@ func TestUpdatePack(t *testing.T) {
 
 	v2 := s.packOf("v2", "1.21.4", [][3]string{
 		mod("a", "a-2.jar", "a2"), mod("same", "same.jar", "same"), mod("off", "off-2.jar", "off2"), mod("gone", "gone-2.jar", "gone2"),
-		mod("own", "own-2.jar", "own2"), mod("fresh", "fresh.jar", "fresh"), mod("", "plain.jar", "plain2"),
+		mod("own", "own-2.jar", "own2"), mod("fresh", "fresh.jar", "fresh"), mod("", "plain.jar", "plain2"), mod("", "case.jar", "case2"), mod("", "caseoff.jar", "caseoff2"),
 	}, "config/untouched.txt", "2", "config/edited.txt", "2", "config/editedsame.txt", "1", "config/removed.txt", "1", "config/deleted.txt", "2", "config/new.txt", "2")
 
 	before := tree(t, d, in.ID)
@@ -134,11 +134,11 @@ func TestUpdatePack(t *testing.T) {
 	}
 	same(t, tree(t, d, in.ID), map[string]string{
 		"mods/a-2.jar": "a2", "mods/same.jar": "same", "mods/off-2.jar.disabled": "off2", "mods/own-9.jar": mine, "mods/user.jar": mine,
-		"mods/lib.jar": "lib", "mods/fresh.jar": "fresh", "mods/plain.jar.disabled": "plain2",
+		"mods/lib.jar": "lib", "mods/fresh.jar": "fresh", "mods/plain.jar.disabled": "plain2", "mods/case.jar": "case2", "mods/caseoff.jar.disabled": "caseoff2",
 		"config/untouched.txt": "2", "config/edited.txt": mine, "config/edited.txt.pack-new": "2", "config/editedsame.txt": mine, "config/removed.txt": "1",
 		"config/oldedited.txt": mine, "config/new.txt": mine, "config/new.txt.pack-new": "2", "saves/World/level.dat": mine,
 	})
-	if j.total.Load() != int64(len("a2off2freshplain2")) || j.Part() != 1 {
+	if j.total.Load() != int64(len("a2off2freshplain2case2caseoff2")) || j.Part() != 1 {
 		t.Errorf("downloaded %d bytes, more than needed", j.total.Load())
 	}
 	if want := []string{"config/edited.txt", "config/new.txt"}; !slices.Equal(report.Beside, want) {
@@ -157,7 +157,7 @@ func TestUpdatePack(t *testing.T) {
 		marks[i.File+" "+i.Title] = i.Pack
 	}
 	got, _ := json.Marshal(marks)
-	if string(got) != `{"a-2.jar A":true,"fresh.jar FRESH":true,"lib.jar LIB":false,"off-2.jar OFF":true,"own-9.jar OWN":false,"plain.jar ":true,"same.jar SAME":true,"user.jar ":false}` {
+	if string(got) != `{"a-2.jar A":true,"case.jar ":true,"caseoff.jar ":true,"fresh.jar FRESH":true,"lib.jar LIB":false,"off-2.jar OFF":true,"own-9.jar OWN":false,"plain.jar ":true,"same.jar SAME":true,"user.jar ":false}` {
 		t.Errorf("items %s", got)
 	}
 	if p := PackOf(d, in.ID); p == nil || p.Version.ID != "v2" || p.Project.ID != "P" {

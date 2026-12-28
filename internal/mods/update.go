@@ -95,6 +95,13 @@ func decide(game string, before, after packRecord, wanted []content.PackFile, it
 			earlier[project] = name
 		}
 	}
+	// Windows and macOS see no difference between Mod.jar and mod.jar.
+	recased := map[string]string{} // path in the old version, by the lower case one
+	for name := range before.Files {
+		if _, stays := after.Files[name]; !stays {
+			recased[strings.ToLower(name)] = name
+		}
+	}
 	optional := map[string]bool{}
 	for _, f := range wanted {
 		optional[f.Path] = f.Off
@@ -106,6 +113,12 @@ func decide(game string, before, after packRecord, wanted []content.PackFile, it
 		now, err := look(name)
 		if err != nil {
 			return d, err
+		}
+		from, renamed := recased[strings.ToLower(name)]
+		if renamed && !old {
+			now = state{} // it is the old file that was found, if any
+		} else if project := after.Projects[name]; project != "" {
+			from, renamed = earlier[project]
 		}
 		switch project := after.Projects[name]; {
 		case now.at != "" && now.hash == sum && sum != "":
@@ -126,7 +139,7 @@ func decide(game string, before, after packRecord, wanted []content.PackFile, it
 			if optional[name] {
 				to += disabled
 			}
-			if from, ok := earlier[project]; ok && project != "" {
+			if renamed {
 				past, err := look(from)
 				if err != nil {
 					return d, err
