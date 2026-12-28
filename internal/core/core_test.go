@@ -176,8 +176,10 @@ func TestShotsAndSkins(t *testing.T) {
 		t.Fatalf("not moved: %v", err)
 	}
 
-	for _, want := range []string{"my-skin.png", "my-skin-2.png"} {
-		if name, err := d.AddSkin("My skin", []byte("x")); err != nil || name != want {
+	// The same skin again is not saved twice.
+	for _, add := range [][2]string{{"x", "my-skin.png"}, {"y", "my-skin-2.png"}, {"x", "my-skin.png"}} {
+		want := add[1]
+		if name, err := d.AddSkin("My skin", []byte(add[0])); err != nil || name != want {
 			t.Fatalf("got %q, %v", name, err)
 		}
 	}
@@ -193,5 +195,25 @@ func TestShotsAndSkins(t *testing.T) {
 		if d.TrashFile(path) == nil {
 			t.Errorf("TrashFile(%q) succeeded", path)
 		}
+	}
+}
+
+func TestKeepAndRecent(t *testing.T) {
+	d := Dir(t.TempDir())
+	a, err := Keep(d.Pictures(), ".gif", []byte("one"))
+	b, err2 := Keep(d.Pictures(), ".gif", []byte("one"))
+	if err != nil || err2 != nil || a != b {
+		t.Fatalf("kept as %q and %q, %v %v", a, b, err, err2)
+	}
+	if n := Size(d.Pictures()); n != 3 {
+		t.Errorf("size is %d", n)
+	}
+	var s Settings
+	for i := range 20 {
+		s.UseSkin(string(rune('a' + i)))
+	}
+	s.UseSkin("r")
+	if s.Skin != "r" || len(s.RecentSkins) != maxRecent || s.RecentSkins[0] != "r" || s.RecentSkins[1] != "t" || s.RecentSkins[3] != "q" {
+		t.Errorf("recent skins are %v", s.RecentSkins)
 	}
 }

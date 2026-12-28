@@ -11,34 +11,80 @@ const (
 	MaxMemory = 32768
 )
 
-// Settings are the user's launcher-wide preferences.
+// Settings are the user's launcher-wide preferences. Unknown values behave
+// like the default ones.
 type Settings struct {
+	Still bool `json:"still,omitempty"`
 	// Collapsed holds the names of instance groups shown closed.
 	Collapsed []string `json:"collapsed"`
 	// Selected is the instance shown when the launcher opens.
 	Selected string `json:"selected"`
-	// Panel is where an instance's details go: "right", "left" or "hidden".
-	Panel string `json:"panel"`
+
 	// Tabs is where the main navigation goes: "top", "left" or "right".
 	Tabs string `json:"tabs"`
 	// Tiles is the size of instances in the grid: "small", "medium" or "large".
 	Tiles string `json:"tiles"`
-	// Skin is the file name of the skin in use.
-	Skin string `json:"skin"`
+	// Scale is the size of the interface in percent.
+	Scale int `json:"scale"`
+	// Accent is the colour of buttons and selections.
+	Accent string `json:"accent"`
+	// Plain replaces the blurred picture behind the pages with one colour.
+	Plain bool `json:"plain"`
 	// Calm turns animations off.
 	Calm bool `json:"calm"`
-	// Still keeps the background from following the mouse.
-	Still bool `json:"still"`
+
+	// Panel is where an instance's details go: "right", "left" or "hidden".
+	Panel string `json:"panel"`
+	// PanelWidth is "narrow", "medium" or "wide".
+	PanelWidth string `json:"panelWidth"`
+	// PanelPicture is what the panel shows: the instance's "world", its newest
+	// screenshot ("shot"), or the user's "own" picture, which is Picture.
+	PanelPicture string `json:"panelPicture"`
+	// Picture is a file in the pictures folder.
+	Picture string `json:"picture"`
+	// PanelHide lists parts of the panel that are left out.
+	PanelHide []string `json:"panelHide"`
+	// Frozen shows only the first picture of a GIF.
+	Frozen bool `json:"frozen"`
+
+	// Skin and Cape are the file names of those in use, and RecentSkins of
+	// those used before, newest first.
+	Skin        string   `json:"skin"`
+	Cape        string   `json:"cape"`
+	RecentSkins []string `json:"recentSkins"`
+	// Player is the name whose skins and capes were looked up last.
+	Player string `json:"player"`
+
+	// Source is the site that Discover opens with.
+	Source string `json:"source"`
+	// CurseForgeKey is the user's own API key.
+	CurseForgeKey string `json:"curseForgeKey"`
+
 	// Snapshots includes snapshots when choosing a Minecraft version.
 	Snapshots bool `json:"snapshots"`
-	// MemoryMB is given to newly created instances.
-	MemoryMB int `json:"memoryMB"`
+	// MemoryMB and Loader are given to newly created instances.
+	MemoryMB int    `json:"memoryMB"`
+	Loader   Loader `json:"loader"`
+}
+
+const maxRecent = 12
+
+// UseSkin makes a skin the one in use and remembers it.
+func (s *Settings) UseSkin(file string) {
+	recent := []string{file}
+	for _, f := range s.RecentSkins {
+		if f != file && len(recent) < maxRecent {
+			recent = append(recent, f)
+		}
+	}
+	s.Skin, s.RecentSkins = file, recent
 }
 
 // LoadSettings reads the settings. A missing file gives the defaults. If the
 // file is damaged it returns the defaults together with the error.
 func (d Dir) LoadSettings() (Settings, error) {
-	def := Settings{MemoryMB: 4096, Panel: "right", Tabs: "top", Tiles: "medium"}
+	def := Settings{MemoryMB: 4096, Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium",
+		PanelWidth: "medium", PanelPicture: "world"}
 	s := def
 	if err := ReadJSON(d.settings(), &s); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -47,6 +93,7 @@ func (d Dir) LoadSettings() (Settings, error) {
 		return def, err
 	}
 	s.MemoryMB = min(max(s.MemoryMB, MinMemory), MaxMemory)
+	s.Scale = min(max(s.Scale, 80), 150)
 	return s, nil
 }
 

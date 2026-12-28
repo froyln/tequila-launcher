@@ -61,6 +61,8 @@ type Instance struct {
 	// Scene and Seed choose the block world used as the instance's picture.
 	Scene string `json:"scene"`
 	Seed  uint32 `json:"seed"`
+	// Picture is a file in the pictures folder to show instead of the world.
+	Picture string `json:"picture,omitempty"`
 }
 
 // InstanceDir returns the folder of an instance.

@@ -1,6 +1,9 @@
 package core
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -52,8 +55,24 @@ func (d Dir) ListSkins() ([]string, error) {
 	return list, nil
 }
 
-// AddSkin saves a skin under a free file name based on name, and returns it.
+// AddCape saves a cape under its name, replacing an older copy.
+func (d Dir) AddCape(name string, data []byte) (string, error) {
+	file := slug(name) + ".png"
+	return file, WriteFile(filepath.Join(d.Capes(), file), data)
+}
+
+// AddSkin saves a skin under a free file name based on name, and returns it. A
+// skin that is there already is not saved twice.
 func (d Dir) AddSkin(name string, data []byte) (string, error) {
+	have, err := d.ListSkins()
+	if err != nil {
+		return "", err
+	}
+	for _, f := range have {
+		if old, err := os.ReadFile(filepath.Join(d.Skins(), f)); err == nil && bytes.Equal(old, data) {
+			return f, nil
+		}
+	}
 	base := slug(name)
 	for n := 1; ; n++ {
 		file := base + ".png"
@@ -69,6 +88,38 @@ func (d Dir) AddSkin(name string, data []byte) (string, error) {
 		return file, WriteFile(path, data)
 	}
 }
+
+func (d Dir) Capes() string    { return filepath.Join(string(d), "capes") }
+func (d Dir) Pictures() string { return filepath.Join(string(d), "pictures") }
+
+// Keep saves a file in one of the launcher's folders under a name made from
+// its contents, so that the same file is only stored once. It returns the name.
+func Keep(folder, ext string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	file := hex.EncodeToString(sum[:10]) + ext
+	path := filepath.Join(folder, file)
+	if _, err := os.Stat(path); err == nil {
+		return file, nil
+	}
+	return file, WriteFile(path, data)
+}
+
+// Size adds up the files below a folder. What cannot be read counts as empty.
+func Size(folder string) (bytes int64) {
+	_ = filepath.WalkDir(folder, func(_ string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+			bytes += info.Size()
+		}
+		return nil
+	})
+	return bytes
+}
+
+// ClearCache deletes everything that can be downloaded or painted again.
+func (d Dir) ClearCache() error { return os.RemoveAll(d.Cache()) }
 
 // TrashFile moves a file from the data folder to the trash.
 func (d Dir) TrashFile(path string) error {
