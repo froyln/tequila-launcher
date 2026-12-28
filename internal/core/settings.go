@@ -17,6 +17,8 @@ type Settings struct {
 	Hotbar [9]string `json:"hotbar"`
 	// Selected is the instance shown when the launcher opens.
 	Selected string `json:"selected"`
+	// Still keeps the background from following the mouse.
+	Still bool `json:"still"`
 	// Snapshots includes snapshots when choosing a Minecraft version.
 	Snapshots bool `json:"snapshots"`
 	// MemoryMB is given to newly created instances.

@@ -33,6 +33,18 @@ func TestInstanceLifecycle(t *testing.T) {
 		t.Fatal("instances share files")
 	}
 
+	for _, name := range []string{"a.jar", "b.JAR", "c.jar.disabled"} {
+		if err := os.WriteFile(filepath.Join(d.GameDir(a.ID), "mods", name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(d.GameDir(a.ID), "saves", "New World"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if mods, worlds := d.Contents(a.ID); mods != 2 || worlds != 1 {
+		t.Fatalf("counted %d mods and %d worlds", mods, worlds)
+	}
+
 	// A damaged instance is reported but does not hide the rest.
 	if err := os.MkdirAll(d.InstanceDir("broken"), 0o755); err != nil {
 		t.Fatal(err)

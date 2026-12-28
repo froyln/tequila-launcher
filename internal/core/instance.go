@@ -157,6 +157,24 @@ func (d Dir) ListInstances() ([]Instance, error) {
 	return list, errors.Join(errs...)
 }
 
+// Contents counts an instance's enabled mods and its worlds.
+func (d Dir) Contents(id string) (mods, worlds int) {
+	// A folder that is missing or unreadable simply has nothing to count.
+	files, _ := os.ReadDir(filepath.Join(d.GameDir(id), "mods"))
+	for _, f := range files {
+		if !f.IsDir() && strings.EqualFold(filepath.Ext(f.Name()), ".jar") {
+			mods++
+		}
+	}
+	saves, _ := os.ReadDir(filepath.Join(d.GameDir(id), "saves"))
+	for _, s := range saves {
+		if s.IsDir() {
+			worlds++
+		}
+	}
+	return mods, worlds
+}
+
 // DeleteInstance moves an instance to the trash folder and returns where it went.
 func (d Dir) DeleteInstance(id string) (string, error) {
 	// An ID is a single folder name. Anything else could leave the data folder.
