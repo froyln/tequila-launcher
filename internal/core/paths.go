@@ -1,0 +1,78 @@
+// Package core stores everything the launcher keeps on disk: its data
+// folder, settings and instances. It does not use the network or the UI.
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+// Dir is the root of the launcher's data folder.
+type Dir string
+
+func (d Dir) Instances() string { return filepath.Join(string(d), "instances") }
+func (d Dir) Trash() string     { return filepath.Join(string(d), "trash") }
+func (d Dir) Cache() string     { return filepath.Join(string(d), "cache") }
+func (d Dir) settings() string  { return filepath.Join(string(d), "settings.json") }
+
+// DefaultDir returns the data folder for this system. TEQUILA_HOME replaces it.
+func DefaultDir() (Dir, error) {
+	if p := os.Getenv("TEQUILA_HOME"); p != "" {
+		abs, err := filepath.Abs(p)
+		return Dir(abs), err
+	}
+	var base string
+	switch runtime.GOOS {
+	case "windows":
+		base = os.Getenv("LOCALAPPDATA")
+	case "darwin":
+		if home, err := os.UserHomeDir(); err == nil {
+			base = filepath.Join(home, "Library", "Application Support")
+		}
+	default:
+		base = os.Getenv("XDG_DATA_HOME")
+		// The XDG specification says relative paths must be ignored.
+		if home, err := os.UserHomeDir(); !filepath.IsAbs(base) && err == nil {
+			base = filepath.Join(home, ".local", "share")
+		}
+	}
+	if base == "" {
+		return "", errors.New("cannot find your data folder; set TEQUILA_HOME to choose one")
+	}
+	return Dir(filepath.Join(base, "tequila-launcher")), nil
+}
+
+// WriteJSON replaces path with the JSON encoding of v. The file is flushed and
+// renamed into place, so a crash cannot leave it half written.
+func WriteJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // no effect once renamed
+	_, err = f.Write(append(data, '\n'))
+	err = errors.Join(err, f.Sync(), f.Close())
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+// ReadJSON decodes the file at path into v.
+func ReadJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, v)
+}
