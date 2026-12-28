@@ -70,6 +70,7 @@ Three things keep memory low beyond that:
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
 | `internal/mods` | Built | Installing modpacks, and mods, resource packs, shaders and data packs with what they need. The list of them, updates |
+| `internal/migrate` | Built | Finds the instances of Prism Launcher and MultiMC, and copies them |
 | `internal/store` | Designed | Mod files shared between instances |
 
 A package is added when its first feature is. There are no empty placeholders in the tree.
@@ -214,6 +215,14 @@ Packs name Forge versions without the Minecraft version in front, so `fullNumber
 Safety rules for all: reject any path that is absolute, contains `..`, or uses a backslash or drive letter; accept only HTTPS URLs; for `.mrpack`, only the hosts Modrinth allows; verify hashes before a file reaches the instance; cap the unpacked size at 4 GB.
 
 A pack can also come from a file on the computer (**Built** in `packfile.go`). The index inside tells whether it is a Modrinth or a CurseForge pack, and that is read without the network to ask the user first. From then on the same rules apply as for a download. Modrinth is asked for the file's SHA-1: if it knows the pack, the instance can be updated later. An instance exported by Prism Launcher or MultiMC in their own format is recognised, but not accepted.
+
+### Instances from other launchers
+
+**Built** in `internal/migrate`. Prism Launcher, PolyMC and MultiMC share one format: `instance.cfg` has the name, memory and last start, and `mmc-pack.json` the versions of the game and its loader. `Find` looks in the usual folders of each system, or in one that the player chooses. Nothing is ever written there, and `accounts.json` is not read.
+
+`Copy` builds the new instance in a hidden folder, like all others. Where the file system can, as on Btrfs, the system shares the data of both copies, so they take no extra space. The size alone does not tell whether there is room, so the free space is checked before each file, and copying stops when less than 1 GB is left. Links are replaced with what they lead to, because a copied link would let the game change the original.
+
+Modrinth is then asked for the SHA-1 of the mods, resource packs and shaders, so that they get their names and can be updated. Java settings, icons, and the link to a modpack do not come along. Parts that Tequila-Launcher cannot start, such as LiteLoader, are named before the import.
 
 ### Updating a modpack without losing settings
 
