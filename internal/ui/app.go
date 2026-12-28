@@ -30,9 +30,9 @@ type page int
 
 const (
 	pageLibrary page = iota
+	pageDiscover
 	pageSkins
 	pageShots
-	pageDiscover
 	pageSettings
 	pageCount // the pages above have a tab
 	pageForm
@@ -66,11 +66,13 @@ type App struct {
 	modalArea struct{ outside, inside int }
 	modalAt   *image.Point // set for a menu, which opens at the mouse
 
-	toast  toast
-	enter  glide    // slides a page in
-	marks  [3]glide // position and size of the mark on the current tab
-	values map[string]any
-	pick   func() (io.ReadCloser, error) // asks the user for a PNG file
+	toast   toast
+	enter   glide    // slides a page in
+	slide   glide    // how far the panel is open, in percent
+	slideOn page     // the page whose panel that is
+	marks   [3]glide // position and size of the mark on the current tab
+	values  map[string]any
+	pick    func() (io.ReadCloser, error) // asks the user for a PNG file
 
 	invalidate func()
 	mu         sync.Mutex
@@ -193,8 +195,35 @@ const (
 	navWidth   = unit.Dp(190)
 )
 
+// panelWanted reports whether the page has something to show in a panel.
+func (a *App) panelWanted(now time.Time) bool {
+	switch a.page {
+	case pageLibrary:
+		return a.settings.Panel != "hidden" && a.library.current() != nil && !now.Before(a.library.openAt)
+	case pageSkins:
+		return a.skins.selected != ""
+	}
+	return false
+}
+
+// movePanel slides the panel in when there is something to show, and out
+// again when there is not. A panel left behind on another page just goes.
+func (a *App) movePanel(gtx layout.Context) {
+	want := a.panelWanted(gtx.Now)
+	if a.slideOn != a.page || !a.slide.begun {
+		a.slide.from(0)
+		a.slideOn = a.page
+	}
+	target := float32(0)
+	if want {
+		target = 100
+	}
+	a.slide.to(gtx, target, 15)
+}
+
 // arrange divides the window as the user has set it. The panel is empty when
-// nothing is selected, so the page gets its room.
+// nothing is selected, so the page gets its room. The page gives way before
+// the panel slides in and waits until it has left, so they never overlap.
 func (a *App) arrange(gtx layout.Context) (nav, rest, panel image.Rectangle) {
 	rest = image.Rectangle{Max: gtx.Constraints.Max}
 	switch n := gtx.Dp(navWidth); a.settings.Tabs {
@@ -203,14 +232,7 @@ func (a *App) arrange(gtx layout.Context) (nav, rest, panel image.Rectangle) {
 	case "right":
 		nav, rest.Max.X = image.Rect(rest.Max.X-n, 0, rest.Max.X, rest.Max.Y), rest.Max.X-n
 	}
-	show := false
-	switch a.page {
-	case pageLibrary:
-		show = a.settings.Panel != "hidden" && a.library.current() != nil && !gtx.Now.Before(a.library.openAt)
-	case pageSkins:
-		show = a.skins.selected != ""
-	}
-	if show {
+	if a.slide.at > 0 {
 		panel = rest
 		if a.settings.Panel == "left" {
 			panel.Max.X = panel.Min.X + gtx.Dp(panelWidth)
@@ -251,8 +273,8 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	// The whole window reports the pointer, for the backdrop's depth.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.backdrop.tag)
+	a.movePanel(gtx)
 	nav, rest, panel := a.arrange(gtx)
-	a.layoutBackdrop(gtx, panel)
 	// The panel is a column of its own from top to bottom. Tabs and page share
 	// what is left.
 	page := rest
@@ -263,6 +285,14 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 			page.Max.X = panel.Min.X
 		}
 	}
+	// While it slides, the panel is drawn partly beyond the edge.
+	seen := panel
+	if off := int(float32(panel.Dx()) * (1 - a.slide.at/100)); panel.Min.X == rest.Min.X {
+		seen = seen.Sub(image.Pt(off, 0))
+	} else {
+		seen = seen.Add(image.Pt(off, 0))
+	}
+	a.layoutBackdrop(gtx, seen, rest)
 	if a.page == pageShots && a.shots.open != "" {
 		a.shots.layoutViewer(base, a)
 	} else {
@@ -280,7 +310,12 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 		within(base, page, a.layoutPage)
 		slide.Pop()
 		if !panel.Empty() {
-			within(base, panel, a.layoutPanel)
+			edge := clip.Rect(rest).Push(gtx.Ops)
+			within(base, seen, a.layoutPanel)
+			edge.Pop()
+		}
+		if a.page == pageLibrary {
+			a.library.catchSecond(base, a)
 		}
 	}
 	a.layoutToast(gtx, rest, panel)
@@ -332,11 +367,15 @@ const (
 	depth = 0.018 // how far the world may shift, as a part of the window
 )
 
-func (a *App) layoutBackdrop(gtx layout.Context, sharp image.Rectangle) {
+// layoutBackdrop draws the world: in focus inside sharp, as far as that lies
+// within the given bounds, and blurred elsewhere.
+func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) {
 	size := gtx.Constraints.Max
 	b := &a.backdrop
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &b.tag, Kinds: pointer.Move | pointer.Press})
+		// Releases matter although nothing is done with them: Gio can lose one that
+		// nobody asked for, and would then ignore the next click.
+		ev, ok := gtx.Event(pointer.Filter{Target: &b.tag, Kinds: pointer.Move | pointer.Press | pointer.Release})
 		if !ok {
 			break
 		}
@@ -381,6 +420,7 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp image.Rectangle) {
 			fill(gtx, alpha(hollow, 0x98), all)
 		}
 		if !sharp.Empty() {
+			defer clip.Rect(bounds).Push(gtx.Ops).Pop()
 			defer op.Offset(sharp.Min).Push(gtx.Ops).Pop()
 			focus := float32(landmark)
 			if sharp == all {
@@ -401,10 +441,12 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp image.Rectangle) {
 		draw(b.now)
 	}
 	if !sharp.Empty() && sharp != all { // dark behind the details
+		edge := clip.Rect(bounds).Push(gtx.Ops)
 		fade(gtx, alpha(hollow, 0xf0), sharp, image.Pt(0, size.Y-gtx.Dp(250)), image.Pt(0, size.Y-gtx.Dp(480)))
 		w := gtx.Dp(px)
 		fill(gtx, hollow, image.Rect(sharp.Min.X-w, 0, sharp.Min.X, size.Y))
 		fill(gtx, hollow, image.Rect(sharp.Max.X, 0, sharp.Max.X+w, size.Y))
+		edge.Pop()
 	}
 	if a.settings.Tabs == "top" {
 		for _, r := range []image.Rectangle{
@@ -438,8 +480,8 @@ var tabs = [pageCount]struct {
 	name string
 	icon *icon
 }{
-	{"Instances", &iconCube}, {"Skins", &iconPlayer}, {"Screenshots", &iconPicture},
-	{"Discover", &iconSearch}, {"Settings", &iconGear},
+	{"Instances", &iconCube}, {"Discover", &iconSearch}, {"Skins", &iconPlayer},
+	{"Screenshots", &iconPicture}, {"Settings", &iconGear},
 }
 
 // tab handles one entry of the navigation and returns its colour.

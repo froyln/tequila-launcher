@@ -47,7 +47,7 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 `arrange` turns the instances into lines, each a group heading or a row of tiles, after applying the search. Closed groups are stored in `settings.json`, and searching looks inside them too. `move` walks the same lines for the arrow keys.
 
-Opening the panel moves the tiles. After the first selection it therefore waits as long as a double click may take.
+Opening the panel moves the tiles. After the first selection it therefore waits a moment for a second click. One that comes later, but still in time, counts for the instance clicked first (`catchSecond`).
 
 Shortcuts are ignored while the search field has the focus. Clicking a tile clears the focus, so Enter then means Play.
 
@@ -72,6 +72,7 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 | --- | --- |
 | Pressing anything | It shrinks by a few pixels and springs back, and a few pixels fly off like a broken block |
 | Changing page | The page slides up, the mark glides to the new tab |
+| Selecting the first instance, or deselecting | The panel slides in from its edge, or out again. The page gives way first and grows back last, so nothing overlaps |
 | Opening a dialog or menu | It grows into place |
 | Choosing another instance | The worlds blend |
 | Choosing a skin | The player turns to face the front |

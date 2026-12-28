@@ -101,8 +101,16 @@ func (s *screen) at(at f32.Point, kinds ...pointer.Kind) {
 	s.frame()
 }
 
+// click waits for the panel to stand still first, as a person would.
 func (s *screen) click(label string) {
 	s.t.Helper()
+	s.waitFor("the panel to rest", func() bool {
+		now, want := time.Now(), float32(0)
+		if s.app.panelWanted(now) {
+			want = 100
+		}
+		return s.app.slide.at == want && !now.Before(s.app.library.openAt)
+	})
 	s.point(label, pointer.Press, pointer.Release)
 }
 
@@ -222,6 +230,10 @@ func TestLibrary(t *testing.T) {
 		t.Fatal("the group did not close")
 	}
 	s.click("Group Farm")
+	s.click("Search instances")
+	if l.current() == nil {
+		t.Fatal("clicking a heading or the search field deselected the instance")
+	}
 
 	s.click("Beans")
 	if l.current().Name != "Beans" || a.toast.text == notReady {
@@ -254,17 +266,19 @@ func TestLibrary(t *testing.T) {
 	s.press(key.NameDeleteForward)
 	a.yes.Click()
 	s.waitFor("the copy to go", func() bool { return a.modal == nil && len(l.items) == 1 })
-	if s.has("Edit") {
-		t.Fatal("the panel is still there with nothing selected")
-	}
+	s.waitFor("the panel to leave", func() bool { return !s.has("Edit") })
 
 	// The panel opens for a selection, and a click beside the tiles closes it.
 	s.click("Beans")
-	s.waitFor("the panel", func() bool { return s.has("Edit") })
+	s.waitFor("the panel", func() bool { return a.slide.at == 100 && time.Since(l.lastAt) > doubleClick })
 	s.at(f32.Pt(400, 600), pointer.Press, pointer.Release)
-	if l.current() != nil || s.has("Edit") {
+	if l.current() != nil {
 		t.Fatal("clicking beside the instances did not deselect")
 	}
+	if a.slide.at <= 0 || a.slide.at >= 100 {
+		t.Fatalf("the panel should be on its way out, not at %v", a.slide.at)
+	}
+	s.waitFor("the panel to leave", func() bool { return !s.has("Edit") })
 	s.quiet()
 }
 
@@ -276,6 +290,31 @@ func (s *screen) quiet() {
 		_, busy := s.router.WakeupTime()
 		return !busy
 	})
+}
+
+// TestDoubleClick opens the panel with the first click, which moves the tiles
+// away from under the mouse. The second must still start what was clicked.
+func TestDoubleClick(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	names := []string{"One", "Two", "Three", "Four", "Five", "Six"}
+	for _, name := range names {
+		if _, err := a.dir.CreateInstance(core.Instance{Name: name, GameVersion: "1.21.1", Loader: core.Vanilla, MemoryMB: 4096}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.library.reload(a)
+	s.waitFor("the instances", func() bool { return len(a.library.items) == len(names) })
+	for _, name := range names {
+		a.library.selected, a.toast = "", toast{}
+		s.click(name)
+		s.waitFor("the panel to start", func() bool { return a.slide.at > 0 })
+		s.at(a.library.lastIn, pointer.Press, pointer.Release)
+		if a.toast.text != notReady || a.library.current().Name != name {
+			t.Errorf("%s: the second click started %q", name, a.toast.text)
+		}
+		s.waitFor("the double click to be over", func() bool { return time.Since(a.library.openAt) > doubleClick })
+	}
 }
 
 // TestLayouts looks at every arrangement the settings allow.
@@ -299,6 +338,8 @@ func TestLayouts(t *testing.T) {
 		t.Fatalf("nothing is labelled %q", label)
 		return 0
 	}
+	open := func() bool { return a.slide.at == 100 }
+	s.waitFor("the panel", open)
 	if left("Edit") < left("Beans") {
 		t.Fatal("the panel should start on the right")
 	}
@@ -321,6 +362,8 @@ func TestLayouts(t *testing.T) {
 		apart()
 	}
 	s.click("Move the panel to the other side")
+	apart()
+	s.waitFor("the panel on the left", open)
 	apart()
 	s.size = normal
 	apart()
@@ -447,7 +490,7 @@ func TestSnapshot(t *testing.T) {
 	// Wait for pictures and for the blend between worlds.
 	settle := func() {
 		s.waitFor("pictures", func() bool {
-			return a.worlds.loading == 0 && a.web.loading == 0 && a.local.loading == 0 && time.Since(a.backdrop.changed) > blend+300*time.Millisecond
+			return (a.slide.at == 0 || a.slide.at == 100) && !time.Now().Before(a.library.openAt) && a.worlds.loading == 0 && a.web.loading == 0 && a.local.loading == 0 && time.Since(a.backdrop.changed) > blend+300*time.Millisecond
 		})
 	}
 	settle()
@@ -502,6 +545,11 @@ func TestSnapshot(t *testing.T) {
 		}
 	}
 	a.library.reload(a)
+	s.click("Vanilla")
+	s.waitFor("the panel to start", func() bool { return a.slide.at > 25 })
+	s.save(out, "3-slide-1")
+	s.waitFor("the panel to go on", func() bool { return a.slide.at > 70 })
+	s.save(out, "3-slide-2")
 	for i, name := range []string{"Vanilla", "Cobblemon with friends", "Create: Above and Beyond, my long winter world"} {
 		s.click(name)
 		s.waitFor("the panel", func() bool { return s.has("Duplicate") })

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -21,8 +22,12 @@ import (
 	"github.com/froyln/tequila-launcher/internal/core"
 )
 
-// doubleClick is more patient than the toolkit's own 200 ms.
-const doubleClick = 450 * time.Millisecond
+const (
+	// doubleClick is more patient than the toolkit's own 200 ms.
+	doubleClick = 450 * time.Millisecond
+	// panelDelay leaves the tiles in place for the second click of most people.
+	panelDelay = 220 * time.Millisecond
+)
 
 // library is the main page: all instances, and the selected one in the
 // panel beside them.
@@ -42,6 +47,9 @@ type library struct {
 	panel, menu [6]clickable // the same actions beside the grid and on right-click
 	swap        clickable
 	empty       struct{ _ byte } // event tag for the space around the tiles
+	leaving     *instanceItem    // still in the panel while it slides out
+	lastIn      f32.Point        // where the click that opened the panel was
+	second      struct{ _ byte } // event tag for the click after that
 	openAt      time.Time        // the panel waits for a possible second click
 }
 
@@ -250,7 +258,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 			}
 			if l.current() == nil {
 				// Opening the panel moves the tiles, so a second click would miss.
-				l.openAt = gtx.Now.Add(doubleClick)
+				l.openAt, l.lastIn = gtx.Now.Add(panelDelay), a.backdrop.mouse
 				gtx.Execute(op.InvalidateCmd{At: l.openAt})
 			}
 			l.selected, l.lastAt = it.ID, gtx.Now
@@ -273,7 +281,11 @@ func (l *library) update(gtx layout.Context, a *App) {
 			break
 		}
 		on := func(it *instanceItem) bool { return it.click.Hovered() }
-		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonPrimary && !slices.ContainsFunc(l.items, on) {
+		heading := false
+		for _, c := range l.heads {
+			heading = heading || c.Hovered()
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonPrimary && !heading && !slices.ContainsFunc(l.items, on) {
 			l.selected = ""
 			gtx.Execute(op.InvalidateCmd{})
 		}
@@ -354,7 +366,34 @@ func (a *App) swapPanel() {
 	} else {
 		a.settings.Panel = "left"
 	}
+	a.slide.from(0) // comes in again from its new side
 	a.saveSettings()
+}
+
+// catchSecond lies over the window from when the panel opens until the time for
+// a double click is up. The tiles have moved by then, so a second click at the
+// same place would reach something else.
+func (l *library) catchSecond(gtx layout.Context, a *App) {
+	end := l.lastAt.Add(doubleClick)
+	if l.openAt.IsZero() || gtx.Now.Before(l.openAt) || !gtx.Now.Before(end) {
+		return
+	}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &l.second, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonPrimary {
+			if d := e.Position.Sub(l.lastIn); max(d.X, -d.X, d.Y, -d.Y) < float32(gtx.Dp(8)) {
+				l.launch(a)
+				l.lastAt = time.Time{}
+			}
+		}
+	}
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &l.second)
+	pointer.CursorPointer.Add(gtx.Ops)
+	gtx.Execute(op.InvalidateCmd{At: end})
 }
 
 func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
@@ -363,15 +402,16 @@ func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
 	if !l.loaded || a.page != pageLibrary {
 		return layout.Dimensions{Size: size}
 	}
-	area := clip.Rect{Max: size}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &l.empty)
 	layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return l.toolbar(gtx, a) }),
 			gap(16),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return l.grid(gtx, a) }))
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+				event.Op(gtx.Ops, &l.empty)
+				return l.grid(gtx, a)
+			}))
 	})
-	area.Pop()
 	return layout.Dimensions{Size: size}
 }
 
@@ -503,8 +543,12 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 // has already drawn its world behind them.
 func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	t, it, size := a.theme, l.current(), gtx.Constraints.Max
-	if it == nil {
+	if it != nil {
+		l.leaving = it
+	} else if it = l.leaving; it == nil {
 		return layout.Dimensions{Size: size}
+	} else {
+		gtx = gtx.Disabled() // only sliding out
 	}
 	a.swapButton(gtx, &l.swap)
 	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
