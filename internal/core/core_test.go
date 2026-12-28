@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestInstanceLifecycle(t *testing.T) {
@@ -144,5 +145,53 @@ func TestSettings(t *testing.T) {
 	}
 	if s, err = d.LoadSettings(); err == nil || s.MemoryMB != 4096 {
 		t.Fatalf("damaged file: %+v, %v", s, err)
+	}
+}
+
+func TestShotsAndSkins(t *testing.T) {
+	d := Dir(t.TempDir())
+	in, err := d.CreateInstance(Instance{Name: "A", GameVersion: "1", Loader: Vanilla, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Shots(in.ID); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	dir := filepath.Join(d.GameDir(in.ID), "screenshots")
+	now := time.Now()
+	for name, age := range map[string]time.Duration{"old.png": time.Hour, "new.png": 0, "notes.txt": 0} {
+		path := filepath.Join(dir, name)
+		if err := WriteFile(path, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now, now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := d.Shots(in.ID)
+	if len(got) != 2 || filepath.Base(got[0].Path) != "new.png" {
+		t.Fatalf("got %+v", got)
+	}
+	if err := d.TrashFile(got[0].Path); err != nil || len(d.Shots(in.ID)) != 1 {
+		t.Fatalf("not moved: %v", err)
+	}
+
+	for _, want := range []string{"my-skin.png", "my-skin-2.png"} {
+		if name, err := d.AddSkin("My skin", []byte("x")); err != nil || name != want {
+			t.Fatalf("got %q, %v", name, err)
+		}
+	}
+	if list, err := d.ListSkins(); err != nil || len(list) != 2 {
+		t.Fatalf("got %v, %v", list, err)
+	}
+
+	outside := filepath.Join(t.TempDir(), "x.png")
+	if err := os.WriteFile(outside, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{outside, string(d) + "/../x.png", string(d), d.Instances()} {
+		if d.TrashFile(path) == nil {
+			t.Errorf("TrashFile(%q) succeeded", path)
+		}
 	}
 }

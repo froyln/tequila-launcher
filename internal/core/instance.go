@@ -235,11 +235,7 @@ func (d Dir) DeleteInstance(id string) (string, error) {
 	if err := checkID(id); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(d.Trash(), 0o755); err != nil {
-		return "", err
-	}
-	dst := filepath.Join(d.Trash(), id+"-"+time.Now().Format("20060102-150405.000000"))
-	return dst, os.Rename(d.InstanceDir(id), dst)
+	return d.toTrash(d.InstanceDir(id))
 }
 
 // slug turns a display name into a folder name that is valid on every system.
