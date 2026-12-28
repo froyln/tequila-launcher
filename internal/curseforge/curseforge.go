@@ -38,7 +38,7 @@ var classes = map[content.Kind]string{
 	content.Mod: "6", content.Modpack: "4471", content.ResourcePack: "12", content.Shader: "6552", content.DataPack: "6945",
 }
 
-var loaders = map[string]string{"forge": "1", "fabric": "4", "quilt": "5", "neoforge": "6"}
+var loaders = map[string]string{"forge": "1", "liteloader": "3", "fabric": "4", "quilt": "5", "neoforge": "6"}
 
 var orders = map[content.Sort]string{
 	content.Downloads: "6", content.Popularity: "2", content.Updated: "3", content.Newest: "11",

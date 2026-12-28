@@ -183,3 +183,34 @@ func TestUnzip(t *testing.T) {
 		t.Error("a file was written outside the folder")
 	}
 }
+
+func TestLiteLoader(t *testing.T) {
+	d := core.Dir(t.TempDir())
+	base := version{MainClass: "net.minecraft.client.main.Main", OldArguments: "--username ${auth_player_name}"}
+	for game, l := range liteLoaders {
+		loader, number, err := liteLoader(game)
+		if err != nil || number != game+"-SNAPSHOT" {
+			t.Fatal(game, number, err)
+		}
+		for _, lib := range loader.Libraries {
+			files, err := lib.files(d)
+			if err != nil || len(files) != 1 || len(files[0].sha1) != 40 || !strings.HasPrefix(files[0].url, "https://") {
+				t.Errorf("%s: %+v, %v", game, files, err)
+			}
+		}
+		if len(l.sha1) != 40 || asmHashes[l.asm] == "" {
+			t.Errorf("%s has no hash", game)
+		}
+		g := &Game{dir: d, instance: core.Instance{ID: "x", GameVersion: game, Loader: core.LiteLoader}, version: base.with(loader)}
+		if line := strings.Join(g.command(Player{Demo: true}, "natives"), " "); !strings.HasSuffix(line, "net.minecraft.launchwrapper.Launch --demo --username Player --tweakClass com.mumfrey.liteloader.launch.LiteLoaderTweaker") {
+			t.Errorf("%s starts with %s", game, line)
+		}
+	}
+	_, _, err := liteLoader("1.21.1")
+	if err == nil || !strings.Contains(err.Error(), "1.10, 1.11, 1.11.2, 1.12, 1.12.1 and 1.12.2") {
+		t.Errorf("a version without LiteLoader: %v", err)
+	}
+	if Supports(core.Fabric, "1.21.1") != nil {
+		t.Error("Fabric is not supported")
+	}
+}

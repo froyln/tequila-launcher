@@ -21,10 +21,12 @@ const (
 	Quilt    Loader = "quilt"
 	Forge    Loader = "forge"
 	NeoForge Loader = "neoforge"
+	// LiteLoader ended with Minecraft 1.12.2, and still has its players.
+	LiteLoader Loader = "liteloader"
 )
 
 // Loaders lists every loader in display order.
-var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt}
+var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, LiteLoader}
 
 func (l Loader) String() string {
 	switch l {
@@ -38,6 +40,8 @@ func (l Loader) String() string {
 		return "Forge"
 	case NeoForge:
 		return "NeoForge"
+	case LiteLoader:
+		return "LiteLoader"
 	}
 	return string(l)
 }
@@ -232,13 +236,43 @@ func (d Dir) ListInstances() ([]Instance, error) {
 	return list, errors.Join(errs...)
 }
 
+// ModFolders lists the folders below the one for mods that an instance loads
+// mods from. The first is that folder itself, with an empty name.
+func (d Dir) ModFolders(id string) []string {
+	var in Instance
+	// Without a description only the usual folder is sure.
+	if ReadJSON(filepath.Join(d.InstanceDir(id), "instance.json"), &in) != nil {
+		return []string{""}
+	}
+	return in.ModFolders()
+}
+
+// ModFolders is for an instance that is not in place yet.
+func (in Instance) ModFolders() []string {
+	var minor int
+	fmt.Sscanf(in.GameVersion, "1.%d", &minor)
+	// Forge gave this up with 1.13.
+	if minor > 0 && minor < 13 && (in.Loader == Forge || in.Loader == LiteLoader) && filepath.IsLocal(in.GameVersion) {
+		return []string{"", in.GameVersion}
+	}
+	return []string{""}
+}
+
+// IsMod reports whether a file has the name of a mod that is turned on.
+func IsMod(name string) bool {
+	ext := filepath.Ext(name)
+	return strings.EqualFold(ext, ".jar") || strings.EqualFold(ext, ".litemod")
+}
+
 // Contents counts an instance's enabled mods and its worlds.
 func (d Dir) Contents(id string) (mods, worlds int) {
 	// A folder that is missing or unreadable simply has nothing to count.
-	files, _ := os.ReadDir(filepath.Join(d.GameDir(id), "mods"))
-	for _, f := range files {
-		if !f.IsDir() && strings.EqualFold(filepath.Ext(f.Name()), ".jar") {
-			mods++
+	for _, folder := range d.ModFolders(id) {
+		files, _ := os.ReadDir(filepath.Join(d.GameDir(id), "mods", folder))
+		for _, f := range files {
+			if !f.IsDir() && IsMod(f.Name()) {
+				mods++
+			}
 		}
 	}
 	saves, _ := os.ReadDir(filepath.Join(d.GameDir(id), "saves"))

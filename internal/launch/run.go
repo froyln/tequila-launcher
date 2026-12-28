@@ -98,6 +98,7 @@ func (g *Game) command(p Player, natives string) []string {
 		for _, word := range strings.Fields(g.version.OldArguments) {
 			args = append(args, fill(word))
 		}
+		add(g.version.Arguments.Game) // from a mod loader
 		return args
 	}
 	add(g.version.Arguments.JVM)

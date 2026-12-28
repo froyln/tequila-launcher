@@ -138,11 +138,13 @@ type library struct {
 	Size      int64             `json:"size,omitempty"`
 	Rules     []rule            `json:"rules,omitempty"`
 	Natives   map[string]string `json:"natives,omitempty"`
-	Downloads *struct {
-		Artifact    *remote           `json:"artifact,omitempty"`
-		Classifiers map[string]remote `json:"classifiers,omitempty"`
-	} `json:"downloads,omitempty"`
-	ClientReq *bool `json:"clientreq,omitempty"` // in old versions of Forge
+	Downloads *downloads        `json:"downloads,omitempty"`
+	ClientReq *bool             `json:"clientreq,omitempty"` // in old versions of Forge
+}
+
+type downloads struct {
+	Artifact    *remote           `json:"artifact,omitempty"`
+	Classifiers map[string]remote `json:"classifiers,omitempty"`
 }
 
 const mojangLibraries = "https://libraries.minecraft.net/"
