@@ -2,11 +2,15 @@
 
 A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macOS. It is a single native program with no embedded browser, so it opens quickly and leaves your memory to the game.
 
+![The launcher showing an instance and the hotbar](docs/images/play.jpg)
+
 > **Early development.** You can create and organise instances and browse Modrinth today. Signing in, installing content and launching the game are not available yet.
 
 ## Features
 
 - **Separate instances.** Every instance has its own mods, configs, saves and resource packs.
+- **A world for each one.** Every instance has its own block world as its picture. Pick a landscape, and shuffle until you like it.
+- **Hotbar.** Keep nine instances at hand and switch with the number keys or the mouse wheel, as in the game.
 - **Any version.** Pick from every Minecraft release and snapshot, with Fabric, Quilt, Forge, NeoForge or no mod loader.
 - **Browse Modrinth.** Search mods and modpacks and see their versions without leaving the launcher.
 - **Safe removal.** Deleted instances go to a trash folder, so a misclick does not cost you a world.
@@ -39,8 +43,9 @@ Windows needs nothing else. macOS needs the Xcode command line tools (`xcode-sel
 ## Use
 
 1. Start `tequila-launcher`.
-2. In **Library**, choose **New instance**, then pick a name, a Minecraft version and a mod loader.
-3. In **Discover**, search Modrinth for mods and modpacks.
+2. On **Play**, choose **New instance** or an empty hotbar slot, then pick a name, a world, a mod loader and a Minecraft version.
+3. Press **1** to **9** to switch instances and **E** to see all of them. There, point at an instance and press a number to move it to that slot.
+4. In **Discover**, search Modrinth for mods and modpacks.
 
 ### Where your files are
 
