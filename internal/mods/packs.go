@@ -37,7 +37,8 @@ type packRecord struct {
 	Title       string            `json:"title"`
 	Version     string            `json:"version"`
 	VersionName string            `json:"versionName"`
-	Files       map[string]string `json:"files"` // SHA-1 by path
+	Files       map[string]string `json:"files"`              // SHA-1 by path
+	Projects    map[string]string `json:"projects,omitempty"` // by path, if known
 	Missing     []Missing         `json:"missing,omitempty"`
 }
 
@@ -80,89 +81,133 @@ var packHosts = []string{"cdn.modrinth.com", "github.com", "raw.githubuserconten
 
 var errPack = errors.New("this modpack is damaged or of an unknown kind")
 
-// InstallPack makes a new instance from a version of a modpack. It also returns
-// what the player has to get themselves. If anything else fails, nothing stays.
-func InstallPack(ctx context.Context, d core.Dir, src content.Source, p content.Project, v content.Version, memoryMB int, j *Job) (core.Instance, []Missing, error) {
-	fail := func(err error) (core.Instance, []Missing, error) { return core.Instance{}, nil, err }
-	var pack content.Pack
-	var archive *zip.Reader
-	var copied []string // folders in the archive, to be copied into the game folder
+// openedPack is a version of a modpack that has been read and checked.
+type openedPack struct {
+	pack    content.Pack
+	record  packRecord
+	files   []content.PackFile // to download
+	known   map[string]*content.Found
+	total   int64 // bytes of the files
+	archive *zip.Reader
+	copied  []string // folders in the archive, to be copied into the game folder
+	close   func()
+}
+
+// openPack reads what a version consists of and refuses it if it wants
+// something that is not allowed.
+func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Project, v content.Version, j *Job) (_ *openedPack, err error) {
+	o := &openedPack{known: map[string]*content.Found{}, close: func() {}}
+	defer func() {
+		if err != nil {
+			o.close()
+		}
+	}()
 	if l, ok := src.(lister); ok {
-		var err error
-		if pack, err = l.Pack(ctx, p.ID, v.ID); err != nil {
-			return fail(err)
+		if o.pack, err = l.Pack(ctx, p.ID, v.ID); err != nil {
+			return nil, err
 		}
 	} else {
 		if v.File.URL == "" {
-			return fail(&WebOnly{Title: p.Title, Site: src.Name(), Page: p.Page})
+			return nil, &WebOnly{Title: p.Title, Site: src.Name(), Page: p.Page}
 		}
 		if !strings.HasPrefix(v.File.URL, scheme) {
-			return fail(errPack)
+			return nil, errPack
 		}
 		if err := os.MkdirAll(d.Instances(), 0o755); err != nil {
-			return fail(err)
+			return nil, err
 		}
 		tmp, err := os.MkdirTemp(d.Instances(), ".new-pack-")
 		if err != nil {
-			return fail(err)
+			return nil, err
 		}
-		defer os.RemoveAll(tmp)
+		o.close = func() { os.RemoveAll(tmp) }
 		j.total.Store(v.File.Size)
 		if err := get(ctx, []download{{v.File, filepath.Join(tmp, "pack.zip")}}, j); err != nil {
-			return fail(err)
+			return nil, err
 		}
 		file, err := zip.OpenReader(filepath.Join(tmp, "pack.zip"))
 		if err != nil {
-			return fail(errPack)
+			return nil, errPack
 		}
-		defer file.Close()
-		archive = &file.Reader
-		if pack, copied, err = readPack(ctx, archive, src); err != nil {
-			return fail(err)
+		o.close = func() {
+			file.Close()
+			os.RemoveAll(tmp)
+		}
+		o.archive = &file.Reader
+		if o.pack, o.copied, err = readPack(ctx, o.archive, src); err != nil {
+			return nil, err
 		}
 	}
 
-	in := core.Instance{Name: p.Title, GameVersion: pack.GameVersion, Loader: core.Loader(pack.Loader), LoaderVersion: pack.LoaderVersion,
-		MemoryMB: max(memoryMB, min(pack.MemoryMB, core.MemoryLimit()))}
-	if in.Loader == "" {
-		in.Loader = core.Vanilla
-	}
-	record := packRecord{Site: src.Name(), Project: p.ID, Title: p.Title, Version: v.ID, VersionName: v.Name, Files: map[string]string{}}
-	known := map[string]*content.Found{}
-	var files []content.PackFile
-	var total int64
-	for _, f := range pack.Files {
+	o.record = packRecord{Site: src.Name(), Project: p.ID, Title: p.Title, Version: v.ID, VersionName: v.Name,
+		Files: map[string]string{}, Projects: map[string]string{}}
+	for _, f := range o.pack.Files {
 		if f.Path != "" && !allowed(f.Path) {
-			return fail(fmt.Errorf("this modpack wants to write to %q, which is not allowed", f.Path))
+			return nil, fmt.Errorf("this modpack wants to write to %q, which is not allowed", f.Path)
 		}
 		if f.File.URL == "" {
 			title := path.Base(f.Path)
 			if f.From != nil {
 				title = f.From.Project.Title
 			}
-			record.Missing = append(record.Missing, Missing{Title: title, Path: f.Path, Page: f.Page})
+			o.record.Missing = append(o.record.Missing, Missing{Title: title, Path: f.Path, Page: f.Page})
 			continue
 		}
 		if !strings.HasPrefix(f.File.URL, scheme) {
-			return fail(fmt.Errorf("the address of %s is not safe", path.Base(f.Path)))
+			return nil, fmt.Errorf("the address of %s is not safe", path.Base(f.Path))
 		}
-		if _, twice := known[f.Path]; twice {
+		if _, twice := o.known[f.Path]; twice {
 			continue
 		}
-		known[f.Path] = f.From
-		record.Files[f.Path] = strings.ToLower(f.File.SHA1)
-		files = append(files, f)
-		total += f.File.Size
+		o.known[f.Path] = f.From
+		o.record.Files[f.Path] = strings.ToLower(f.File.SHA1)
+		if f.From != nil {
+			o.record.Projects[f.Path] = f.From.Project.ID
+		}
+		o.files = append(o.files, f)
+		o.total += f.File.Size
 	}
 	j.done.Store(0)
-	j.total.Store(total)
+	j.total.Store(o.total)
+	return o, nil
+}
 
-	in, err := d.BuildInstance(in, func(game string) error {
+// setUp makes an instance run what the pack is for.
+func (o *openedPack) setUp(in *core.Instance) {
+	in.GameVersion, in.Loader, in.LoaderVersion = o.pack.GameVersion, core.Loader(o.pack.Loader), o.pack.LoaderVersion
+	if in.Loader == "" {
+		in.Loader = core.Vanilla
+	}
+	in.MemoryMB = max(in.MemoryMB, min(o.pack.MemoryMB, core.MemoryLimit()))
+}
+
+// unpack copies what is in the archive to a folder.
+func (o *openedPack) unpack(ctx context.Context, to string) error {
+	left := int64(maxUnpacked)
+	for _, folder := range o.copied {
+		if err := unpack(ctx, o.archive, folder, to, o.record.Files, &left); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InstallPack makes a new instance from a version of a modpack. It also returns
+// what the player has to get themselves. If anything else fails, nothing stays.
+func InstallPack(ctx context.Context, d core.Dir, src content.Source, p content.Project, v content.Version, memoryMB int, j *Job) (core.Instance, []Missing, error) {
+	o, err := openPack(ctx, d, src, p, v, j)
+	if err != nil {
+		return core.Instance{}, nil, err
+	}
+	defer o.close()
+	in := core.Instance{Name: p.Title, MemoryMB: memoryMB}
+	o.setUp(&in)
+	in, err = d.BuildInstance(in, func(game string) error {
 		if err := os.MkdirAll(filepath.Join(game, "mods"), 0o755); err != nil {
 			return err
 		}
 		var list []download
-		for _, f := range files {
+		for _, f := range o.files {
 			to := filepath.Join(game, filepath.FromSlash(f.Path))
 			if f.Off {
 				to += disabled
@@ -172,21 +217,47 @@ func InstallPack(ctx context.Context, d core.Dir, src content.Source, p content.
 		if err := get(ctx, list, j); err != nil {
 			return err
 		}
-		left := int64(maxUnpacked)
-		for _, folder := range copied {
-			if err := unpack(ctx, archive, folder, game, record.Files, &left); err != nil {
-				return err
-			}
-		}
-		if err := core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), packItems(src.Name(), record.Files, known)); err != nil {
+		if err := o.fillHashes(list); err != nil {
 			return err
 		}
-		return core.WriteJSON(filepath.Join(filepath.Dir(game), "pack.json"), record)
+		if err := o.unpack(ctx, game); err != nil {
+			return err
+		}
+		if err := core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), packItems(src.Name(), o.record.Files, o.known)); err != nil {
+			return err
+		}
+		return core.WriteJSON(filepath.Join(filepath.Dir(game), "pack.json"), o.record)
 	})
 	if err != nil {
-		return fail(err)
+		return core.Instance{}, nil, err
 	}
-	return in, record.Missing, nil
+	return in, o.record.Missing, nil
+}
+
+// fillHashes adds the hashes that the site did not give. The list has the
+// downloads of o.files in the same order.
+func (o *openedPack) fillHashes(list []download) error {
+	for i, f := range o.files {
+		if o.record.Files[f.Path] == "" {
+			sum, err := hashFile(list[i].to)
+			if err != nil {
+				return err
+			}
+			o.record.Files[f.Path] = sum
+		}
+	}
+	return nil
+}
+
+func hashFile(name string) (string, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	hash := sha1.New()
+	_, err = io.Copy(hash, f)
+	return hex.EncodeToString(hash.Sum(nil)), err
 }
 
 // packItems describes the mods and packs among the files of a modpack.
