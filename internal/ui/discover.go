@@ -290,7 +290,14 @@ func (d *discover) update(gtx layout.Context, a *App) {
 	}
 	if d.project != nil {
 		if d.get.Clicked(gtx) {
-			d.installInto(a, nil)
+			switch j := a.jobs[d.jobKey(a)]; {
+			case j == nil:
+				d.installInto(a, nil)
+			case j.pack != "":
+				a.stopPack(j)
+			default:
+				j.cancel()
+			}
 		}
 		for i := range d.versions {
 			if d.getVersion(d.versions[i].ID).Clicked(gtx) {
@@ -419,12 +426,22 @@ func (d *discover) installed(a *App, p *projectItem) string {
 	return d.have[d.source(a).Name()+" "+p.ID]
 }
 
-func (d *discover) installable(a *App) bool { return slices.Contains(mods.Kinds, d.kindNow(a)) }
+func (d *discover) installable(a *App) bool {
+	return d.kindNow(a) == content.Modpack || slices.Contains(mods.Kinds, d.kindNow(a))
+}
 
 // installInto asks for an instance if none is chosen, and installs a version of
 // the project, or the best one.
 func (d *discover) installInto(a *App, v *content.Version) {
 	src, p, kind := d.source(a), d.project.Project, d.kindNow(a)
+	if kind == content.Modpack {
+		if v == nil {
+			best := mods.Best(d.versions)
+			v = &best
+		}
+		a.installPack(src, p, *v)
+		return
+	}
 	do := func(it *instanceItem) {
 		a.install(it, src, jobKey(it.ID, src.Name(), p.ID), []mods.Want{{Kind: kind, Project: p, Version: v}}, nil)
 	}
@@ -451,13 +468,22 @@ func (d *discover) installInto(a *App, v *content.Version) {
 	})
 }
 
+// jobKey is what the installation of the selected project is known by.
+func (d *discover) jobKey(a *App) string {
+	if d.kindNow(a) == content.Modpack {
+		return packKey(d.source(a).Name(), d.project.ID)
+	}
+	return jobKey(d.target, d.source(a).Name(), d.project.ID)
+}
+
 // installButton is the main thing to do with a project.
 func (d *discover) installButton(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
-	if it := a.library.instance(d.target); it != nil {
-		if text, busy := a.progress(gtx, jobKey(it.ID, d.source(a).Name(), d.project.ID), "Installing"); busy {
-			return t.button(gtx.Disabled(), &d.get, stone, nil, text)
-		}
+	if text, busy := a.progress(gtx, d.jobKey(a), "Cancel"); busy {
+		return t.button(gtx, &d.get, stone, &iconClose, text)
+	}
+	if d.kindNow(a) == content.Modpack && len(d.versions) == 0 {
+		return t.button(gtx.Disabled(), &d.get, stone, &iconGet, "Install") // until they are there
 	}
 	if d.installed(a, d.project) != "" {
 		return t.button(gtx.Disabled(), &d.get, stone, &iconCheck, "Installed")

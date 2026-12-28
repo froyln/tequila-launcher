@@ -79,7 +79,8 @@ type App struct {
 
 	runs      map[string]*run // by instance
 	player    player
-	jobs      map[string]*mods.Job // installations under way
+	jobs      map[string]*job // installations under way
+	getPack   func(context.Context, core.Dir, content.Source, content.Project, content.Version, int, *mods.Job) (core.Instance, []mods.Missing, error)
 	getMods   func(context.Context, core.Dir, content.Source, core.Instance, []mods.Want, *mods.Job) ([]mods.Item, error)
 	sites     []content.Source // instead of the real ones, for tests
 	startGame func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
@@ -107,7 +108,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, getMods: mods.Install}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, getMods: mods.Install, getPack: mods.InstallPack}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
@@ -119,6 +120,10 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 		a.fail("Your settings could not be read, so the defaults are in use. " + err.Error())
 	}
 	a.library.reload(a)
+	a.async(func() func() {
+		dir.Leftovers()
+		return nil
+	})
 	return a, nil
 }
 

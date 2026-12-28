@@ -28,7 +28,9 @@ type contents struct {
 	list   widget.List
 	rows   map[string]*contentRow
 
-	back, add, folder, check, all clickable
+	back, add, folder, check, all, get clickable
+
+	missing []mods.Missing // from the modpack
 
 	checking bool
 	updates  map[string][]mods.Want // by site
@@ -55,9 +57,10 @@ func (c *contents) reload(a *App) {
 	id := c.id
 	a.async(func() func() {
 		list, err := mods.List(a.dir, id)
+		missing := mods.StillMissing(a.dir, id)
 		return func() {
 			if c.id == id {
-				c.items, c.err, c.loaded = list, err, true
+				c.items, c.err, c.loaded, c.missing = list, err, true, missing
 			}
 		}
 	})
@@ -92,13 +95,11 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 		a.say(it.Name + " is in use. Stop it first.")
 		return
 	}
-	if a.jobs == nil {
-		a.jobs = map[string]*mods.Job{}
-	}
-	j, in := new(mods.Job), it.Instance
-	a.jobs[key] = j
+	in := it.Instance
+	ctx, j := a.begin(key, "")
 	a.async(func() func() {
-		added, err := a.getMods(context.Background(), a.dir, src, in, wants, j)
+		defer j.cancel()
+		added, err := a.getMods(ctx, a.dir, src, in, wants, &j.Job)
 		return func() {
 			delete(a.jobs, key)
 			a.contents.reload(a)
@@ -106,6 +107,7 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 			a.library.reload(a)
 			var page *mods.WebOnly
 			switch {
+			case errors.Is(err, context.Canceled):
 			case errors.As(err, &page) && page.Page != "":
 				a.offer("Get "+page.Title+" from its page", sentence(err)+".", "Not now", nil, "Open the page", func() { a.open(page.Page) })
 			case err != nil:
@@ -122,6 +124,93 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 			}
 		}
 	})
+}
+
+// job is an installation under way.
+type job struct {
+	mods.Job
+	cancel context.CancelFunc
+	pack   string // name of the modpack, if it is one
+}
+
+func (a *App) begin(key, pack string) (context.Context, *job) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if a.jobs == nil {
+		a.jobs = map[string]*job{}
+	}
+	a.jobs[key] = &job{cancel: cancel, pack: pack}
+	return ctx, a.jobs[key]
+}
+
+// packKey starts with a space, which no folder of an instance does.
+func packKey(site, project string) string { return " pack " + site + " " + project }
+
+// installPack makes an instance from a modpack.
+func (a *App) installPack(src content.Source, p content.Project, v content.Version) {
+	key := packKey(src.Name(), p.ID)
+	if a.jobs[key] != nil {
+		return
+	}
+	mb := a.settings.MemoryMB
+	ctx, j := a.begin(key, p.Title)
+	a.async(func() func() {
+		defer j.cancel()
+		in, missing, err := a.getPack(ctx, a.dir, src, p, v, mb, &j.Job)
+		return func() {
+			delete(a.jobs, key)
+			var page *mods.WebOnly
+			switch {
+			case errors.Is(err, context.Canceled):
+				return
+			case errors.As(err, &page) && page.Page != "":
+				a.offer("Get "+page.Title+" from its page", "Its author only allows downloads from there, so the launcher cannot install it.", "Not now", nil, "Open the page", func() { a.open(page.Page) })
+				return
+			case err != nil:
+				a.fail(sentence(err))
+				return
+			}
+			a.library.reload(a)
+			a.library.selected = in.ID
+			if len(missing) > 0 {
+				a.showMissing(in, missing)
+				return
+			}
+			a.say(in.Name + " is ready. It is with your instances.")
+		}
+	})
+}
+
+// showMissing tells which files the user has to get, and helps with that.
+func (a *App) showMissing(in core.Instance, list []mods.Missing) {
+	var names []string
+	for _, m := range list {
+		names = append(names, m.Title)
+	}
+	a.offer(in.Name+" lacks "+plural(len(list), "file"), "The launcher may not download "+listed(names)+" itself. Get it from its web page and put it into the instance's folder, mods into the one called mods.",
+		"Later", nil, "Open pages and folder", func() {
+			a.open(a.dir.GameDir(in.ID))
+			for i, m := range list {
+				if m.Page != "" && i < 10 { // more tabs at once would be a nuisance
+					a.open(m.Page)
+				}
+			}
+		})
+}
+
+// stopPack asks before the work of minutes is thrown away.
+func (a *App) stopPack(j *job) {
+	a.ask("Stop installing "+j.pack+"?", "What has been downloaded for it is thrown away.", "Keep going", "Stop", j.cancel)
+}
+
+// installing returns the installation of a modpack that is under way, if any.
+func (a *App) installing() *job {
+	var first *job
+	for _, j := range a.jobs {
+		if j.pack != "" && (first == nil || j.pack < first.pack) {
+			first = j
+		}
+	}
+	return first
 }
 
 // listed joins names for a sentence, and only counts them when there are many.
@@ -173,7 +262,7 @@ func (c *contents) updated(instance, site, project string) {
 
 // updatable reports whether anything came from a site.
 func (c *contents) updatable() bool {
-	return slices.ContainsFunc(c.items, func(i mods.Item) bool { return i.Project != "" })
+	return slices.ContainsFunc(c.items, func(i mods.Item) bool { return i.Project != "" && !i.Pack })
 }
 
 func (c *contents) shown() (list []mods.Item) {
@@ -229,6 +318,9 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 	}
 	if c.folder.Clicked(gtx) {
 		a.open(a.dir.GameDir(it.ID))
+	}
+	if c.get.Clicked(gtx) {
+		a.showMissing(it.Instance, c.missing)
 	}
 	if c.add.Clicked(gtx) {
 		a.discover.find(a, it, c.kindNow())
@@ -316,6 +408,14 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return column(gtx, layout.Rigid(t.strong(heading, white, it.Name)), layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
 					}), gap(12),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if len(c.missing) == 0 {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &c.get, stone, &iconGet, plural(len(c.missing), "file")+" missing")
+						})
+					}),
 					button(&c.folder, 1, &iconFolder, "Open folder"), gap(8),
 					button(&c.add, 0, &iconPlus, "Add "+what))
 			}), gap(14),
@@ -379,7 +479,10 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 		fg = mist
 	}
 	detail := m.VersionName
-	if m.Project == "" {
+	switch {
+	case m.Project == "" && m.Pack:
+		detail = "Part of the modpack"
+	case m.Project == "":
 		detail = "Added by you"
 	}
 	if m.Off {

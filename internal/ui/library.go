@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"slices"
 	"strconv"
@@ -41,6 +42,7 @@ type library struct {
 	search widget.Editor
 	create clickable
 	sortBy clickable
+	pack   clickable // the modpack being installed
 	first  clickable
 	list   widget.List
 	lastAt time.Time             // when a tile was clicked last
@@ -294,6 +296,11 @@ func (l *library) update(gtx layout.Context, a *App) {
 		gtx.Execute(op.InvalidateCmd{})
 		return
 	}
+	if l.pack.Clicked(gtx) {
+		if j := a.installing(); j != nil {
+			a.stopPack(j)
+		}
+	}
 	if l.sortBy.Clicked(gtx) {
 		a.pickFrom(orderNames, l.order(a), func(i int) {
 			a.settings.Sort = orders[i]
@@ -499,6 +506,12 @@ func (l *library) sorted(a *App) []*instanceItem {
 	return list
 }
 
+// packButton shows how far a modpack is. Clicking it can stop it.
+func (l *library) packButton(gtx layout.Context, a *App, j *job) layout.Dimensions {
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(pollEvery)})
+	return a.theme.button(gtx, &l.pack, stone, &iconGet, fmt.Sprintf("Installing, %d%%", int(j.Part()*100)))
+}
+
 func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	return row(gtx,
@@ -512,6 +525,13 @@ func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
 		gap(8),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return t.menuButton(gtx, &l.sortBy, "Sort", orderNames[l.order(a)])
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			j := a.installing()
+			if j == nil {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
 		}),
 		gap(12),
 	)
@@ -537,6 +557,9 @@ func (a *App) tileWidth() unit.Dp {
 
 func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
+	if j := a.installing(); j != nil && len(l.items) == 0 {
+		return t.message(gtx, "Installing "+j.pack, "It shows up here when it is done.", func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
+	}
 	if len(l.items) == 0 {
 		return t.message(gtx, "Start digging", "An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one.", func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &l.first, gold, &iconPlus, "Make an instance")

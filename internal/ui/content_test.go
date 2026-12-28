@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,7 +106,7 @@ func TestMods(t *testing.T) {
 		t.Fatal("nobody was asked which instance, or one was offered that cannot use mods")
 	}
 	s.click("Beans")
-	if !s.has("Installing, 0%") {
+	if !s.has("Cancel, 0%") {
 		t.Fatal("nothing shows that it is being installed")
 	}
 	picture("mods-installing")
@@ -183,4 +184,83 @@ func TestMods(t *testing.T) {
 	s.frame()
 	a.settings.Design = "minimal"
 	picture("mods-plain")
+}
+
+type packSite struct{ fakeSite }
+
+func (packSite) Kinds() []content.Kind { return []content.Kind{content.Modpack} }
+
+// TestPacks turns a modpack into an instance.
+func TestPacks(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.sites = []content.Source{packSite{}}
+	proceed := make(chan struct{})
+	a.getPack = func(ctx context.Context, d core.Dir, _ content.Source, p content.Project, v content.Version, mb int, _ *mods.Job) (core.Instance, []mods.Missing, error) {
+		select {
+		case <-proceed:
+		case <-ctx.Done():
+			return core.Instance{}, nil, ctx.Err()
+		}
+		if v.ID != p.ID+"2" {
+			t.Errorf("installs %s", v.ID)
+		}
+		in, err := d.CreateInstance(core.Instance{Name: p.Title, GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: mb})
+		if err != nil {
+			return in, nil, err
+		}
+		missing := []mods.Missing{{Title: "Shy Mod", Path: "mods/shy.jar", Page: "https://example.org/shy"}}
+		file := filepath.Join(d.GameDir(in.ID), "mods", "own.jar")
+		return in, missing, errors.Join(os.WriteFile(file, nil, 0o644),
+			core.WriteJSON(d.ContentFile(in.ID), []mods.Item{{Kind: content.Mod, File: "own.jar", Pack: true}}),
+			core.WriteJSON(d.PackFile(in.ID), map[string]any{"missing": missing}))
+	}
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	picture := func(name string) {
+		if out != "" {
+			s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+			s.save(out, name)
+		}
+	}
+	s.click("Discover")
+	s.waitFor("results", func() bool { return len(a.discover.hits) == 2 })
+	s.click("Sodium")
+	s.waitFor("versions", func() bool { return len(a.discover.versions) == 2 })
+
+	// It can be stopped, after a question.
+	s.click("Install")
+	if !s.has("Cancel, 0%") {
+		t.Fatal("nothing shows that it is being installed")
+	}
+	picture("packs-installing")
+	s.click("Cancel, 0%")
+	s.click("Stop")
+	s.waitFor("the end", func() bool { return len(a.jobs) == 0 })
+	if a.toast.text != "" || len(a.library.items) > 0 {
+		t.Fatalf("after stopping it shows %q and %d instances", a.toast.text, len(a.library.items))
+	}
+
+	// It goes on while the user looks at something else.
+	s.click("Install")
+	s.click("Instances")
+	if !s.has("Installing, 0%") {
+		t.Error("the main page does not show it")
+	}
+	picture("packs-library")
+	proceed <- struct{}{}
+	s.waitFor("the instance", func() bool { return len(a.jobs) == 0 && len(a.library.items) == 1 })
+	if a.modal == nil || !s.has("Open pages and folder") {
+		t.Fatal("nobody is told about the missing file")
+	}
+	picture("packs-missing")
+	s.click("Later")
+	if a.library.current() == nil {
+		t.Error("the new instance is not selected")
+	}
+	s.press("M", key.ModShortcut)
+	s.waitFor("the list", func() bool { return s.has("Use own.jar") && s.has("1 file missing") })
+	if s.has("Look for updates") {
+		t.Error("offers to update what belongs to the modpack")
+	}
+	picture("packs-list")
 }
