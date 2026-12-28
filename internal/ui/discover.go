@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -13,20 +12,38 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/curseforge"
+	"github.com/froyln/tequila-launcher/internal/ftb"
 	"github.com/froyln/tequila-launcher/internal/modrinth"
+	"github.com/froyln/tequila-launcher/internal/mojang"
 )
 
 const pageSize = 30
 
-// discover searches Modrinth and shows the versions of the chosen project.
+// discover searches the sites with mods and modpacks, and shows the versions
+// of the chosen project.
 type discover struct {
-	client modrinth.Client
 	opened bool
+	stale  bool // something outside the page changed what it should show
 	query  widget.Editor
-	kind   choice
+	site   choice
+	kind   choice // index into the site's kinds
 	list   widget.List
 	retry  clickable
+
+	filters                      bool // whether the column with them is open
+	filterList                   widget.List
+	version, loader              string
+	wanted                       []string // category IDs
+	order                        content.Sort
+	toggle, sortBy, kindMenu     clickable
+	fits, versionMenu, loaderFor clickable
+	reset                        clickable
+	games                        []string // Minecraft releases
+	groups                       map[string][]content.Category
+	groupClicks                  map[string]*clickable
 
 	hits    []*projectItem
 	total   int
@@ -35,7 +52,7 @@ type discover struct {
 	cancel  context.CancelFunc
 
 	project        *projectItem
-	versions       []modrinth.Version
+	versions       []content.Version
 	versionsErr    error
 	versionsBusy   bool
 	versionsCancel context.CancelFunc
@@ -45,8 +62,42 @@ type discover struct {
 }
 
 type projectItem struct {
-	modrinth.Project
+	content.Project
 	click clickable
+}
+
+var kindNames = map[content.Kind]string{
+	content.Mod: "Mods", content.Modpack: "Modpacks", content.ResourcePack: "Resource packs",
+	content.Shader: "Shaders", content.DataPack: "Data packs",
+}
+
+var sortNames = []string{"Best match", "Most downloaded", "Most popular", "Recently updated", "Newest"}
+
+func (a *App) sources() []content.Source {
+	return []content.Source{modrinth.Client{}, curseforge.Client{Key: a.settings.CurseForgeKey}, ftb.Client{}}
+}
+
+func (d *discover) source(a *App) content.Source { return a.sources()[d.site.index] }
+
+func (d *discover) kindNow(a *App) content.Kind {
+	kinds := d.source(a).Kinds()
+	return kinds[min(d.kind.index, len(kinds)-1)]
+}
+
+// locked reports whether the site cannot be used yet.
+func (d *discover) locked(a *App) bool {
+	c, ok := d.source(a).(curseforge.Client)
+	return ok && c.Key == ""
+}
+
+// usesLoader reports whether a kind of project is made for a mod loader.
+func usesLoader(k content.Kind) bool { return k == content.Mod || k == content.Modpack }
+
+// restart shows the results for changed filters.
+func (d *discover) restart(a *App) {
+	d.hits, d.project = nil, nil
+	d.search(a, false, 0)
+	d.loadCategories(a)
 }
 
 // search starts a new search, or loads the next page when more is set. A
@@ -55,11 +106,17 @@ func (d *discover) search(a *App, more bool, delay time.Duration) {
 	if d.cancel != nil {
 		d.cancel()
 	}
+	if d.locked(a) {
+		d.loading, d.err = false, nil
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel, d.loading, d.err = cancel, true, nil
-	q := modrinth.Query{Text: strings.TrimSpace(d.query.Text()), Type: modrinth.Mod, Limit: pageSize}
-	if d.kind.index == 1 {
-		q.Type = modrinth.Modpack
+	src := d.source(a)
+	q := content.Query{Text: strings.TrimSpace(d.query.Text()), Kind: d.kindNow(a), Limit: pageSize,
+		GameVersion: d.version, Categories: slices.Clone(d.wanted), Sort: d.order}
+	if usesLoader(q.Kind) {
+		q.Loader = d.loader
 	}
 	if more {
 		q.Offset = len(d.hits)
@@ -70,7 +127,7 @@ func (d *discover) search(a *App, more bool, delay time.Duration) {
 		case <-ctx.Done():
 			return nil
 		}
-		r, err := d.client.Search(ctx, q)
+		r, err := src.Search(ctx, q)
 		items := make([]*projectItem, len(r.Hits))
 		for i, p := range r.Hits {
 			items[i] = &projectItem{Project: p}
@@ -105,8 +162,12 @@ func (d *discover) show(a *App, p *projectItem) {
 	d.versionsCancel = cancel
 	d.project, d.versions, d.versionsErr, d.versionsBusy = p, nil, nil, true
 	d.versionList.Position = layout.Position{}
+	src, version, loader := d.source(a), d.version, ""
+	if usesLoader(d.kindNow(a)) {
+		loader = d.loader
+	}
 	a.async(func() func() {
-		v, err := d.client.Versions(ctx, p.ID, "", "")
+		v, err := src.Versions(ctx, p.ID, version, loader)
 		return func() {
 			if ctx.Err() == nil {
 				d.versions, d.versionsErr, d.versionsBusy = v, err, false
@@ -115,19 +176,89 @@ func (d *discover) show(a *App, p *projectItem) {
 	})
 }
 
+// shelf names the categories of the current site and kind.
+func (d *discover) shelf(a *App) string { return d.source(a).Name() + " " + string(d.kindNow(a)) }
+
+// loadCategories fetches them once per site and kind.
+func (d *discover) loadCategories(a *App) {
+	name, src, kind := d.shelf(a), d.source(a), d.kindNow(a)
+	if _, ok := d.groups[name]; ok || !src.Filters() || d.locked(a) {
+		return
+	}
+	if d.groups == nil {
+		d.groups, d.groupClicks = map[string][]content.Category{}, map[string]*clickable{}
+	}
+	d.groups[name] = nil
+	a.async(func() func() {
+		list, err := src.Categories(context.Background(), kind)
+		return func() {
+			if err != nil {
+				delete(d.groups, name) // tried again with the next search
+				return
+			}
+			d.groups[name] = list
+		}
+	})
+}
+
+func (d *discover) open(a *App) {
+	d.opened, d.filters = true, true
+	d.query.SingleLine = true
+	for i, s := range a.sources() {
+		if s.Name() == a.settings.Source {
+			d.site.index = i
+		}
+	}
+	a.gameVersions(func(m mojang.Manifest, err error) {
+		d.games = d.games[:0]
+		for _, v := range m.Versions {
+			if v.Type == mojang.Release {
+				d.games = append(d.games, v.ID)
+			}
+		}
+	})
+	d.restart(a)
+}
+
 func (d *discover) update(gtx layout.Context, a *App) {
 	if !d.opened {
-		d.opened = true
-		d.query.SingleLine = true
-		d.search(a, false, 0)
+		d.open(a)
 	}
-	if d.kind.update(gtx, 2) {
-		d.hits, d.project = nil, nil
-		d.search(a, false, 0)
+	if d.stale {
+		d.stale = false
+		d.restart(a)
+	}
+	before := d.kindNow(a)
+	if d.site.update(gtx, len(a.sources())) {
+		// Stay with the same kind of project if the new site has it.
+		d.kind.index = max(slices.Index(d.source(a).Kinds(), before), 0)
+		d.wanted = nil
+		d.restart(a)
+	}
+	kinds := d.source(a).Kinds()
+	setKind := func(i int) {
+		d.kind.index, d.wanted = i, nil
+		d.restart(a)
+	}
+	if d.kind.update(gtx, len(kinds)) {
+		setKind(d.kind.index)
+	}
+	if d.kindMenu.Clicked(gtx) {
+		a.pickFrom(d.kindNames(a), d.kind.index, setKind)
 	}
 	if changed(gtx, &d.query) {
 		d.search(a, false, 250*time.Millisecond) // wait for a pause in typing
 	}
+	if d.toggle.Clicked(gtx) {
+		d.filters = !d.filters
+	}
+	if d.sortBy.Clicked(gtx) {
+		a.pickFrom(sortNames, int(d.order), func(i int) {
+			d.order = content.Sort(i)
+			d.restart(a)
+		})
+	}
+	d.updateFilters(gtx, a)
 	if d.retry.Clicked(gtx) {
 		d.search(a, len(d.hits) > 0, 0)
 	}
@@ -137,8 +268,8 @@ func (d *discover) update(gtx layout.Context, a *App) {
 		}
 	}
 	if d.project != nil {
-		if d.page.Clicked(gtx) {
-			a.open("https://modrinth.com/" + url.PathEscape(d.project.Type) + "/" + url.PathEscape(d.project.Slug))
+		if d.page.Clicked(gtx) && d.project.Page != "" {
+			a.open(d.project.Page)
 		}
 		if d.versionsRetry.Clicked(gtx) {
 			d.show(a, d.project)
@@ -149,39 +280,233 @@ func (d *discover) update(gtx layout.Context, a *App) {
 	}
 }
 
+func (d *discover) updateFilters(gtx layout.Context, a *App) {
+	if d.fits.Clicked(gtx) {
+		names := make([]string, len(a.library.items))
+		for i, it := range a.library.items {
+			names[i] = it.Name
+		}
+		if len(names) == 0 {
+			a.say("You have no instances yet.")
+		} else {
+			a.pickFrom(names, -1, func(i int) {
+				it := a.library.items[i]
+				d.version, d.loader = it.GameVersion, ""
+				if it.Loader != core.Vanilla {
+					d.loader = string(it.Loader)
+				}
+				d.restart(a)
+			})
+		}
+	}
+	if d.versionMenu.Clicked(gtx) {
+		games := slices.Clone(d.games)
+		a.pickFrom(append([]string{"Any version"}, games...), slices.Index(games, d.version)+1, func(i int) {
+			d.version = ""
+			if i > 0 {
+				d.version = games[i-1]
+			}
+			d.restart(a)
+		})
+	}
+	if d.loaderFor.Clicked(gtx) {
+		ids := append([]string{""}, loaderIDs()[1:]...)
+		a.pickFrom(append([]string{"Any loader"}, loaderNames()[1:]...), slices.Index(ids, d.loader), func(i int) {
+			d.loader = ids[i]
+			d.restart(a)
+		})
+	}
+	for _, c := range d.groups[d.shelf(a)] {
+		if d.categoryClick(c).Clicked(gtx) {
+			if i := slices.Index(d.wanted, c.ID); i >= 0 {
+				d.wanted = slices.Delete(slices.Clone(d.wanted), i, i+1)
+			} else {
+				d.wanted = append(slices.Clone(d.wanted), c.ID)
+			}
+			d.restart(a)
+		}
+	}
+	if d.reset.Clicked(gtx) {
+		d.version, d.loader, d.wanted = "", "", nil
+		d.restart(a)
+	}
+}
+
+func (d *discover) categoryClick(c content.Category) *clickable {
+	id := c.Group + " " + c.ID
+	if d.groupClicks[id] == nil {
+		d.groupClicks[id] = new(clickable)
+	}
+	return d.groupClicks[id]
+}
+
+func (d *discover) kindNames(a *App) []string {
+	var names []string
+	for _, k := range d.source(a).Kinds() {
+		names = append(names, kindNames[k])
+	}
+	return names
+}
+
 func (d *discover) layout(gtx layout.Context, a *App) layout.Dimensions {
 	d.update(gtx, a)
 	t := a.theme
+	filters := d.source(a).Filters() && !d.locked(a)
 	children := []layout.FlexChild{
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 14, Left: 32, Right: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				wide := gtx.Constraints.Max.X >= gtx.Dp(740)
 				return column(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return a.header(gtx, "Discover", layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return d.kind.layout(gtx, t, "Mods", "Modpacks")
-						}), gap(12))
-					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.bar(gtx, a, wide) }),
 					gap(10),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return t.input(gtx, &d.query, &iconSearch, "Search Modrinth")
-						})
+						if d.locked(a) {
+							return layout.Dimensions{}
+						}
+						row1 := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return t.input(gtx, &d.query, &iconSearch, "Search "+d.source(a).Name())
+						})}
+						if filters {
+							row1 = append(row1, gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return t.menuButton(gtx, &d.sortBy, "Sort", sortNames[d.order])
+							}))
+							if wide {
+								name := "Hide filters"
+								if !d.filters {
+									name = "Show filters"
+								}
+								row1 = append(row1, gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									return t.button(gtx, &d.toggle, stone, nil, name)
+								}))
+							}
+						}
+						return row(gtx, append(row1, gap(12))...)
 					}),
 					gap(14),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.results(gtx, a) }),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						if d.locked(a) {
+							return d.unlock(gtx, a)
+						}
+						if !filters || !d.filters || !wide {
+							return d.results(gtx, a)
+						}
+						return layout.Flex{}.Layout(gtx,
+							layout.Rigid(width(200, func(gtx layout.Context) layout.Dimensions { return d.filterColumn(gtx, a) })),
+							gap(16),
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.results(gtx, a) }))
+					}),
 				)
 			})
 		}),
 	}
 	if d.project != nil {
-		children = append(children, layout.Rigid(width(360, func(gtx layout.Context) layout.Dimensions {
+		children = append(children, layout.Rigid(width(340, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-			return layout.Inset{Top: 14, Right: 24, Bottom: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 12, Right: 20, Bottom: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return panel(gtx, func(gtx layout.Context) layout.Dimensions { return d.details(gtx, a) })
 			})
 		})))
 	}
 	return layout.Flex{}.Layout(gtx, children...)
+}
+
+// bar chooses the site and the kind of project. Without room the kinds go into
+// a menu.
+func (d *discover) bar(gtx layout.Context, a *App, wide bool) layout.Dimensions {
+	t := a.theme
+	var names []string
+	for _, s := range a.sources() {
+		names = append(names, s.Name())
+	}
+	return row(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.site.layout(gtx, t, names...) }),
+		layout.Flexed(1, layout.Spacer{}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			kinds := d.kindNames(a)
+			if wide || len(kinds) == 1 {
+				return d.kind.layout(gtx, t, kinds...)
+			}
+			return t.menuButton(gtx, &d.kindMenu, "Show", kinds[d.kind.index])
+		}),
+		gap(12))
+}
+
+// menuButton opens a menu and shows what is chosen in it.
+func (t *theme) menuButton(gtx layout.Context, c *clickable, name, value string) layout.Dimensions {
+	full := gtx.Constraints.Min.X == gtx.Constraints.Max.X
+	return c.block(gtx, name+": "+value, stone, 8, 14, func(gtx layout.Context) layout.Dimensions {
+		grow := layout.Rigid(t.pixel(label, white, value))
+		if full {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			grow = layout.Flexed(1, t.pixel(label, white, value))
+		}
+		return row(gtx, grow, gap(10), layout.Rigid(iconOpen.layout(12, gold)))
+	})
+}
+
+// unlock explains what CurseForge needs.
+func (d *discover) unlock(gtx layout.Context, a *App) layout.Dimensions {
+	if a.prefs.updateKey(gtx, a) {
+		a.saveSettings()
+	}
+	return a.theme.message(gtx, "CurseForge needs a key",
+		"It only answers programs that send a key. You get one for free by signing in on its page for developers. It stays on this computer.",
+		func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return a.prefs.keyField(gtx, a.theme)
+		})
+}
+
+func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
+	t := a.theme
+	var rows []layout.Widget
+	menu := func(c *clickable, name, value string) {
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Bottom: 10, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return column(gtx, layout.Rigid(t.lit(small, white, name)), gap(3),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						return t.menuButton(gtx, c, name, value)
+					}))
+			})
+		})
+	}
+	or := func(s, none string) string {
+		if s == "" {
+			return none
+		}
+		return s
+	}
+	menu(&d.fits, "Fit one of my instances", "Choose")
+	menu(&d.versionMenu, "Minecraft", or(d.version, "Any version"))
+	if usesLoader(d.kindNow(a)) {
+		name := "Any loader"
+		if d.loader != "" {
+			name = core.Loader(d.loader).String()
+		}
+		menu(&d.loaderFor, "Mod loader", name)
+	}
+	if d.version != "" || d.loader != "" || len(d.wanted) > 0 {
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Bottom: 10, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return t.button(gtx, &d.reset, pebble, &iconClose, "Clear filters")
+			})
+		})
+	}
+	group := ""
+	for i, c := range d.groups[d.shelf(a)] {
+		if c.Group != group || i == 0 {
+			group = c.Group
+			name := or(group, "Categories")
+			rows = append(rows, pad(4, 0, t.pixel(22, white, name)))
+		}
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = 0
+			return t.checkbox(gtx, d.categoryClick(c), slices.Contains(d.wanted, c.ID), c.Name)
+		})
+	}
+	return t.list(gtx, &d.filterList, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
 }
 
 func (d *discover) results(gtx layout.Context, a *App) layout.Dimensions {
@@ -192,9 +517,9 @@ func (d *discover) results(gtx layout.Context, a *App) layout.Dimensions {
 		case d.err != nil:
 			return t.message(gtx, "The search did not work", d.err.Error(), retry)
 		case d.loading:
-			return t.message(gtx, "Searching Modrinth", "This usually takes a moment.", nil)
+			return t.message(gtx, "Searching "+d.source(a).Name(), "This usually takes a moment.", nil)
 		}
-		return t.message(gtx, "Nothing found", "Check the spelling, or try fewer words.", nil)
+		return t.message(gtx, "Nothing found", "Check the spelling, or use fewer words and filters.", nil)
 	}
 	children := []layout.FlexChild{
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -228,13 +553,9 @@ func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image
 		c = pebble
 	}
 	fill(gtx, shift(c, -0.45), image.Rectangle{Max: size})
-	url := p.Featured
-	if url == "" && len(p.Gallery) > 0 {
-		url = p.Gallery[0]
-	}
-	if pic := a.remote(url, bannerPixels); pic != nil {
+	if pic := a.remote(p.Banner, bannerPixels); pic != nil {
 		cover(gtx, pic.img, size)
-	} else if pic := a.remote(p.IconURL, iconPixels); pic != nil {
+	} else if pic := a.remote(p.Icon, iconPixels); pic != nil {
 		cover(gtx, pic.mini, size)
 		fill(gtx, alpha(hollow, 0x50), image.Rectangle{Max: size})
 	}
@@ -246,7 +567,7 @@ func (d *discover) icon(gtx layout.Context, a *App, p *projectItem, side int) la
 	fill(gtx, hollow, image.Rectangle{Max: size})
 	in := image.Rectangle{Max: size}.Inset(w)
 	defer op.Offset(in.Min).Push(gtx.Ops).Pop()
-	if pic := a.remote(p.IconURL, iconPixels); pic != nil {
+	if pic := a.remote(p.Icon, iconPixels); pic != nil {
 		cover(gtx, pic.img, in.Size())
 	} else {
 		fill(gtx, rgb(p.Color), image.Rectangle{Max: in.Size()})
@@ -314,7 +635,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 								return column(gtx,
 									layout.Rigid(t.pixels(2, heading, white, p.Title)),
-									layout.Rigid(t.text(small, regular, mist, "by "+p.Author)))
+									layout.Rigid(t.text(small, regular, mist, credit(p.Author))))
 							}))
 					}),
 					gap(10),
@@ -322,7 +643,10 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 					gap(14),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = 0
-						return t.button(gtx, &d.page, stone, nil, "View on Modrinth")
+						if p.Page == "" {
+							return layout.Dimensions{}
+						}
+						return t.button(gtx, &d.page, stone, nil, "View on "+d.source(a).Name())
 					}),
 					gap(16),
 					layout.Rigid(t.pixel(24, white, "Versions")),
@@ -347,6 +671,9 @@ func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
 				return t.button(gtx, &d.versionsRetry, stone, nil, "Try again")
 			}))
 	case len(d.versions) == 0:
+		if d.version != "" || d.loader != "" {
+			return t.lines(0, body, regular, mist, "No version fits your filters. Clear them to see all.")(gtx)
+		}
 		return t.lines(0, body, regular, mist, "This project has not published any versions.")(gtx)
 	}
 	return t.list(gtx, &d.versionList, len(d.versions), func(gtx layout.Context, i int) layout.Dimensions {
@@ -361,19 +688,26 @@ func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 // support describes what a version runs on, such as "Fabric, Quilt for 1.21 to 1.21.4".
-func support(v modrinth.Version) string {
+func support(v content.Version) string {
 	var loaders []string
 	for _, l := range v.Loaders {
 		if slices.Contains(core.Loaders, core.Loader(l)) {
 			loaders = append(loaders, core.Loader(l).String())
 		}
 	}
+	// Snapshots do not sort with releases, so they only count when alone.
+	list := slices.DeleteFunc(slices.Clone(v.GameVersions), func(g string) bool { return !content.IsRelease(g) })
+	if len(list) == 0 {
+		list = v.GameVersions
+	} else {
+		slices.SortFunc(list, content.CompareGames)
+	}
 	games := "any version"
-	switch n := len(v.GameVersions); {
+	switch n := len(list); {
 	case n == 1:
-		games = v.GameVersions[0]
+		games = list[0]
 	case n > 1:
-		games = v.GameVersions[0] + " to " + v.GameVersions[n-1]
+		games = list[0] + " to " + list[n-1]
 	}
 	if len(loaders) == 0 {
 		return "Minecraft " + games
@@ -381,15 +715,22 @@ func support(v modrinth.Version) string {
 	return strings.Join(loaders, ", ") + " for " + games
 }
 
-func release(v modrinth.Version) string {
+func release(v content.Version) string {
 	s := v.Published.Local().Format("2 Jan 2006")
-	if f, ok := v.PrimaryFile(); ok {
-		s = fmt.Sprintf("%s, %.1f MB", s, float64(f.Size)/1e6)
+	if v.File.Size > 0 {
+		s += ", " + megabytes(v.File.Size)
 	}
 	if v.Channel != "release" && v.Channel != "" {
 		s += ", " + v.Channel
 	}
 	return s
+}
+
+func credit(author string) string {
+	if author == "" {
+		return ""
+	}
+	return "by " + author
 }
 
 func count(n int) string {

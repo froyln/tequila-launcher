@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -38,6 +37,8 @@ type instanceForm struct {
 	scene     int
 	seed      uint32
 	shuffle   clickable
+	own       clickable
+	picture   string // the user's own, instead of a world
 	snapshots clickable
 	list      widget.List
 
@@ -62,6 +63,7 @@ func openForm(a *App, old *core.Instance) {
 	n := rand.Uint32()
 	f := &instanceForm{app: a, old: old, seed: n, scene: int(n % uint32(len(scene.All))), scenes: make([]clickable, len(scene.All))}
 	f.mb = a.settings.MemoryMB
+	f.loader.index = max(slices.Index(core.Loaders, a.settings.Loader), 0)
 	f.groups = a.library.groups()
 	f.picks = make([]clickable, len(f.groups))
 	f.name.SingleLine, f.name.MaxLen = true, 80
@@ -71,6 +73,7 @@ func openForm(a *App, old *core.Instance) {
 		f.name.SetText(old.Name)
 		f.name.SetCaret(f.name.Len(), f.name.Len())
 		f.group.SetText(old.Group)
+		f.picture = old.Picture
 		f.mb, f.version = old.MemoryMB, old.GameVersion
 		f.loader.index = max(slices.Index(core.Loaders, old.Loader), 0)
 		w := worldOf(*old)
@@ -84,19 +87,27 @@ func openForm(a *App, old *core.Instance) {
 
 func (f *instanceForm) world() world { return world{scene.All[f.scene].ID, f.seed} }
 
-// load shows the cached version list at once, then the current one.
 func (f *instanceForm) load() {
 	f.err = nil
-	a := f.app
+	f.app.gameVersions(func(m mojang.Manifest, err error) {
+		if f.err = err; err == nil {
+			f.setManifest(m)
+		}
+	})
+}
+
+// gameVersions gives the cached version list at once, then the current one.
+func (a *App) gameVersions(got func(mojang.Manifest, error)) {
 	path := filepath.Join(a.dir.Cache(), "versions.json")
+	fresh := false
 	a.async(func() func() {
 		var m mojang.Manifest
 		if core.ReadJSON(path, &m) != nil {
 			return nil // nothing cached yet
 		}
 		return func() {
-			if len(f.manifest.Versions) == 0 {
-				f.setManifest(m)
+			if !fresh {
+				got(m, nil)
 			}
 		}
 	})
@@ -107,11 +118,8 @@ func (f *instanceForm) load() {
 			_ = core.WriteJSON(path, m)
 		}
 		return func() {
-			if err != nil {
-				f.err = err
-				return
-			}
-			f.setManifest(m)
+			fresh = err == nil
+			got(m, err)
 		}
 	})
 }
@@ -175,11 +183,14 @@ func (f *instanceForm) update(gtx layout.Context) {
 	}
 	for i := range f.scenes {
 		if f.scenes[i].Clicked(gtx) {
-			f.scene = i
+			f.scene, f.picture = i, ""
 		}
 	}
 	if f.shuffle.Clicked(gtx) {
-		f.seed = rand.Uint32()
+		f.seed, f.picture = rand.Uint32(), ""
+	}
+	if f.own.Clicked(gtx) {
+		a.pickPicture(func(file string) { f.picture = file })
 	}
 	if f.cancel.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
 		a.goTo(pageLibrary)
@@ -194,7 +205,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		in.Name, in.Group = f.instanceName(), f.group.Text()
 		in.GameVersion, in.Loader = f.version, core.Loaders[f.loader.index]
 		in.MemoryMB = f.mb
-		in.Scene, in.Seed = scene.All[f.scene].ID, f.seed
+		in.Scene, in.Seed, in.Picture = scene.All[f.scene].ID, f.seed, f.picture
 		a.async(func() func() {
 			var err error
 			if f.old != nil {
@@ -258,7 +269,14 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(f.groupPicks),
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return row(gtx, layout.Flexed(1, t.pixel(label, white, scene.All[f.scene].Name)),
+					name := scene.All[f.scene].Name
+					if f.picture != "" {
+						name = "Your picture"
+					}
+					return row(gtx, layout.Flexed(1, t.pixel(label, white, name)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &f.own, stone, &iconPicture, "Picture or GIF")
+						}), gap(6),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return t.button(gtx, &f.shuffle, stone, &iconDice, "Shuffle")
 						}))
@@ -340,13 +358,14 @@ func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
 		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			c, size := &f.scenes[i], image.Pt(side, side)
 			return c.layout(gtx, scene.All[i].Name, func(gtx layout.Context) layout.Dimensions {
-				semantic.SelectedOp(i == f.scene).Add(gtx.Ops)
+				chosen := i == f.scene && f.picture == ""
+				semantic.SelectedOp(chosen).Add(gtx.Ops)
 				fill(gtx, hollow, image.Rectangle{Max: size})
 				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
-					coverAt(gtx, p.img, size, landmark, 1, f32.Point{})
+					coverAt(gtx, p.img, size, landmark)
 				}
 				edge, w := hollow, gtx.Dp(px)
-				if i == f.scene {
+				if chosen {
 					edge, w = gold, 2*w
 				} else if c.Hovered() {
 					edge = white

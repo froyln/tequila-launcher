@@ -3,14 +3,18 @@ package ui
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"image"
+	"image/color"
 	"image/draw"
+	"image/gif"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +28,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
@@ -361,7 +366,12 @@ func TestLayouts(t *testing.T) {
 		s.size = size
 		apart()
 	}
-	s.click("Move the panel to the other side")
+	s.click("Settings")
+	s.click("Panel")
+	s.waitFor("the preview", open)
+	a.prefs.side.clicks[0].Click() // to the left
+	s.frame()
+	s.click("Instances")
 	apart()
 	s.waitFor("the panel on the left", open)
 	apart()
@@ -371,9 +381,14 @@ func TestLayouts(t *testing.T) {
 		t.Fatal("the panel did not move to the left")
 	}
 	s.click("Settings")
-	for _, name := range []string{"Hidden", "Small"} {
-		s.click(name)
+	a.prefs.parts[1].Click() // memory
+	s.frame()
+	if !slices.Equal(a.settings.PanelHide, []string{"memory"}) {
+		t.Fatalf("hidden parts: %v", a.settings.PanelHide)
 	}
+	s.click("Hidden")
+	s.click("Look")
+	s.click("Small")
 	a.prefs.tabs.clicks[0].Click() // "Left" is used twice
 	s.frame()
 	s.click("Instances")
@@ -384,6 +399,12 @@ func TestLayouts(t *testing.T) {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
 	s.click("Settings")
+	s.click("150%")
+	s.click("Emerald")
+	if a.settings.Scale != 150 || gold != accents[1].color {
+		t.Fatal("size or colour did not change")
+	}
+	s.click("Gold")
 	s.click("Animate")
 	s.click("Instances")
 	s.router.WakeupTime() // forget requests from before
@@ -403,7 +424,7 @@ func TestSkinsAndShots(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer := []byte("not a skin")
-	a.pick = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(answer)), nil }
+	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(answer)), nil }
 	s.click("Skins")
 	s.click("Add a skin")
 	s.waitFor("the refusal", func() bool { return a.toast.bad })
@@ -411,7 +432,7 @@ func TestSkinsAndShots(t *testing.T) {
 	s.click("Add a skin")
 	s.waitFor("the skin", func() bool { return len(a.skins.items) == 1 && a.skins.model != nil })
 	s.click("Use this skin")
-	if a.settings.Skin != "skin.png" {
+	if a.settings.Skin != "skin.png" || !slices.Equal(a.settings.RecentSkins, []string{"skin.png"}) {
 		t.Fatalf("the skin in use is %q", a.settings.Skin)
 	}
 	s.quiet()
@@ -419,6 +440,37 @@ func TestSkinsAndShots(t *testing.T) {
 	s.frame()
 	if a.skins.drawn != drawn || !drawn.smooth {
 		t.Fatal("the player at rest should be smooth and painted once")
+	}
+
+	// A look from someone's past is only saved when it is used.
+	var other, cape bytes.Buffer
+	draw.Draw(img, img.Bounds(), image.NewUniform(brick), image.Point{}, draw.Src)
+	if err := errors.Join(png.Encode(&other, img), png.Encode(&cape, image.NewNRGBA(image.Rect(0, 0, 64, 32)))); err != nil {
+		t.Fatal(err)
+	}
+	k := &a.skins
+	s.click("From a player")
+	k.who, k.past = "Beans", []*lookItem{{name: "Beans", data: other.Bytes()}}
+	k.capes = []*lookItem{{name: "Bean Con", data: cape.Bytes()}}
+	s.frame()
+	k.past[0].click.Click()
+	s.waitFor("the old skin", func() bool { return k.selected == k.past[0] && k.base != nil })
+	if len(k.items) != 1 {
+		t.Fatal("looking at a skin saved it")
+	}
+	s.click("Use this skin")
+	s.waitFor("it to be used", func() bool { return a.settings.Skin == "beans.png" && len(k.items) == 2 })
+	s.click("Capes")
+	s.click("Bean Con")
+	s.waitFor("the cape", func() bool { return k.model.Cape != nil })
+	s.click("Use this cape")
+	if a.settings.Cape != "bean-con.png" {
+		t.Fatalf("the cape in use is %q", a.settings.Cape)
+	}
+	s.click("No cape")
+	s.click("Wear no cape")
+	if a.settings.Cape != "" || k.model.Cape != nil {
+		t.Fatal("the cape did not come off")
 	}
 
 	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
@@ -479,6 +531,91 @@ func (s *screen) has(label string) bool {
 }
 
 // TestSnapshot saves a picture of every view. It uses the GPU and the network.
+// testGIF has a red and then a green frame. The second covers only a part.
+func testGIF(t *testing.T) []byte {
+	pal := color.Palette{color.Transparent, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}}
+	a, b := image.NewPaletted(image.Rect(0, 0, 40, 60), pal), image.NewPaletted(image.Rect(10, 10, 20, 20), pal)
+	draw.Draw(a, a.Rect, image.NewUniform(pal[1]), image.Point{}, draw.Src)
+	draw.Draw(b, b.Rect, image.NewUniform(pal[2]), image.Point{}, draw.Src)
+	var out bytes.Buffer
+	if err := gif.EncodeAll(&out, &gif.GIF{Image: []*image.Paletted{a, b}, Delay: []int{4, 4}, Disposal: []byte{gif.DisposalNone, gif.DisposalNone}}); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func TestGIF(t *testing.T) {
+	data := testGIF(t)
+	if ext, err := checkPicture(data); err != nil || ext != ".gif" {
+		t.Fatalf("got %q, %v", ext, err)
+	}
+	for n := range len(data) { // must not panic or accept half a file
+		if _, err := checkPicture(data[:n]); err == nil {
+			t.Fatalf("accepted the first %d of %d bytes", n, len(data))
+		}
+	}
+	if err := checkGIF(data, 5000, 10); err == nil {
+		t.Error("accepted a huge GIF")
+	}
+
+	g, err := gif.DecodeAll(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &movie{gif: g}
+	for i, green := range []uint8{0, 255, 0, 255} { // twice around
+		wait := m.step()
+		if c := m.canvas; c.RGBAAt(0, 0).R != 255 || c.RGBAAt(15, 15).G != green || wait != 40*time.Millisecond {
+			t.Fatalf("frame %d is wrong", i)
+		}
+	}
+
+	s := newScreen(t, 1)
+	a := s.app
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.library.selected = in.ID
+	a.library.reload(a)
+	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
+	s.click("Settings")
+	s.click("Panel")
+	s.click("My picture") // asks for one at once
+	s.waitFor("the GIF to move", func() bool {
+		return a.settings.Picture != "" && a.movie != nil && a.movie.gif != nil && a.movie.next == 2
+	})
+	s.waitFor("it to start over", func() bool { return a.movie.next == 1 })
+	a.away = true
+	s.quiet()
+	a.away = false
+	s.click("Play")
+	s.quiet()
+	if a.movie != nil {
+		t.Fatal("a GIF that does not play uses memory")
+	}
+	if got := a.sight(); got.own == "" {
+		t.Fatal("the picture is gone")
+	}
+}
+
+// TestCurseForge checks that the site explains itself without a key.
+func TestCurseForge(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.settings.Source = "CurseForge"
+	s.click("Discover")
+	if !s.has("Get a key") || a.discover.loading {
+		t.Fatal("no key was asked for")
+	}
+	s.press("F", key.ModShortcut)
+	a.discover.kind.index = 1
+	s.click("FTB")
+	if a.discover.kindNow(a) != content.Modpack || a.discover.locked(a) {
+		t.Fatal("the site did not change")
+	}
+}
+
 func TestSnapshot(t *testing.T) {
 	out := os.Getenv("TEQUILA_SNAPSHOT")
 	if out == "" {
@@ -599,27 +736,70 @@ func TestSnapshot(t *testing.T) {
 	s.save(out, "5-no-skins")
 	for _, player := range []string{"jeb_", "Notch", "Dinnerbone"} {
 		a.skins.player.SetText(player)
-		s.click("Copy")
-		s.waitFor("the skin of "+player, func() bool {
-			return !a.skins.busy && slices.ContainsFunc(a.skins.items, func(it *skinItem) bool { return it.file == a.skins.selected })
-		})
+		s.click("From a player")
+		s.waitFor("last time", func() bool { return !a.skins.busy })
+		a.skins.player.SetText(player)
+		s.click("Look up")
+		s.waitFor("the skins of "+player, func() bool { return !a.skins.busy && len(a.skins.past) > 0 && a.skins.who == player })
+		s.frame()
+		a.skins.past[0].click.Click()
+		s.frame()
+		s.waitFor("it", func() bool { return a.skins.selected == a.skins.past[0] })
+		s.click("Use this skin")
+		s.waitFor("it to be used", func() bool { return a.skins.saved(a.settings.Skin) != nil && !a.skins.busy })
 	}
-	s.click("Use this skin")
+	settle()
+	s.save(out, "5-player")
+	s.click("My skins")
+	s.click("jeb")
 	settle()
 	s.save(out, "5-skins")
+	s.click("Capes")
+	a.skins.capes[2].click.Click()
+	s.frame()
+	settle()
+	s.quiet()
+	s.save(out, "5-capes")
 
 	s.click("Discover")
-	s.waitFor("results", func() bool { return len(a.discover.hits) > 0 })
+	s.waitFor("results", func() bool { return len(a.discover.hits) > 0 && len(a.discover.groups[a.discover.shelf(a)]) > 0 })
 	settle()
 	s.save(out, "6-discover")
-	s.click("Sodium")
-	s.waitFor("project versions", func() bool { return !a.discover.versionsBusy })
+	a.discover.hits[0].click.Click()
+	s.frame()
+	s.waitFor("project versions", func() bool { return a.discover.project != nil && !a.discover.versionsBusy })
 	settle()
 	s.save(out, "7-details")
+	s.click("Close details")
+	d := &a.discover
+	s.click("Sort: Best match")
+	settle()
+	s.save(out, "7-sort")
+	s.click("Most downloaded")
+	d.version, d.loader = "1.21.1", "fabric"
+	s.click("Magic")
+	s.waitFor("fewer results", func() bool { return !d.loading && len(d.hits) > 0 })
+	settle()
+	s.save(out, "7-filtered")
+	s.click("CurseForge")
+	settle()
+	s.save(out, "7-curseforge")
+	s.click("FTB")
+	s.waitFor("packs", func() bool { return !d.loading && len(d.hits) > 0 })
+	settle()
+	s.save(out, "7-ftb")
+	s.click("Modrinth")
+	s.waitFor("results", func() bool { return !d.loading && len(d.hits) > 0 })
 
 	s.click("Settings")
 	settle()
 	s.save(out, "8-settings")
+	for i, name := range sectionNames[1:] {
+		a.prefs.section.clicks[i+1].Click()
+		s.frame()
+		settle()
+		s.save(out, "8-settings-"+strings.ToLower(name))
+	}
 	a.settings.Panel, a.settings.Tabs, a.settings.Tiles = "left", "left", "small"
 	s.click("Instances")
 	settle()
@@ -631,6 +811,21 @@ func TestSnapshot(t *testing.T) {
 	s.click("Skyblock")
 	s.saveDuring(out, "8-click")
 
+	// The user's own GIF, another colour and a plain background.
+	if data, err := os.ReadFile(os.Getenv("TEQUILA_GIF")); err == nil {
+		file, err := core.Keep(a.dir.Pictures(), ".gif", data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := a.settings
+		a.settings.Picture, a.settings.PanelPicture, a.settings.PanelWidth = file, "own", "wide"
+		a.settings.Accent, a.settings.Plain, a.settings.PanelHide = "diamond", true, []string{"memory", "Duplicate"}
+		s.waitFor("the GIF", func() bool { return a.movie != nil && a.movie.gif != nil })
+		settle()
+		s.save(out, "8-gif")
+		a.settings = old
+	}
+
 	// The smallest window allowed.
 	s.size = image.Pt(960, 620)
 	s.click("Instances")
@@ -639,8 +834,22 @@ func TestSnapshot(t *testing.T) {
 	s.click("New instance")
 	settle()
 	s.save(out, "9-small-create")
+	s.click("Discover")
+	settle()
+	s.save(out, "9-small-discover")
+	d.hits[0].click.Click()
+	s.frame()
+	s.frame()
+	s.waitFor("versions", func() bool { return !d.versionsBusy })
+	settle()
+	s.save(out, "9-small-details")
+	s.click("Settings")
+	a.prefs.section.clicks[1].Click()
+	s.frame()
+	settle()
+	s.save(out, "9-small-settings")
 	s.size = image.Pt(1920, 1080)
-	s.click("Cancel")
+	s.click("Instances")
 	settle()
 	s.save(out, "9-large-library")
 }

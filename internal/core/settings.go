@@ -14,7 +14,6 @@ const (
 // Settings are the user's launcher-wide preferences. Unknown values behave
 // like the default ones.
 type Settings struct {
-	Still bool `json:"still,omitempty"`
 	// Collapsed holds the names of instance groups shown closed.
 	Collapsed []string `json:"collapsed"`
 	// Selected is the instance shown when the launcher opens.

@@ -33,6 +33,17 @@ var (
 	blush    = rgb(0xffa79c) // errors
 )
 
+// accent is a colour that can stand in for the gold.
+type accent struct {
+	id, name string
+	color    color.NRGBA
+}
+
+var accents = []accent{
+	{"", "Gold", rgb(0xffbe3b)}, {"emerald", "Emerald", rgb(0x4fe07f)}, {"diamond", "Diamond", rgb(0x62e0e8)},
+	{"amethyst", "Amethyst", rgb(0xc9a0ff)}, {"redstone", "Redstone", rgb(0xff7d6b)},
+}
+
 // Text sizes. Headings use the pixel face, everything else is Barlow.
 const (
 	small   = unit.Sp(13)
@@ -232,24 +243,23 @@ func fade(gtx layout.Context, c color.NRGBA, r image.Rectangle, from, to image.P
 
 // cover draws an image so that it fills size, cropping what does not fit.
 func cover(gtx layout.Context, img paint.ImageOp, size image.Point) layout.Dimensions {
-	return coverAt(gtx, img, size, 0.5, 1, f32.Point{})
+	return coverAt(gtx, img, size, 0.5)
 }
 
 // landmark is how far across a world its main building stands.
 const landmark = 0.76
 
-// coverAt is cover with control over which part of the width stays visible,
-// extra zoom, and an offset in pixels.
-func coverAt(gtx layout.Context, img paint.ImageOp, size image.Point, focus, zoom float32, shift f32.Point) layout.Dimensions {
+// coverAt is cover with control over which part of the width stays visible.
+func coverAt(gtx layout.Context, img paint.ImageOp, size image.Point, focus float32) layout.Dimensions {
 	src := img.Size()
 	if src.X == 0 || src.Y == 0 {
 		return layout.Dimensions{Size: size}
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	scale := max(float32(size.X)/float32(src.X), float32(size.Y)/float32(src.Y)) * zoom
+	scale := max(float32(size.X)/float32(src.X), float32(size.Y)/float32(src.Y))
 	w, h := float32(src.X)*scale, float32(src.Y)*scale
 	left := min(max(float32(size.X)/2-w*focus, float32(size.X)-w), 0)
-	off := f32.Pt(left, (float32(size.Y)-h)/2).Add(shift)
+	off := f32.Pt(left, (float32(size.Y)-h)/2)
 	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(scale, scale)).Offset(off)).Push(gtx.Ops).Pop()
 	img.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)

@@ -10,11 +10,13 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 
 	"gioui.org/op/paint"
+	"gioui.org/x/explorer"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
@@ -41,6 +43,7 @@ type picture struct {
 	mini  paint.ImageOp // a few large pixels, used as a banner
 	soft  paint.ImageOp // out of focus, used behind busy pages
 	ready bool
+	bad   bool // could not be loaded
 	bytes int
 	used  int // last frame that asked for it
 }
@@ -85,7 +88,11 @@ func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
 		return func() {
 			c.loading--
 			if err != nil {
-				return // the empty entry stays, so it is not requested over and over
+				// The entry stays, so it is not requested over and over.
+				if p := c.items[name]; p != nil {
+					p.bad = true
+				}
+				return
 			}
 			p.used = c.frame
 			c.items[name] = p
@@ -94,6 +101,11 @@ func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
 		}
 	})
 	return nil
+}
+
+func (c *pictures) bad(name string) bool {
+	p := c.items[name]
+	return p != nil && p.bad
 }
 
 // trim drops the oldest pictures that are no longer on screen.
@@ -171,6 +183,84 @@ func shrink(src image.Image, size image.Point, crop bool) image.Image {
 	dst := image.NewRGBA(image.Rectangle{Max: size})
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, from, draw.Src, nil)
 	return dst
+}
+
+// own returns one of the user's pictures, and whether it cannot be shown. A GIF
+// gives its first frame.
+func (a *App) own(file string) (p *picture, bad bool) {
+	name := "own " + file
+	p = a.local.get(name, func() (image.Image, error) {
+		data, err := os.ReadFile(filepath.Join(a.dir.Pictures(), file))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := checkPicture(data); err != nil {
+			return nil, err
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		return shrink(img, image.Pt(1600, 1200), false), nil
+	})
+	return p, a.local.bad(name)
+}
+
+const maxOwnBytes = 32 << 20
+
+// checkPicture reports what is wrong with a picture before it is unpacked, and
+// returns the file extension it should have.
+func checkPicture(data []byte) (string, error) {
+	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return "", errors.New("this is not a PNG, JPEG, WebP or GIF picture")
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 {
+		return "", errors.New("the picture has more than 8192 pixels on a side")
+	}
+	if kind == "gif" {
+		return ".gif", checkGIF(data, cfg.Width, cfg.Height)
+	}
+	return "." + kind, nil
+}
+
+// pickPicture lets the user choose a picture and copies it to the pictures
+// folder, so that it stays when the original is moved.
+func (a *App) pickPicture(done func(file string)) {
+	if a.pick == nil || a.picking {
+		return
+	}
+	a.picking = true
+	a.async(func() func() {
+		file, err := func() (string, error) {
+			f, err := a.pick(".png", ".jpg", ".jpeg", ".webp", ".gif")
+			if err != nil {
+				return "", err
+			}
+			defer f.Close()
+			data, err := io.ReadAll(io.LimitReader(f, maxOwnBytes+1))
+			if err != nil {
+				return "", err
+			}
+			if len(data) > maxOwnBytes {
+				return "", errors.New("the file is larger than 32 MB")
+			}
+			ext, err := checkPicture(data)
+			if err != nil {
+				return "", err
+			}
+			return core.Keep(a.dir.Pictures(), ext, data)
+		}()
+		return func() {
+			a.picking = false
+			switch {
+			case err == nil:
+				done(file)
+			case !errors.Is(err, explorer.ErrUserDecline):
+				a.fail("The picture was not added: " + err.Error() + ".")
+			}
+		}
+	})
 }
 
 // world names the block world that pictures an instance.

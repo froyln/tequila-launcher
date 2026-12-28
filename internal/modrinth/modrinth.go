@@ -3,12 +3,15 @@
 package modrinth
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -18,62 +21,119 @@ type Client struct {
 	BaseURL string
 }
 
-// ProjectType is a kind of project that can be searched for.
-type ProjectType string
+var _ content.Source = Client{}
 
-const (
-	Mod     ProjectType = "mod"
-	Modpack ProjectType = "modpack"
-)
-
-// Query describes a search. Empty fields do not filter.
-type Query struct {
-	Text        string
-	Type        ProjectType
-	GameVersion string
-	Loader      string
-	Offset      int
-	Limit       int // at most 100; 0 means the server's default of 10
+func (Client) Name() string  { return "Modrinth" }
+func (Client) Filters() bool { return true }
+func (Client) Kinds() []content.Kind {
+	return []content.Kind{content.Mod, content.Modpack, content.ResourcePack, content.Shader, content.DataPack}
 }
 
-// Project is a search result.
-type Project struct {
-	ID          string   `json:"project_id"`
-	Slug        string   `json:"slug"`
-	Type        string   `json:"project_type"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Author      string   `json:"author"`
-	IconURL     string   `json:"icon_url"`
-	Downloads   int      `json:"downloads"`
-	Gallery     []string `json:"gallery"`
-	Featured    string   `json:"featured_gallery"` // the author's favourite picture
-	Color       uint32   `json:"color"`            // average colour of the icon, 0xRRGGBB
-	Categories  []string `json:"display_categories"`
+// Categories lists the topics for one kind of project.
+func (c Client) Categories(ctx context.Context, k content.Kind) ([]content.Category, error) {
+	var all []struct {
+		Name   string `json:"name"`
+		Kind   string `json:"project_type"`
+		Header string `json:"header"`
+	}
+	if err := c.get(ctx, "/tag/category", nil, &all); err != nil {
+		return nil, err
+	}
+	if k == content.DataPack {
+		k = content.Mod // they share their categories
+	}
+	var list []content.Category
+	for _, a := range all {
+		if a.Kind == string(k) {
+			list = append(list, content.Category{ID: a.Name, Name: words(a.Name), Group: words(a.Header)})
+		}
+	}
+	return list, nil
 }
 
-// SearchResult is one page of results.
-type SearchResult struct {
-	Hits  []Project `json:"hits"`
-	Total int       `json:"total_hits"`
+// words turns "game-mechanics" into "Game mechanics".
+func words(s string) string {
+	s = strings.ReplaceAll(s, "-", " ")
+	if strings.HasSuffix(s, "x ") { // "8x-" means at most that
+		return strings.TrimSpace(s) + " or less"
+	}
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// Version is one published version of a project.
-type Version struct {
-	ID           string       `json:"id"`
-	ProjectID    string       `json:"project_id"`
-	Name         string       `json:"name"`
-	Number       string       `json:"version_number"`
-	Channel      string       `json:"version_type"` // release, beta or alpha
-	Published    time.Time    `json:"date_published"`
-	GameVersions []string     `json:"game_versions"`
-	Loaders      []string     `json:"loaders"`
-	Files        []File       `json:"files"`
-	Dependencies []Dependency `json:"dependencies"`
+var orders = map[content.Sort]string{
+	content.Downloads: "downloads", content.Popularity: "follows",
+	content.Updated: "updated", content.Newest: "newest",
 }
 
-// File is a download belonging to a version.
-type File struct {
+// Search finds projects.
+func (c Client) Search(ctx context.Context, q content.Query) (content.Result, error) {
+	// Facets are an AND of ORs, written as nested JSON arrays.
+	var facets [][]string
+	add := func(key, value string) {
+		if value != "" {
+			facets = append(facets, []string{key + ":" + value})
+		}
+	}
+	add("project_type", string(q.Kind))
+	add("versions", q.GameVersion)
+	add("categories", q.Loader) // the search index files loaders under categories
+	for _, id := range q.Categories {
+		add("categories", id)
+	}
+
+	p := url.Values{}
+	if q.Text != "" {
+		p.Set("query", q.Text)
+	}
+	if facets != nil {
+		p.Set("facets", jsonText(facets))
+	}
+	if s := orders[q.Sort]; s != "" {
+		p.Set("index", s)
+	}
+	if q.Offset > 0 {
+		p.Set("offset", strconv.Itoa(q.Offset))
+	}
+	if q.Limit > 0 {
+		p.Set("limit", strconv.Itoa(min(q.Limit, 100)))
+	}
+	var r struct {
+		Hits []struct {
+			ID          string   `json:"project_id"`
+			Slug        string   `json:"slug"`
+			Type        string   `json:"project_type"`
+			Title       string   `json:"title"`
+			Description string   `json:"description"`
+			Author      string   `json:"author"`
+			Icon        string   `json:"icon_url"`
+			Downloads   int      `json:"downloads"`
+			Gallery     []string `json:"gallery"`
+			Featured    string   `json:"featured_gallery"`
+			Color       uint32   `json:"color"`
+		} `json:"hits"`
+		Total int `json:"total_hits"`
+	}
+	if err := c.get(ctx, "/search", p, &r); err != nil {
+		return content.Result{}, err
+	}
+	out := content.Result{Total: r.Total}
+	for _, h := range r.Hits {
+		if h.Featured == "" && len(h.Gallery) > 0 {
+			h.Featured = h.Gallery[0]
+		}
+		out.Hits = append(out.Hits, content.Project{
+			ID: h.ID, Title: h.Title, Description: h.Description, Author: h.Author,
+			Page: "https://modrinth.com/" + url.PathEscape(cmp.Or(h.Type, "project")) + "/" + url.PathEscape(h.Slug),
+			Icon: h.Icon, Banner: h.Featured, Downloads: h.Downloads, Color: h.Color,
+		})
+	}
+	return out, nil
+}
+
+type file struct {
 	URL     string `json:"url"`
 	Name    string `json:"filename"`
 	Primary bool   `json:"primary"`
@@ -84,61 +144,8 @@ type File struct {
 	} `json:"hashes"`
 }
 
-// Dependency links a version to another project. VersionID and ProjectID may
-// be empty when the author did not set them.
-type Dependency struct {
-	ProjectID string `json:"project_id"`
-	VersionID string `json:"version_id"`
-	Type      string `json:"dependency_type"` // required, optional, incompatible or embedded
-}
-
-// PrimaryFile returns the file to install. Older versions mark none as
-// primary, in which case Modrinth says to use the first.
-func (v Version) PrimaryFile() (File, bool) {
-	for _, f := range v.Files {
-		if f.Primary {
-			return f, true
-		}
-	}
-	if len(v.Files) > 0 {
-		return v.Files[0], true
-	}
-	return File{}, false
-}
-
-// Search finds projects.
-func (c Client) Search(ctx context.Context, q Query) (SearchResult, error) {
-	// Facets are an AND of ORs, written as nested JSON arrays.
-	var facets [][]string
-	add := func(key, value string) {
-		if value != "" {
-			facets = append(facets, []string{key + ":" + value})
-		}
-	}
-	add("project_type", string(q.Type))
-	add("versions", q.GameVersion)
-	add("categories", q.Loader) // the search index files loaders under categories
-
-	p := url.Values{}
-	if q.Text != "" {
-		p.Set("query", q.Text)
-	}
-	if facets != nil {
-		p.Set("facets", jsonText(facets))
-	}
-	if q.Offset > 0 {
-		p.Set("offset", strconv.Itoa(q.Offset))
-	}
-	if q.Limit > 0 {
-		p.Set("limit", strconv.Itoa(q.Limit))
-	}
-	var r SearchResult
-	err := c.get(ctx, "/search", p, &r)
-	return r, err
-}
-
 // Versions lists a project's versions, newest first. Empty filters match all.
-func (c Client) Versions(ctx context.Context, project, gameVersion, loader string) ([]Version, error) {
+func (c Client) Versions(ctx context.Context, project, gameVersion, loader string) ([]content.Version, error) {
 	p := url.Values{"include_changelog": {"false"}}
 	if gameVersion != "" {
 		p.Set("game_versions", jsonText([]string{gameVersion}))
@@ -146,17 +153,57 @@ func (c Client) Versions(ctx context.Context, project, gameVersion, loader strin
 	if loader != "" {
 		p.Set("loaders", jsonText([]string{loader}))
 	}
-	var v []Version
-	err := c.get(ctx, "/project/"+url.PathEscape(project)+"/version", p, &v)
-	return v, err
+	var all []struct {
+		ID           string    `json:"id"`
+		Name         string    `json:"name"`
+		Channel      string    `json:"version_type"`
+		Published    time.Time `json:"date_published"`
+		GameVersions []string  `json:"game_versions"`
+		Loaders      []string  `json:"loaders"`
+		Files        []file    `json:"files"`
+		Dependencies []struct {
+			ProjectID string `json:"project_id"`
+			VersionID string `json:"version_id"`
+			Type      string `json:"dependency_type"`
+		} `json:"dependencies"`
+	}
+	if err := c.get(ctx, "/project/"+url.PathEscape(project)+"/version", p, &all); err != nil {
+		return nil, err
+	}
+	list := make([]content.Version, len(all))
+	for i, v := range all {
+		f := primary(v.Files)
+		list[i] = content.Version{
+			ID: v.ID, Name: v.Name, Channel: v.Channel, Published: v.Published,
+			GameVersions: v.GameVersions, Loaders: v.Loaders,
+			File: content.File{URL: f.URL, Name: f.Name, Size: f.Size, SHA1: f.Hashes.SHA1, SHA512: f.Hashes.SHA512},
+		}
+		for _, d := range v.Dependencies {
+			if d.Type == "required" || d.Type == "optional" {
+				list[i].Dependencies = append(list[i].Dependencies, content.Dependency{
+					ProjectID: d.ProjectID, VersionID: d.VersionID, Required: d.Type == "required"})
+			}
+		}
+	}
+	return list, nil
+}
+
+// primary returns the file to install. Older versions mark none as primary,
+// in which case Modrinth says to use the first.
+func primary(files []file) file {
+	for _, f := range files {
+		if f.Primary {
+			return f
+		}
+	}
+	if len(files) > 0 {
+		return files[0]
+	}
+	return file{}
 }
 
 func (c Client) get(ctx context.Context, path string, p url.Values, v any) error {
-	base := c.BaseURL
-	if base == "" {
-		base = "https://api.modrinth.com/v2"
-	}
-	return web.JSON(ctx, base+path+"?"+p.Encode(), v)
+	return web.JSON(ctx, cmp.Or(c.BaseURL, "https://api.modrinth.com/v2")+path+"?"+p.Encode(), v)
 }
 
 func jsonText(v any) string {

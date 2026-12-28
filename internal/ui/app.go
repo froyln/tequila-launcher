@@ -8,6 +8,8 @@ import (
 	"io"
 	"os/exec"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -72,7 +75,10 @@ type App struct {
 	slideOn page     // the page whose panel that is
 	marks   [3]glide // position and size of the mark on the current tab
 	values  map[string]any
-	pick    func() (io.ReadCloser, error) // asks the user for a PNG file
+	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
+	picking bool
+	away    bool // another window has the focus
+	movie   *movie
 
 	invalidate func()
 	mu         sync.Mutex
@@ -108,7 +114,7 @@ func Run(dir core.Dir) error {
 		return err
 	}
 	files := explorer.NewExplorer(w)
-	a.pick = func() (io.ReadCloser, error) { return files.ChooseFile(".png") }
+	a.pick = files.ChooseFile
 	var ops op.Ops
 	focused := true
 	for {
@@ -127,6 +133,7 @@ func Run(dir core.Dir) error {
 				a.refresh()
 			}
 			focused = e.Config.Focused
+			a.away = !focused
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			a.layout(gtx)
@@ -189,11 +196,27 @@ func (a *App) open(target string) {
 	})
 }
 
+const navWidth = unit.Dp(190)
+
 // panelWidth is the column beside a page that shows what is selected.
-const (
-	panelWidth = unit.Dp(340)
-	navWidth   = unit.Dp(190)
-)
+func (a *App) panelWidth() unit.Dp {
+	switch a.settings.PanelWidth {
+	case "narrow":
+		return 290
+	case "wide":
+		return 430
+	}
+	return 340
+}
+
+// featured is the instance the panel shows. Settings has a preview of it.
+func (a *App) featured() *instanceItem {
+	it := a.library.current()
+	if it == nil && a.page == pageSettings && len(a.library.items) > 0 {
+		it = a.library.items[0]
+	}
+	return it
+}
 
 // panelWanted reports whether the page has something to show in a panel.
 func (a *App) panelWanted(now time.Time) bool {
@@ -201,7 +224,9 @@ func (a *App) panelWanted(now time.Time) bool {
 	case pageLibrary:
 		return a.settings.Panel != "hidden" && a.library.current() != nil && !now.Before(a.library.openAt)
 	case pageSkins:
-		return a.skins.selected != ""
+		return a.skins.shows()
+	case pageSettings:
+		return a.prefs.section.index == sectionPanel && a.settings.Panel != "hidden" && a.featured() != nil
 	}
 	return false
 }
@@ -235,9 +260,9 @@ func (a *App) arrange(gtx layout.Context) (nav, rest, panel image.Rectangle) {
 	if a.slide.at > 0 {
 		panel = rest
 		if a.settings.Panel == "left" {
-			panel.Max.X = panel.Min.X + gtx.Dp(panelWidth)
+			panel.Max.X = panel.Min.X + gtx.Dp(a.panelWidth())
 		} else {
-			panel.Min.X = panel.Max.X - gtx.Dp(panelWidth)
+			panel.Min.X = panel.Max.X - gtx.Dp(a.panelWidth())
 		}
 	}
 	return nav, rest, panel
@@ -263,14 +288,20 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	a.local.nextFrame()
 	a.values["calm"] = a.settings.Calm
 	gtx.Values = a.values
+	gold = accents[max(slices.IndexFunc(accents, func(c accent) bool { return c.id == a.settings.Accent }), 0)].color
 
 	size := gtx.Constraints.Max
+	// A larger interface, as far as the window has room for it.
+	scale := float32(a.settings.Scale) / 100
+	scale = min(scale, max(float32(size.X)/float32(gtx.Dp(940)), 1), max(float32(size.Y)/float32(gtx.Dp(610)), 1))
+	gtx.Metric.PxPerDp *= scale
+	gtx.Metric.PxPerSp *= scale
 	base := gtx
 	a.theme.covered = a.modal != nil
 	if a.modal != nil {
 		base = gtx.Disabled()
 	}
-	// The whole window reports the pointer, for the backdrop's depth.
+	// The whole window reports clicks, for menus to open there.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.backdrop.tag)
 	a.movePanel(gtx)
@@ -324,6 +355,11 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 		a.layoutModal(gtx)
 	}
 	area.Pop()
+	if a.movie != nil && !a.movie.shown {
+		a.movie = nil // out of sight, so it need not use memory
+	} else if a.movie != nil {
+		a.movie.shown = false
+	}
 	return layout.Dimensions{Size: size}
 }
 
@@ -350,83 +386,125 @@ func (a *App) layoutPanel(gtx layout.Context) layout.Dimensions {
 	return a.library.layoutPanel(gtx, a)
 }
 
-// backdrop is the world that fills the window. Changing it blends the old
-// picture into the new one, and it shifts a little as the mouse moves.
+// backdrop is the picture behind everything. Changing it blends the old one
+// into the new one.
 type backdrop struct {
-	now, old *picture
+	now, old scenery
 	changed  time.Time
-	last     world
+	last     sight
 	tag      struct{ _ byte } // event tag for the pointer
-	mouse    f32.Point
-	moved    bool // the mouse has been over the window
-	x, y     glide
+	mouse    f32.Point        // where it was pressed last
 }
 
-const (
-	blend = 280 * time.Millisecond
-	depth = 0.018 // how far the world may shift, as a part of the window
-)
+// sight says what to show, and scenery is the picture of it.
+type sight struct {
+	world world
+	keep  bool   // store the painted world on disk
+	own   string // the user's own picture, instead of the world
+	shot  string // a screenshot, instead of the world
+}
 
-// layoutBackdrop draws the world: in focus inside sharp, as far as that lies
+type scenery struct {
+	*picture
+	focus float32 // which part of the width matters most
+	gif   string  // the file, if it moves
+}
+
+const blend = 280 * time.Millisecond
+
+func (a *App) sight() sight {
+	if a.page == pageForm {
+		return sight{world: a.form.world(), own: a.form.picture}
+	}
+	it := a.featured()
+	if it == nil { // with nothing selected the last one stays
+		if a.backdrop.last == (sight{}) {
+			return sight{world: world{scene: "agave", seed: 1}, keep: true}
+		}
+		return a.backdrop.last
+	}
+	s := sight{world: it.world, keep: true, own: it.Picture}
+	if s.own == "" {
+		switch a.settings.PanelPicture {
+		case "own":
+			s.own = a.settings.Picture
+		case "shot":
+			s.shot = it.shot
+		}
+	}
+	a.backdrop.last = s
+	return s
+}
+
+// see returns the picture of a sight. A file that cannot be read any more
+// falls back to the world.
+func (a *App) see(s sight) scenery {
+	if s.own != "" {
+		if p, bad := a.own(s.own); !bad {
+			v := scenery{picture: p, focus: 0.5}
+			if strings.HasSuffix(s.own, ".gif") {
+				v.gif = s.own
+			}
+			return v
+		}
+	}
+	if s.shot != "" {
+		if p := a.shot(s.shot, true); p != nil || !a.local.bad("large "+s.shot) {
+			return scenery{picture: p, focus: 0.5}
+		}
+	}
+	return scenery{picture: a.view(s.world, s.keep), focus: landmark}
+}
+
+// layoutBackdrop draws the picture: in focus inside sharp, as far as that lies
 // within the given bounds, and blurred elsewhere.
 func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) {
 	size := gtx.Constraints.Max
 	b := &a.backdrop
 	for {
 		// Releases matter although nothing is done with them: Gio can lose one that
-		// nobody asked for, and would then ignore the next click.
-		ev, ok := gtx.Event(pointer.Filter{Target: &b.tag, Kinds: pointer.Move | pointer.Press | pointer.Release})
+		// nobody asked for, and would then ignore the next click. Movement is left
+		// out, as every step would draw the window again.
+		ev, ok := gtx.Event(pointer.Filter{Target: &b.tag, Kinds: pointer.Press | pointer.Release})
 		if !ok {
 			break
 		}
 		if e, ok := ev.(pointer.Event); ok {
-			b.mouse, b.moved = e.Position, true
+			b.mouse = e.Position
 		}
-	}
-	// With nothing selected the last world stays.
-	want, keep := b.last, true
-	if it := a.library.current(); it != nil {
-		want = it.world
-	} else if want.scene == "" {
-		want = world{scene: "agave", seed: 1}
-	}
-	b.last = want
-	if a.page == pageForm {
-		want, keep = a.form.world(), false
 	}
 	if a.library.loaded {
-		if p := a.view(want, keep); p != nil && p != b.now {
-			b.old, b.now, b.changed = b.now, p, gtx.Now
+		if v := a.see(a.sight()); v.picture != nil && v.picture != b.now.picture {
+			b.old, b.now, b.changed = b.now, v, gtx.Now
 		}
 	}
-	// The form shows a world everywhere, other pages only in their panel. The
-	// rest of the window just hints at it.
+	// The form shows it everywhere, other pages only in their panel. The rest of
+	// the window just hints at it.
 	all := image.Rectangle{Max: size}
 	if a.page == pageForm {
 		sharp = all
 	}
-	var move f32.Point
-	if b.moved && !sharp.Empty() && !a.settings.Still {
-		reach := depth * float32(size.X)
-		move.X = b.x.to(gtx, (1-2*b.mouse.X/float32(size.X))*reach, 5)
-		move.Y = b.y.to(gtx, (1-2*b.mouse.Y/float32(size.Y))*reach*0.5, 5)
-	}
-	draw := func(p *picture) {
-		if p == nil {
+	draw := func(v scenery) {
+		if v.picture == nil {
 			return
 		}
-		if sharp != all {
-			cover(gtx, p.soft, size)
+		if sharp != all && !a.settings.Plain {
+			cover(gtx, v.soft, size)
 			fill(gtx, alpha(hollow, 0x98), all)
 		}
 		if !sharp.Empty() {
 			defer clip.Rect(bounds).Push(gtx.Ops).Pop()
 			defer op.Offset(sharp.Min).Push(gtx.Ops).Pop()
-			focus := float32(landmark)
+			img, focus := v.img, v.focus
 			if sharp == all {
 				focus = 0.5
 			}
-			coverAt(gtx, p.img, sharp.Size(), focus, 1+2*depth, move)
+			if v.gif != "" && v.picture == b.now.picture {
+				if f, ok := a.play(gtx, v.gif); ok {
+					img = f
+				}
+			}
+			coverAt(gtx, img, sharp.Size(), focus)
 		}
 	}
 	fill(gtx, obsidian, all)
@@ -437,7 +515,7 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 		o.Pop()
 		gtx.Execute(op.InvalidateCmd{})
 	} else {
-		b.old = nil
+		b.old = scenery{}
 		draw(b.now)
 	}
 	if !sharp.Empty() && sharp != all { // dark behind the details
@@ -448,7 +526,7 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 		fill(gtx, hollow, image.Rect(sharp.Max.X, 0, sharp.Max.X+w, size.Y))
 		edge.Pop()
 	}
-	if a.settings.Tabs == "top" {
+	if a.settings.Tabs == "top" && !(a.settings.Plain && sharp != all) {
 		for _, r := range []image.Rectangle{
 			image.Rect(0, 0, sharp.Min.X, size.Y), image.Rect(sharp.Max.X, 0, size.X, size.Y),
 		} {
@@ -650,6 +728,32 @@ func (a *App) showMenu(w layout.Widget) {
 	a.pop.from(60)
 }
 
+// pickFrom opens a menu to choose one of the names.
+func (a *App) pickFrom(names []string, chosen int, do func(i int)) {
+	clicks := make([]clickable, len(names))
+	list := new(widget.List)
+	list.ScrollTo(max(chosen-3, 0))
+	a.showMenu(func(gtx layout.Context) layout.Dimensions {
+		for i := range clicks {
+			if clicks[i].Clicked(gtx) {
+				a.modal = nil
+				do(i)
+				gtx.Execute(op.InvalidateCmd{})
+			}
+		}
+		gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(400))
+		return width(230, func(gtx layout.Context) layout.Dimensions {
+			return a.theme.list(gtx, list, len(names), func(gtx layout.Context, i int) layout.Dimensions {
+				mark := icon{}
+				if i == chosen {
+					mark = iconCheck
+				}
+				return a.theme.actionRow(gtx, &clicks[i], action{name: names[i], icon: &mark}, obsidian)
+			})
+		})(gtx)
+	})
+}
+
 // layoutModal draws the dialog. Escape or a click outside closes it.
 func (a *App) layoutModal(gtx layout.Context) {
 	closing := pressed(gtx, key.NameEscape) != ""
@@ -728,13 +832,4 @@ func (a *App) dialog(gtx layout.Context, head, detail string, no *clickable, noT
 			}),
 		)
 	})(gtx)
-}
-
-// header draws the title of a page with its controls on the right.
-func (a *App) header(gtx layout.Context, name string, controls ...layout.FlexChild) layout.Dimensions {
-	children := append([]layout.FlexChild{
-		layout.Flexed(1, a.theme.pixel(title, white, name)),
-	}, controls...)
-	// The spacer keeps the height the same with and without controls.
-	return row(gtx, append(children, layout.Rigid(layout.Spacer{Height: 44}.Layout))...)
 }

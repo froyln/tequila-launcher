@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"github.com/froyln/tequila-launcher/internal/content"
 )
 
 func TestRequests(t *testing.T) {
@@ -20,13 +22,13 @@ func TestRequests(t *testing.T) {
 	defer srv.Close()
 	c := Client{BaseURL: srv.URL}
 
-	r, err := c.Search(t.Context(), Query{Text: "a&b", Type: Mod, Loader: "fabric", Offset: 20})
+	r, err := c.Search(t.Context(), content.Query{Text: "a&b", Kind: content.Mod, Loader: "fabric", Categories: []string{"magic"}, Sort: content.Downloads, Offset: 20})
 	if err != nil || r.Total != 7 || r.Hits[0].Title != "Sodium" {
 		t.Fatalf("got %+v, %v", r, err)
 	}
 	q := got.URL.Query()
 	if q.Get("query") != "a&b" || q.Get("offset") != "20" ||
-		q.Get("facets") != `[["project_type:mod"],["categories:fabric"]]` {
+		q.Get("facets") != `[["project_type:mod"],["categories:fabric"],["categories:magic"]]` || q.Get("index") != "downloads" {
 		t.Fatalf("query = %v", q)
 	}
 
@@ -34,7 +36,7 @@ func TestRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, ok := v[0].PrimaryFile(); !ok || f.Name != "mod.jar" {
+	if f := v[0].File; f.Name != "mod.jar" {
 		t.Fatalf("primary file = %+v", f)
 	}
 	if got.URL.EscapedPath() != "/project/a%2Fb/version" || got.URL.Query().Get("game_versions") != `["1.21.1"]` {
@@ -47,7 +49,7 @@ func TestLive(t *testing.T) {
 		t.Skip("set TEQUILA_LIVE=1 to use the network")
 	}
 	var c Client
-	r, err := c.Search(t.Context(), Query{Text: "sodium", Type: Mod, Loader: "fabric", GameVersion: "1.21.1", Limit: 5})
+	r, err := c.Search(t.Context(), content.Query{Text: "sodium", Kind: content.Mod, Loader: "fabric", GameVersion: "1.21.1", Limit: 5})
 	if err != nil || len(r.Hits) == 0 {
 		t.Fatalf("got %+v, %v", r, err)
 	}
@@ -55,7 +57,18 @@ func TestLive(t *testing.T) {
 	if err != nil || len(v) == 0 {
 		t.Fatalf("got %d versions, %v", len(v), err)
 	}
-	if f, ok := v[0].PrimaryFile(); !ok || f.Hashes.SHA512 == "" || f.Size == 0 {
+	if f := v[0].File; f.SHA512 == "" || f.Size == 0 {
 		t.Fatalf("primary file = %+v", f)
+	}
+	for _, k := range c.Kinds() {
+		cats, err := c.Categories(t.Context(), k)
+		if err != nil || len(cats) < 5 {
+			t.Errorf("%s: %d categories, %v", k, len(cats), err)
+			continue
+		}
+		r, err := c.Search(t.Context(), content.Query{Kind: k, Categories: []string{cats[0].ID}, Sort: content.Updated, Limit: 3})
+		if err != nil || r.Total == 0 {
+			t.Errorf("%s in %s: %d results, %v", k, cats[0].ID, r.Total, err)
+		}
 	}
 }

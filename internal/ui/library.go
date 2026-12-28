@@ -44,8 +44,7 @@ type library struct {
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	panel, menu [6]clickable // the same actions beside the grid and on right-click
-	swap        clickable
+	panel, menu [6]clickable     // the same actions beside the grid and on right-click
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
 	lastIn      f32.Point        // where the click that opened the panel was
@@ -60,6 +59,7 @@ type instanceItem struct {
 	right struct{ _ byte } // event tag for the right mouse button
 	mods  int
 	saves int
+	shot  string // the newest screenshot
 }
 
 // line is one row of the grid: a group heading or some instances.
@@ -78,6 +78,9 @@ func (l *library) reload(a *App) {
 		for i, in := range list {
 			it := &instanceItem{Instance: in, world: worldOf(in)}
 			it.mods, it.saves = a.dir.Contents(in.ID)
+			if shots := a.dir.Shots(in.ID); len(shots) > 0 {
+				it.shot = shots[0].Path
+			}
 			items[i] = it
 		}
 		return func() {
@@ -85,7 +88,7 @@ func (l *library) reload(a *App) {
 			for i, it := range items {
 				if j := slices.IndexFunc(l.items, func(old *instanceItem) bool { return old.ID == it.ID }); j >= 0 {
 					old := l.items[j]
-					old.Instance, old.world, old.mods, old.saves = it.Instance, it.world, it.mods, it.saves
+					old.Instance, old.world, old.mods, old.saves, old.shot = it.Instance, it.world, it.mods, it.saves, it.shot
 					items[i] = old
 				}
 			}
@@ -324,9 +327,6 @@ func (l *library) update(gtx layout.Context, a *App) {
 			}
 		}
 	}
-	if l.swap.Clicked(gtx) {
-		a.swapPanel()
-	}
 	if gtx.Focused(&l.search) {
 		return // the keys below belong to the text
 	}
@@ -357,17 +357,6 @@ func (l *library) update(gtx layout.Context, a *App) {
 	if act >= 0 && it != nil {
 		l.actions(a, it)[act].do()
 	}
-}
-
-// swapPanel moves the panel to the other side.
-func (a *App) swapPanel() {
-	if a.settings.Panel == "left" {
-		a.settings.Panel = "right"
-	} else {
-		a.settings.Panel = "left"
-	}
-	a.slide.from(0) // comes in again from its new side
-	a.saveSettings()
 }
 
 // catchSecond lies over the window from when the panel opens until the time for
@@ -510,6 +499,13 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 		d := column(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.X/2)
+				if it.Picture != "" {
+					if p, bad := a.own(it.Picture); p != nil {
+						return cover(gtx, p.img, size)
+					} else if !bad {
+						return layout.Dimensions{Size: size}
+					}
+				}
 				if p := a.thumb(it.world, true); p != nil {
 					return cover(gtx, p.img, size)
 				}
@@ -542,37 +538,51 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 // layoutPanel lists the selected instance's details and actions. The backdrop
 // has already drawn its world behind them.
 func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
-	t, it, size := a.theme, l.current(), gtx.Constraints.Max
+	t, it, size := a.theme, a.featured(), gtx.Constraints.Max
 	if it != nil {
 		l.leaving = it
+		if a.page == pageSettings {
+			gtx = gtx.Disabled() // only a preview
+		}
 	} else if it = l.leaving; it == nil {
 		return layout.Dimensions{Size: size}
 	} else {
 		gtx = gtx.Disabled() // only sliding out
 	}
-	a.swapButton(gtx, &l.swap)
 	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
 		do := l.actions(a, it)
 		children := []layout.FlexChild{
 			layout.Rigid(t.pixels(3, 38, white, it.Name)),
 			gap(8),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return row(gtx, fact(t, &iconCube, describe(it.Instance)), fact(t, &iconMemory, memory(it.MemoryMB)))
-			}),
-			gap(4),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return row(gtx, fact(t, &iconJar, plural(it.mods, "mod")), fact(t, &iconGlobe, plural(it.saves, "world")))
-			}),
-			gap(16),
+		}
+		shows := func(id string) bool { return !slices.Contains(a.settings.PanelHide, id) }
+		var facts []layout.FlexChild
+		for _, f := range []struct {
+			id   string
+			icon *icon
+			text string
+		}{
+			{"version", &iconCube, describe(it.Instance)}, {"memory", &iconMemory, memory(it.MemoryMB)},
+			{"mods", &iconJar, plural(it.mods, "mod")}, {"worlds", &iconGlobe, plural(it.saves, "world")},
+		} {
+			if shows(f.id) {
+				facts = append(facts, fact(t, f.icon, f.text))
+			}
+		}
+		for two := range slices.Chunk(facts, 2) {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row(gtx, two...) }), gap(4))
+		}
+		children = append(children, gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return l.panel[0].block(gtx, "Play "+it.Name, gold, 9, 30, func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Rigid(iconPlay.layout(24, umber)), gap(14), layout.Rigid(t.pixel(38, umber, "Play")))
 				})
 			}),
-			gap(10),
-		}
-		for i := range do[1:] {
-			i++
+			gap(10))
+		for i := range do {
+			if i == 0 || !shows(do[i].name) {
+				continue
+			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.actionRow(gtx, &l.panel[i], do[i], alpha(obsidian, 0xd8))
 			}))
@@ -580,17 +590,6 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		return column(gtx, children...)
 	}))
 	return layout.Dimensions{Size: size}
-}
-
-// swapButton sits in the panel's upper outer corner.
-func (a *App) swapButton(gtx layout.Context, c *clickable) {
-	at := layout.NE
-	if a.settings.Panel == "left" {
-		at = layout.NW
-	}
-	at.Layout(gtx, pad(12, 16, func(gtx layout.Context) layout.Dimensions {
-		return a.theme.iconButton(gtx, c, &iconSwap, "Move the panel to the other side")
-	}))
 }
 
 // layoutMenu is what a right-click on an instance opens.

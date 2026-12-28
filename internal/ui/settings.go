@@ -1,68 +1,175 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"slices"
+	"strconv"
+	"strings"
 
 	"gioui.org/layout"
 	"gioui.org/widget"
+
+	"github.com/froyln/tequila-launcher/internal/core"
 )
 
-// prefs is the settings view.
+// The sections of the settings page.
+const (
+	sectionLook = iota
+	sectionPanel
+	sectionInstances
+	sectionDiscover
+	sectionFiles
+)
+
+var sectionNames = []string{"Look", "Panel", "New instances", "Discover", "Files"}
+
+// prefs is the settings page.
 type prefs struct {
-	memory    stepper
-	snapshots clickable
-	moving    clickable
-	folder    clickable
-	animate   clickable
-	panel     choice
-	tabs      choice
-	tiles     choice
-	list      widget.List
+	section choice
+	list    widget.List
+
+	tabs, tiles, scale, accent, plain choice
+	side, width, picture              choice
+	loader, source                    choice
+	animate, gifs, snapshots          clickable
+	choose                            clickable
+	parts                             [9]clickable
+	memory                            stepper
+
+	key            widget.Editor
+	keySet         bool
+	getKey, useKey clickable
+
+	folder, trash, clear clickable
+	sizes                [2]int64 // of the cache and the trash
+	measured             bool
 }
 
 // option is a setting with a few named values.
 type option struct {
 	name, detail string
 	choice       *choice
-	value        *string
 	values       []string
 	names        []string
+	get          func() string
+	set          func(string)
+}
+
+// access reads and writes a setting that is a string.
+func access(v *string) (get func() string, set func(string)) {
+	return func() string { return *v }, func(s string) { *v = s }
 }
 
 func (p *prefs) options(a *App) []option {
 	s := &a.settings
-	return []option{
-		{"Details panel", "Where the selected instance and its actions go. When hidden, use a right-click.",
-			&p.panel, &s.Panel, []string{"left", "right", "hidden"}, []string{"Left", "Right", "Hidden"}},
-		{"Navigation", "Where the tabs go.",
-			&p.tabs, &s.Tabs, []string{"left", "top", "right"}, []string{"Left", "Top", "Right"}},
-		{"Instance size", "Smaller ones show more at once.",
-			&p.tiles, &s.Tiles, []string{"small", "medium", "large"}, []string{"Small", "Medium", "Large"}},
+	add := func(list []option, name, detail string, c *choice, v *string, values, names []string) []option {
+		get, set := access(v)
+		return append(list, option{name, detail, c, values, names, get, set})
 	}
+	var list []option
+	switch p.section.index {
+	case sectionLook:
+		list = add(list, "Tabs", "Where the main navigation goes.", &p.tabs, &s.Tabs,
+			[]string{"left", "top", "right"}, []string{"Left", "Top", "Right"})
+		list = add(list, "Instance size", "Smaller ones show more at once.", &p.tiles, &s.Tiles,
+			[]string{"small", "medium", "large"}, []string{"Small", "Medium", "Large"})
+		list = append(list, option{"Interface size", "Text, buttons and pictures. A small window limits it.", &p.scale,
+			[]string{"90", "100", "115", "130", "150"}, []string{"90%", "100%", "115%", "130%", "150%"},
+			func() string { return strconv.Itoa(s.Scale) }, func(v string) { s.Scale, _ = strconv.Atoi(v) }})
+		var ids, names []string
+		for _, c := range accents {
+			ids, names = append(ids, c.id), append(names, c.name)
+		}
+		list = add(list, "Colour", "For buttons and whatever is selected.", &p.accent, &s.Accent, ids, names)
+		list = append(list, option{"Background", "What lies behind the pages.", &p.plain,
+			[]string{"false", "true"}, []string{"Blurred world", "Plain"},
+			func() string { return strconv.FormatBool(s.Plain) }, func(v string) { s.Plain = v == "true" }})
+	case sectionPanel:
+		list = add(list, "Position", "When hidden, right-click an instance for its actions.", &p.side, &s.Panel,
+			[]string{"left", "right", "hidden"}, []string{"Left", "Right", "Hidden"})
+		list = add(list, "Width", "", &p.width, &s.PanelWidth,
+			[]string{"narrow", "medium", "wide"}, []string{"Narrow", "Medium", "Wide"})
+		list = add(list, "Picture", "An instance with a picture of its own always shows that one.", &p.picture, &s.PanelPicture,
+			[]string{"world", "shot", "own"}, []string{"Its world", "Last screenshot", "My picture"})
+	case sectionInstances:
+		list = append(list, option{"Mod loader", "Chosen beforehand when you make an instance.", &p.loader,
+			loaderIDs(), loaderNames(),
+			func() string { return string(s.Loader) }, func(v string) { s.Loader = core.Loader(v) }})
+	case sectionDiscover:
+		names := make([]string, len(a.sources()))
+		for i, src := range a.sources() {
+			names[i] = src.Name()
+		}
+		list = add(list, "Open with", "The site that Discover shows first.", &p.source, &s.Source, names, names)
+	}
+	return list
+}
+
+func loaderIDs() []string {
+	ids := make([]string, len(core.Loaders))
+	for i, l := range core.Loaders {
+		ids[i] = string(l)
+	}
+	return ids
+}
+
+func loaderNames() []string {
+	names := make([]string, len(core.Loaders))
+	for i, l := range core.Loaders {
+		names[i] = l.String()
+	}
+	return names
+}
+
+// panelParts are what can be left out of the panel: facts, then actions.
+var panelParts = [9][2]string{
+	{"version", "Version"}, {"memory", "Memory"}, {"mods", "Mods"}, {"worlds", "Worlds"},
+	{"Edit", "Edit"}, {"Open folder", "Open folder"}, {"Screenshots", "Screenshots"}, {"Duplicate", "Duplicate"}, {"Move to trash", "Move to trash"},
 }
 
 func (p *prefs) update(gtx layout.Context, a *App) {
 	s := &a.settings
 	save := false
-	if mb := p.memory.update(gtx, s.MemoryMB); mb != s.MemoryMB {
-		s.MemoryMB, save = mb, true
+	if p.section.update(gtx, len(sectionNames)) {
+		p.list.Position = layout.Position{}
+		p.measured = false
 	}
 	for _, o := range p.options(a) {
 		// Another part of the interface may have changed it.
-		o.choice.index = max(slices.Index(o.values, *o.value), 0)
+		o.choice.index = max(slices.Index(o.values, o.get()), 0)
 		if o.choice.update(gtx, len(o.values)) {
-			*o.value, save = o.values[o.choice.index], true
+			o.set(o.values[o.choice.index])
+			save = true
 		}
 	}
-	if p.animate.Clicked(gtx) {
-		s.Calm, save = !s.Calm, true
+	if mb := p.memory.update(gtx, s.MemoryMB); mb != s.MemoryMB {
+		s.MemoryMB, save = mb, true
 	}
-	if p.snapshots.Clicked(gtx) {
-		s.Snapshots, save = !s.Snapshots, true
+	for c, v := range map[*clickable]*bool{&p.animate: &s.Calm, &p.gifs: &s.Frozen, &p.snapshots: &s.Snapshots} {
+		if c.Clicked(gtx) {
+			*v, save = !*v, true
+		}
 	}
-	if p.moving.Clicked(gtx) {
-		s.Still, save = !s.Still, true
+	for i := range p.parts {
+		if p.parts[i].Clicked(gtx) {
+			id := panelParts[i][0]
+			if at := slices.Index(s.PanelHide, id); at >= 0 {
+				s.PanelHide = slices.Delete(slices.Clone(s.PanelHide), at, at+1)
+			} else {
+				s.PanelHide = append(slices.Clone(s.PanelHide), id)
+			}
+			save = true
+		}
+	}
+	if p.choose.Clicked(gtx) || p.section.index == sectionPanel && s.PanelPicture == "own" && s.Picture == "" && save {
+		a.pickPicture(func(file string) {
+			s.Picture, s.PanelPicture = file, "own"
+			a.saveSettings()
+		})
+	}
+	if p.updateKey(gtx, a) {
+		save = true
 	}
 	if save {
 		a.saveSettings()
@@ -70,16 +177,82 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	if p.folder.Clicked(gtx) {
 		a.open(string(a.dir))
 	}
+	if p.trash.Clicked(gtx) {
+		a.open(a.dir.Trash())
+	}
+	if p.clear.Clicked(gtx) {
+		a.async(func() func() {
+			err := a.dir.ClearCache()
+			return func() {
+				p.measured = false
+				if err != nil {
+					a.fail("The cache could not be cleared. " + err.Error())
+				}
+			}
+		})
+	}
+	if p.section.index == sectionFiles && !p.measured {
+		p.measured = true
+		a.async(func() func() {
+			sizes := [2]int64{core.Size(a.dir.Cache()), core.Size(a.dir.Trash())}
+			return func() { p.sizes = sizes }
+		})
+	}
+}
+
+// updateKey handles the field for the CurseForge key, which Discover shows too.
+func (p *prefs) updateKey(gtx layout.Context, a *App) (save bool) {
+	if !p.keySet {
+		p.keySet = true
+		p.key.SingleLine, p.key.Submit, p.key.Mask = true, true, '*'
+		p.key.SetText(a.settings.CurseForgeKey)
+	}
+	use := p.useKey.Clicked(gtx)
+	for {
+		ev, ok := p.key.Update(gtx)
+		if !ok {
+			break
+		}
+		if _, ok := ev.(widget.SubmitEvent); ok {
+			use = true
+		}
+	}
+	if p.getKey.Clicked(gtx) {
+		a.open("https://console.curseforge.com/")
+	}
+	if !use {
+		return false
+	}
+	a.settings.CurseForgeKey = strings.TrimSpace(p.key.Text())
+	a.discover.stale = true
+	a.say("CurseForge key saved.")
+	return true
+}
+
+// keyField is where the user puts the CurseForge key.
+func (p *prefs) keyField(gtx layout.Context, t *theme) layout.Dimensions {
+	return column(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &p.key, nil, "Paste your key") }),
+		gap(8),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = 0
+			return row(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &p.useKey, gold, nil, "Save key") }), gap(8),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &p.getKey, stone, nil, "Get a key") }))
+		}))
 }
 
 func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 	p.update(gtx, a)
-	t := a.theme
+	t, s := a.theme, &a.settings
 	var rows []layout.Widget
 	setting := func(name, detail string, control layout.Widget) {
 		rows = append(rows, pad(11, 24, func(gtx layout.Context) layout.Dimensions {
 			return row(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if detail == "" {
+						return t.pixel(24, white, name)(gtx)
+					}
 					return column(gtx,
 						layout.Rigid(t.pixel(24, white, name)), gap(2),
 						layout.Rigid(t.lines(0, body, regular, mist, detail)))
@@ -87,30 +260,77 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 				gap(24), layout.Rigid(control))
 		}))
 	}
+	check := func(c *clickable, on bool, name string) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions { return t.checkbox(gtx, c, on, name) }
+	}
 	for _, o := range p.options(a) {
 		setting(o.name, o.detail, func(gtx layout.Context) layout.Dimensions { return o.choice.layout(gtx, t, o.names...) })
 	}
-	setting("Animations", "Short movements when you click. They stop by themselves.", func(gtx layout.Context) layout.Dimensions {
-		return t.checkbox(gtx, &p.animate, !a.settings.Calm, "Animate")
-	})
-	setting("Moving background", "The world shifts a little as you move the mouse.", func(gtx layout.Context) layout.Dimensions {
-		return t.checkbox(gtx, &p.moving, !a.settings.Still, "Follow the mouse")
-	})
-	setting("Memory for new instances", "Instances you already have keep their own amount.", func(gtx layout.Context) layout.Dimensions {
-		return p.memory.layout(gtx, t, a.settings.MemoryMB)
-	})
-	setting("Snapshots", "Test versions of Minecraft. They can damage worlds, so keep backups.", func(gtx layout.Context) layout.Dimensions {
-		return t.checkbox(gtx, &p.snapshots, a.settings.Snapshots, "Show snapshots")
-	})
-	setting("Data folder", string(a.dir), func(gtx layout.Context) layout.Dimensions {
-		return t.button(gtx, &p.folder, stone, &iconFolder, "Open folder")
-	})
+	switch p.section.index {
+	case sectionLook:
+		setting("Animations", "Short movements when you click. They stop by themselves.", check(&p.animate, !s.Calm, "Animate"))
+	case sectionPanel:
+		if s.PanelPicture == "own" {
+			setting("My picture", "PNG, JPEG, WebP or GIF.", func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &p.choose, stone, &iconPicture, "Choose")
+			})
+		}
+		setting("GIFs", "They pause while another window is in front.", check(&p.gifs, !s.Frozen, "Play"))
+		rows = append(rows, pad(11, 24, func(gtx layout.Context) layout.Dimensions {
+			children := []layout.FlexChild{layout.Rigid(t.pixel(24, white, "What it shows")), gap(6)}
+			const cols = 3
+			for i := 0; i < len(panelParts); i += cols {
+				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					var cells []layout.FlexChild
+					for j := i; j < i+cols; j++ {
+						cells = append(cells, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							w := gtx.Constraints.Max.X
+							gtx.Constraints.Min.X = 0
+							d := t.checkbox(gtx, &p.parts[j], !slices.Contains(s.PanelHide, panelParts[j][0]), panelParts[j][1])
+							d.Size.X = w // so that the columns line up
+							return d
+						}))
+					}
+					return row(gtx, cells...)
+				}))
+			}
+			return column(gtx, children...)
+		}))
+	case sectionInstances:
+		setting("Memory", "Instances you already have keep their own amount.", func(gtx layout.Context) layout.Dimensions {
+			return p.memory.layout(gtx, t, s.MemoryMB)
+		})
+		setting("Snapshots", "Test versions of Minecraft. They can damage worlds, so keep backups.", check(&p.snapshots, s.Snapshots, "Show snapshots"))
+	case sectionDiscover:
+		setting("CurseForge key", "CurseForge only answers programs with a key. Yours is free, and it stays on this computer.",
+			width(300, func(gtx layout.Context) layout.Dimensions { return p.keyField(gtx, t) }))
+	case sectionFiles:
+		setting("Data folder", string(a.dir), func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &p.folder, stone, &iconFolder, "Open folder")
+		})
+		setting("Cache", megabytes(p.sizes[0])+". Pictures and lists that are made or downloaded again when needed.", func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &p.clear, stone, nil, "Clear")
+		})
+		setting("Trash", megabytes(p.sizes[1])+". Instances, skins and screenshots you removed.", func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &p.trash, stone, &iconFolder, "Open trash")
+		})
+	}
 	size := gtx.Constraints.Max
 	gtx.Constraints.Min = image.Point{}
-	layout.Inset{Top: 14, Left: 24, Right: 24, Bottom: 20}.Layout(gtx, width(800, func(gtx layout.Context) layout.Dimensions {
-		return panel(gtx, func(gtx layout.Context) layout.Dimensions {
-			return t.list(gtx, &p.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
-		})
+	layout.Inset{Top: 14, Left: 24, Right: 24, Bottom: 20}.Layout(gtx, width(860, func(gtx layout.Context) layout.Dimensions {
+		return column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = 0
+				return p.section.layout(gtx, t, sectionNames...)
+			}),
+			gap(14),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return panel(gtx, func(gtx layout.Context) layout.Dimensions {
+					return t.list(gtx, &p.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
+				})
+			}))
 	}))
 	return layout.Dimensions{Size: size}
 }
+
+func megabytes(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
