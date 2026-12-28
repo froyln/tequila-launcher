@@ -16,11 +16,7 @@ import (
 // and the background is plain. Large worlds are not even painted.
 func (a *App) minimal() bool { return a.settings.Design == "minimal" }
 
-// bannerHeight is how much of the panel its picture takes. What is left has
-// room for all details in the smallest window.
-func bannerHeight(panel image.Point) int { return min(panel.X*3/5, panel.Y*3/10) }
-
-// small returns the picture of a world for the banner.
+// small returns the picture of a world for the panel.
 func (a *App) small(w world, keep bool) *picture {
 	quick := a.thumb(w, keep)
 	if p := a.paint(w, image.Pt(800, 450), 3, keep); p != nil {
@@ -50,6 +46,7 @@ func (l *library) iconTile(gtx layout.Context, a *App, it *instanceItem) layout.
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					side := gtx.Dp(a.iconSize())
 					a.instancePicture(gtx, it, image.Pt(side, side), chosen)
+					a.corner(gtx, it, image.Pt(side, side), chosen)
 					return layout.Dimensions{Size: image.Pt(side, side)}
 				}),
 				gap(8),

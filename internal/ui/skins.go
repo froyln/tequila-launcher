@@ -674,9 +674,11 @@ func (a *App) lookTile(gtx layout.Context, c *clickable, chosen bool, name strin
 func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	t, size := a.theme, gtx.Constraints.Max
 	if !s.shows() {
-		return layout.Dimensions{Size: size}
+		return layout.Dimensions{}
 	}
-	s.player3D(gtx, image.Pt(size.X, size.Y-gtx.Dp(236)))
+	size.Y = min(size.Y, gtx.Dp(520))
+	gtx.Constraints = layout.Exact(size)
+	s.player3D(gtx, image.Pt(size.X, size.Y-gtx.Dp(224)))
 
 	name, about, button, can := "No cape", "", "Use this cape", true
 	var rows []layout.FlexChild
@@ -714,10 +716,10 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	if !can && button != "Not usable" {
 		button = "In use"
 	}
-	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
+	layout.S.Layout(gtx, pad(14, 14, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx, append([]layout.FlexChild{
-			layout.Rigid(t.strong(26, white, name)),
-			layout.Rigid(t.lines(3, 16, medium, white, about)),
+			layout.Rigid(t.strong(18, white, name)),
+			layout.Rigid(t.lines(3, small, medium, mist, about)),
 			gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !can {

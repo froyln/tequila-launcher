@@ -71,10 +71,11 @@ type App struct {
 	modalAt   *image.Point // set for a menu, which opens at the mouse
 
 	toast   toast
-	enter   glide    // slides a page in
-	slide   glide    // how far the panel is open, in percent
-	slideOn page     // the page whose panel that is
-	marks   [3]glide // position and size of the mark on the current tab
+	enter   glide           // slides a page in
+	slide   glide           // how far the panel is open, in percent
+	slideOn page            // the page whose panel that is
+	panel   image.Rectangle // where the panel was drawn last
+	marks   [3]glide        // position and size of the mark on the current tab
 	values  map[string]any
 	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
 	picking bool
@@ -203,11 +204,11 @@ const navWidth = unit.Dp(190)
 func (a *App) panelWidth() unit.Dp {
 	switch a.settings.PanelWidth {
 	case "narrow":
-		return 290
+		return 220
 	case "wide":
-		return 430
+		return 320
 	}
-	return 340
+	return 260
 }
 
 // featured is the instance the panel shows. Settings has a preview of it.
@@ -247,10 +248,8 @@ func (a *App) movePanel(gtx layout.Context) {
 	a.slide.to(gtx, target, 15)
 }
 
-// arrange divides the window as the user has set it. The panel is empty when
-// nothing is selected, so the page gets its room. The page gives way before
-// the panel slides in and waits until it has left, so they never overlap.
-func (a *App) arrange(gtx layout.Context) (nav, rest, panel image.Rectangle) {
+// arrange divides the window between navigation and the rest.
+func (a *App) arrange(gtx layout.Context) (nav, rest image.Rectangle) {
 	rest = image.Rectangle{Max: gtx.Constraints.Max}
 	switch n := gtx.Dp(navWidth); a.settings.Tabs {
 	case "left":
@@ -258,15 +257,25 @@ func (a *App) arrange(gtx layout.Context) (nav, rest, panel image.Rectangle) {
 	case "right":
 		nav, rest.Max.X = image.Rect(rest.Max.X-n, 0, rest.Max.X, rest.Max.Y), rest.Max.X-n
 	}
-	if a.slide.at > 0 {
-		panel = rest
-		if a.settings.Panel == "left" {
-			panel.Max.X = panel.Min.X + gtx.Dp(a.panelWidth())
-		} else {
-			panel.Min.X = panel.Max.X - gtx.Dp(a.panelWidth())
-		}
+	return nav, rest
+}
+
+// besides takes the room for the panel from a page. The panel is a card, at
+// most as tall as the page. The page gives way before it slides in and waits
+// until it has left, so they never overlap.
+func (a *App) besides(gtx layout.Context, page image.Rectangle) (left, panel image.Rectangle) {
+	if a.slide.at <= 0 {
+		return page, panel
 	}
-	return nav, rest, panel
+	w, edge, top := gtx.Dp(a.panelWidth()), gtx.Dp(24), gtx.Dp(12)
+	panel = image.Rect(page.Max.X-edge-w, page.Min.Y+top, page.Max.X-edge, page.Max.Y-edge)
+	if a.settings.Panel == "left" {
+		panel = panel.Add(image.Pt(page.Min.X+edge-panel.Min.X, 0))
+		page.Min.X = panel.Max.X
+	} else {
+		page.Max.X = panel.Min.X - gtx.Dp(8)
+	}
+	return page, panel
 }
 
 // within draws w in a part of the window.
@@ -306,25 +315,9 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.backdrop.tag)
 	a.movePanel(gtx)
-	nav, rest, panel := a.arrange(gtx)
-	// The panel is a column of its own from top to bottom. Tabs and page share
-	// what is left.
-	page := rest
-	if !panel.Empty() {
-		if panel.Min.X == rest.Min.X {
-			page.Min.X = panel.Max.X
-		} else {
-			page.Max.X = panel.Min.X
-		}
-	}
-	// While it slides, the panel is drawn partly beyond the edge.
-	seen := panel
-	if off := int(float32(panel.Dx()) * (1 - a.slide.at/100)); panel.Min.X == rest.Min.X {
-		seen = seen.Sub(image.Pt(off, 0))
-	} else {
-		seen = seen.Add(image.Pt(off, 0))
-	}
-	a.layoutBackdrop(gtx, seen, rest)
+	nav, page := a.arrange(gtx)
+	rest, panel := page, image.Rectangle{}
+	a.layoutBackdrop(gtx)
 	if a.page == pageShots && a.shots.open != "" {
 		a.shots.layoutViewer(base, a)
 	} else {
@@ -338,18 +331,25 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 		} else {
 			within(base, nav, a.sideBar)
 		}
+		page, panel = a.besides(gtx, page)
 		slide := op.Offset(image.Pt(0, int(a.enter.to(gtx, 0, 16)))).Push(gtx.Ops)
 		within(base, page, a.layoutPage)
 		slide.Pop()
 		if !panel.Empty() {
+			// While it slides, the panel is drawn partly beyond the edge.
+			seen, off := panel, int(float32(panel.Dx()+gtx.Dp(24))*(1-a.slide.at/100))
+			if a.settings.Panel == "left" {
+				off = -off
+			}
 			edge := clip.Rect(rest).Push(gtx.Ops)
-			within(base, seen, a.layoutPanel)
+			within(base, seen.Add(image.Pt(off, 0)), a.layoutCard)
 			edge.Pop()
 		}
 		if a.page == pageLibrary {
 			a.library.catchSecond(base, a)
 		}
 	}
+	a.panel = panel
 	a.layoutToast(gtx, rest, panel)
 	if a.modal != nil {
 		a.theme.covered = false
@@ -454,15 +454,49 @@ func (a *App) see(s sight) scenery {
 			return scenery{picture: p, focus: 0.5}
 		}
 	}
-	if a.minimal() {
+	if a.minimal() || a.page != pageForm { // only the form shows a world in full
 		return scenery{picture: a.small(s.world, s.keep), focus: landmark}
 	}
 	return scenery{picture: a.view(s.world, s.keep), focus: landmark}
 }
 
-// layoutBackdrop draws the picture: in focus inside sharp, as far as that lies
-// within the given bounds, and blurred elsewhere.
-func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) {
+// blended draws the picture, and the one before it while they change places.
+func (a *App) blended(gtx layout.Context, draw func(scenery)) {
+	b := &a.backdrop
+	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 && !calm(gtx) {
+		draw(b.old)
+		o := paint.PushOpacity(gtx.Ops, t)
+		draw(b.now)
+		o.Pop()
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
+	b.old = scenery{}
+	draw(b.now)
+}
+
+// sharp draws the picture in focus.
+func (a *App) sharp(gtx layout.Context, size image.Point, middle bool) {
+	a.blended(gtx, func(v scenery) {
+		if v.picture == nil {
+			return
+		}
+		img, focus := v.img, v.focus
+		if middle {
+			focus = 0.5
+		}
+		if v.gif != "" && v.picture == a.backdrop.now.picture {
+			if f, ok := a.play(gtx, v.gif); ok {
+				img = f
+			}
+		}
+		coverAt(gtx, img, size, focus)
+	})
+}
+
+// layoutBackdrop draws what lies behind everything: the world of the form, and
+// elsewhere just a hint of the picture.
+func (a *App) layoutBackdrop(gtx layout.Context) {
 	size := gtx.Constraints.Max
 	b := &a.backdrop
 	for {
@@ -482,78 +516,39 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 			b.old, b.now, b.changed = b.now, v, gtx.Now
 		}
 	}
-	// The form shows it everywhere, other pages only in their panel. The rest of
-	// the window just hints at it.
 	all := image.Rectangle{Max: size}
-	column := sharp
-	if a.minimal() { // only a picture at the top of an instance's panel
-		sharp.Max.Y = sharp.Min.Y + bannerHeight(sharp.Size())
-		if a.page == pageForm || a.page == pageSkins {
-			sharp = image.Rectangle{}
-		}
-	} else if a.page == pageForm {
-		sharp = all
-	}
-	draw := func(v scenery) {
-		if v.picture == nil {
-			return
-		}
-		if sharp != all && !a.settings.Plain && !a.minimal() {
-			cover(gtx, v.soft, size)
-			fill(gtx, alpha(hollow, 0xef), all)
-		}
-		if !sharp.Empty() {
-			defer clip.Rect(bounds).Push(gtx.Ops).Pop()
-			defer op.Offset(sharp.Min).Push(gtx.Ops).Pop()
-			img, focus := v.img, v.focus
-			if sharp == all {
-				focus = 0.5
-			}
-			if v.gif != "" && v.picture == b.now.picture {
-				if f, ok := a.play(gtx, v.gif); ok {
-					img = f
-				}
-			}
-			coverAt(gtx, img, sharp.Size(), focus)
-		}
-	}
-	if a.minimal() {
-		fill(gtx, ground, all)
-		fill(gtx, obsidian, column.Intersect(bounds))
-	} else {
+	switch {
+	case a.page == pageForm && !a.minimal():
 		fill(gtx, obsidian, all)
-	}
-	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 && !calm(gtx) {
-		draw(b.old)
-		o := paint.PushOpacity(gtx.Ops, t)
-		draw(b.now)
-		o.Pop()
-		gtx.Execute(op.InvalidateCmd{})
-	} else {
-		b.old = scenery{}
-		draw(b.now)
-	}
-	if a.minimal() {
+		a.sharp(gtx, size, true)
+	case a.minimal() || a.settings.Plain:
+		fill(gtx, ground, all)
 		return
-	}
-	if !sharp.Empty() && sharp != all { // dark behind the details
-		edge := clip.Rect(bounds).Push(gtx.Ops)
-		fade(gtx, alpha(hollow, 0xf0), sharp, image.Pt(0, size.Y-gtx.Dp(290)), image.Pt(0, size.Y-gtx.Dp(560)))
-		edge.Pop()
-	}
-	if a.settings.Tabs == "top" && !(a.settings.Plain && sharp != all) {
-		for _, r := range []image.Rectangle{
-			image.Rect(0, 0, sharp.Min.X, size.Y), image.Rect(sharp.Max.X, 0, size.X, size.Y),
-		} {
-			if sharp == all { // the form has no panel, so the tabs lie on its world
-				r = all
+	default:
+		fill(gtx, obsidian, all)
+		a.blended(gtx, func(v scenery) {
+			if v.picture != nil {
+				cover(gtx, v.soft, size)
+				fill(gtx, alpha(hollow, 0xef), all)
 			}
-			fade(gtx, alpha(hollow, 0xf8), r, image.Point{}, image.Pt(0, gtx.Dp(130)))
-			if sharp == all {
-				break
-			}
-		}
+		})
 	}
+	if a.settings.Tabs == "top" {
+		fade(gtx, alpha(hollow, 0xf8), all, image.Point{}, image.Pt(0, gtx.Dp(130)))
+	}
+}
+
+// layoutCard draws the panel as a card that ends where its content does.
+func (a *App) layoutCard(gtx layout.Context) layout.Dimensions {
+	gtx.Constraints.Min.Y = 0
+	m := op.Record(gtx.Ops)
+	d := a.layoutPanel(gtx)
+	call := m.Stop()
+	r := image.Rectangle{Max: d.Size}
+	defer clip.UniformRRect(r, gtx.Dp(14)).Push(gtx.Ops).Pop()
+	fill(gtx, obsidian, r)
+	call.Add(gtx.Ops)
+	return d
 }
 
 func (a *App) goTo(p page) {
@@ -596,12 +591,8 @@ func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, acti
 // to the right, so that they stay put when it comes and goes.
 func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 	t := a.theme
-	side := layout.W
-	if a.settings.Panel == "left" {
-		side = layout.E
-	}
 	return layout.Inset{Top: 14, Left: 24, Right: 12, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return side.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			x := 0 // where the next child goes
 			put := func(w layout.Widget) layout.FlexChild {
 				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -712,7 +703,7 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	w := gtx.Dp(360)
 	window := gtx.Constraints.Max
 	right := rest.Max.X - gtx.Dp(20)
-	if panel.Max.X == rest.Max.X {
+	if !panel.Empty() && a.settings.Panel != "left" {
 		right = panel.Min.X - gtx.Dp(20)
 	}
 	gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, window.Y)}

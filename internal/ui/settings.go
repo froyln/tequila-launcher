@@ -22,7 +22,7 @@ const (
 	sectionFiles
 )
 
-var sectionNames = []string{"Look", "Panel", "New instances", "Discover", "Files"}
+var sectionNames = []string{"Look", "Side bar", "New instances", "Discover", "Files"}
 
 // prefs is the settings page.
 type prefs struct {
@@ -68,10 +68,15 @@ func (p *prefs) options(a *App) []option {
 		return append(list, option{name, detail, c, values, names, get, set})
 	}
 	var list []option
+	sideBar := func() {
+		list = add(list, "Side bar", "Details beside the instances. When off, Play is on each instance and the rest on a right-click.", &p.side, &s.Panel,
+			[]string{"hidden", "left", "right"}, []string{"Off", "Left", "Right"})
+	}
 	switch p.section.index {
 	case sectionLook:
 		list = add(list, "Design", "Worlds fills the window with pictures. Minimal has small ones on a plain background.", &p.design, &s.Design,
 			[]string{"worlds", "minimal"}, []string{"Worlds", "Minimal"})
+		sideBar()
 		list = add(list, "Tabs", "Where the main navigation goes.", &p.tabs, &s.Tabs,
 			[]string{"left", "top", "right"}, []string{"Left", "Top", "Right"})
 		list = add(list, "Instance size", "Smaller ones show more at once.", &p.tiles, &s.Tiles,
@@ -91,8 +96,10 @@ func (p *prefs) options(a *App) []option {
 			[]string{"false", "true"}, []string{"Blurred world", "Plain"},
 			func() string { return strconv.FormatBool(s.Plain) }, func(v string) { s.Plain = v == "true" }})
 	case sectionPanel:
-		list = add(list, "Position", "When hidden, right-click an instance for its actions.", &p.side, &s.Panel,
-			[]string{"left", "right", "hidden"}, []string{"Left", "Right", "Hidden"})
+		sideBar()
+		if s.Panel == "hidden" {
+			break // the others would do nothing
+		}
 		list = add(list, "Width", "", &p.width, &s.PanelWidth,
 			[]string{"narrow", "medium", "wide"}, []string{"Narrow", "Medium", "Wide"})
 		list = add(list, "Picture", "An instance with a picture of its own always shows that one.", &p.picture, &s.PanelPicture,
@@ -275,6 +282,9 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 	case sectionLook:
 		setting("Animations", "Short movements when you click. They stop by themselves.", check(&p.animate, !s.Calm, "Animate"))
 	case sectionPanel:
+		if s.Panel == "hidden" {
+			break
+		}
 		if s.PanelPicture == "own" {
 			setting("My picture", "PNG, JPEG, WebP or GIF.", func(gtx layout.Context) layout.Dimensions {
 				return t.button(gtx, &p.choose, stone, &iconPicture, "Choose")

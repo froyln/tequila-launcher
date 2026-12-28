@@ -56,6 +56,7 @@ type instanceItem struct {
 	core.Instance
 	world world
 	click clickable
+	play  clickable        // on its picture, when there is no panel
 	right struct{ _ byte } // event tag for the right mouse button
 	mods  int
 	saves int
@@ -259,12 +260,16 @@ func (l *library) update(gtx layout.Context, a *App) {
 				l.lastAt = time.Time{} // a third click starts over
 				continue
 			}
-			if l.current() == nil {
+			if l.current() == nil && a.settings.Panel != "hidden" {
 				// Opening the panel moves the tiles, so a second click would miss.
 				l.openAt, l.lastIn = gtx.Now.Add(panelDelay), a.backdrop.mouse
 				gtx.Execute(op.InvalidateCmd{At: l.openAt})
 			}
 			l.selected, l.lastAt = it.ID, gtx.Now
+		}
+		if it.play.Clicked(gtx) {
+			l.selected, l.lastAt = it.ID, time.Time{}
+			l.launch(a)
 		}
 		for {
 			ev, ok := gtx.Event(pointer.Filter{Target: &it.right, Kinds: pointer.Press})
@@ -505,6 +510,7 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 		semantic.SelectedOp(chosen).Add(gtx.Ops)
 		size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.X*9/16)
 		a.instancePicture(gtx, it, size, chosen)
+		a.corner(gtx, it, size, chosen)
 		off := op.Offset(image.Pt(gtx.Dp(2), size.Y+gtx.Dp(8))).Push(gtx.Ops)
 		gtx.Constraints.Max.X -= gtx.Dp(4)
 		gtx.Constraints.Min = image.Point{}
@@ -545,8 +551,20 @@ func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.P
 	}
 }
 
-// layoutPanel lists the selected instance's details and actions. The backdrop
-// has already drawn its world behind them.
+// corner puts a Play button on the picture of an instance while the panel is
+// off and the mouse is on it, or it is selected.
+func (a *App) corner(gtx layout.Context, it *instanceItem, size image.Point, chosen bool) {
+	if a.settings.Panel != "hidden" || !chosen && !it.click.Hovered() {
+		return
+	}
+	side, edge := gtx.Dp(34), gtx.Dp(6)
+	defer op.Offset(size.Sub(image.Pt(side+edge, side+edge))).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(side, side))
+	it.play.block(gtx, "Play "+it.Name, gold, 0, 0, iconPlay.layout(24, umber))
+}
+
+// layoutPanel lists the selected instance's details and actions below its
+// picture.
 func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	t, it, size := a.theme, a.featured(), gtx.Constraints.Max
 	if it != nil {
@@ -555,25 +573,27 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 			gtx = gtx.Disabled() // only a preview
 		}
 	} else if it = l.leaving; it == nil {
-		return layout.Dimensions{Size: size}
+		return layout.Dimensions{}
 	} else {
 		gtx = gtx.Disabled() // only sliding out
 	}
-	// The details lie on the lower end of a world, or below a smaller picture.
-	side, lines := layout.S, 3
+	top := image.Pt(size.X, min(size.X*9/16, size.Y/4))
 	if a.minimal() {
-		side, lines = layout.N, 2
-		defer op.Offset(image.Pt(0, bannerHeight(size))).Push(gtx.Ops).Pop()
+		top.Y = size.X / 3
 	}
-	side.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
+	area := clip.Rect{Max: top}.Push(gtx.Ops)
+	a.sharp(gtx, top, false)
+	area.Pop()
+	defer op.Offset(image.Pt(0, top.Y)).Push(gtx.Ops).Pop()
+	d := pad(14, 14, func(gtx layout.Context) layout.Dimensions {
 		do := l.actions(a, it)
 		children := []layout.FlexChild{
-			layout.Rigid(t.strongs(text.Start, lines, 26, white, it.Name)),
-			gap(4),
+			layout.Rigid(t.strongs(text.Start, 2, 18, white, it.Name)),
+			gap(2),
 		}
 		shows := func(id string) bool { return !slices.Contains(a.settings.PanelHide, id) }
 		if shows("version") {
-			children = append(children, layout.Rigid(t.text(body, medium, white, describe(it.Instance))))
+			children = append(children, layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
 		}
 		var facts []string
 		for _, f := range [][2]string{
@@ -590,8 +610,8 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		children = append(children, gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return l.panel[0].block(gtx, "Play "+it.Name, gold, 11, 30, func(gtx layout.Context) layout.Dimensions {
-					return row(gtx, layout.Rigid(iconPlay.layout(26, umber)), gap(6), layout.Rigid(t.strong(19, umber, "Play")))
+				return l.panel[0].block(gtx, "Play "+it.Name, gold, 7, 16, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Rigid(iconPlay.layout(22, umber)), gap(4), layout.Rigid(t.strong(16, umber, "Play")))
 				})
 			}),
 			gap(10))
@@ -604,8 +624,8 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 			}))
 		}
 		return column(gtx, children...)
-	}))
-	return layout.Dimensions{Size: size}
+	})(gtx)
+	return layout.Dimensions{Size: image.Pt(size.X, top.Y+d.Size.Y)}
 }
 
 // layoutMenu is what a right-click on an instance opens.

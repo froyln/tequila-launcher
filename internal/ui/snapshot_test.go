@@ -353,7 +353,7 @@ func TestLayouts(t *testing.T) {
 	apart := func() {
 		t.Helper()
 		s.frame()
-		_, _, panel := a.arrange(layout.Context{Constraints: layout.Exact(s.size), Now: time.Now(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}})
+		panel := a.panel
 		for _, n := range s.router.AppendSemantics(nil) {
 			for _, tab := range tabs {
 				if n.Desc.Label == tab.name && n.Desc.Class == semantic.Button && n.Desc.Bounds.Min.Y < 60 && n.Desc.Bounds.Overlaps(panel) {
@@ -368,9 +368,9 @@ func TestLayouts(t *testing.T) {
 		apart()
 	}
 	s.click("Settings")
-	s.click("Panel")
+	s.click("Side bar")
 	s.waitFor("the preview", open)
-	a.prefs.side.clicks[0].Click() // to the left
+	a.prefs.side.clicks[1].Click() // to the left
 	s.frame()
 	s.click("Instances")
 	apart()
@@ -387,7 +387,7 @@ func TestLayouts(t *testing.T) {
 	if !slices.Equal(a.settings.PanelHide, []string{"memory"}) {
 		t.Fatalf("hidden parts: %v", a.settings.PanelHide)
 	}
-	s.click("Hidden")
+	s.click("Off")
 	s.click("Look")
 	s.click("Small")
 	a.prefs.tabs.clicks[0].Click() // "Left" is used twice
@@ -396,6 +396,12 @@ func TestLayouts(t *testing.T) {
 	if s.has("Edit") || left("Settings") > left("Beans") {
 		t.Fatal("the panel is not hidden or the tabs did not move")
 	}
+	s.click("Beans") // Play moves to the instance
+	s.click("Play Beans")
+	if a.toast.text != notReady {
+		t.Fatal("Play on the instance does nothing")
+	}
+	a.toast = toast{}
 	if got, err := a.dir.LoadSettings(); err != nil || got.Panel != "hidden" || got.Tabs != "left" || got.Tiles != "small" {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
@@ -581,7 +587,7 @@ func TestGIF(t *testing.T) {
 	a.library.reload(a)
 	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
 	s.click("Settings")
-	s.click("Panel")
+	s.click("Side bar")
 	s.click("My picture") // asks for one at once
 	s.waitFor("the GIF to move", func() bool {
 		return a.settings.Picture != "" && a.movie != nil && a.movie.gif != nil && a.movie.next == 2
@@ -746,6 +752,10 @@ func TestSnapshotMinimal(t *testing.T) {
 	s.frame()
 	settle()
 	s.save(out, "m-settings-panel")
+	a.settings.Panel = "hidden"
+	s.click("Instances")
+	s.save(out, "m-off")
+	a.settings.Panel = "right"
 	s.size = image.Pt(960, 620)
 	s.click("Instances")
 	settle()
@@ -934,6 +944,8 @@ func TestSnapshot(t *testing.T) {
 	a.settings.Tabs = "top"
 	settle()
 	s.save(out, "8-panel-left")
+	a.settings.Panel, a.settings.Tabs, a.settings.Tiles = "hidden", "top", "medium"
+	s.save(out, "8-off")
 	a.settings.Panel, a.settings.Tiles = "right", "medium"
 	s.click("Skyblock")
 	s.saveDuring(out, "8-click")
