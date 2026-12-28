@@ -19,6 +19,7 @@ The interface has its own document: [UI.md](UI.md).
 cmd/tequila-launcher        starts the program, opens the window
         |
    internal/ui              window, pages, widgets, theme ---- internal/scene   paints block worlds
+    |       |        |        \------------------- internal/skin    reads and draws player skins
     |       |        |
     |       |        +----- internal/modrinth   Modrinth API v2
     |       +-------------- internal/mojang     Minecraft version list
@@ -28,7 +29,7 @@ cmd/tequila-launcher        starts the program, opens the window
    internal/core            data folder, settings, instances
 ```
 
-Dependencies point downwards only. `core` knows nothing about the network or the interface, `scene` only turns numbers into images, and the API packages know nothing about `core`. Everything below `ui` can be tested without a window.
+Dependencies point downwards only. `core` knows nothing about the network or the interface, `scene` and `skin` only turn data into images, and the API packages know nothing about `core`. Everything below `ui` can be tested without a window.
 
 ### Data flow
 
@@ -45,11 +46,12 @@ Gio only draws when something changes, so an idle launcher uses no CPU.
 | Package | Status | Responsibility |
 | --- | --- | --- |
 | `cmd/tequila-launcher` | Built | Entry point |
-| `internal/core` | Built | Data folder location, settings, instance storage |
+| `internal/core` | Built | Data folder location, settings, instance storage, skin files, list of screenshots |
 | `internal/web` | Built | Shared HTTP client for JSON APIs |
-| `internal/mojang` | Built | Version manifest. Later: version JSON, assets, libraries |
+| `internal/mojang` | Built | Version manifest, skin of a named player. Later: version JSON, assets, libraries |
 | `internal/modrinth` | Built | Search and version metadata. Later: hash lookups, updates |
 | `internal/scene` | Built | Paints the block world that pictures each instance |
+| `internal/skin` | Built | Checks skin files and draws the player wearing one |
 | `internal/ui` | Built | Everything on screen |
 | `internal/download` | Designed | Worker pool, hash checks, shared file store |
 | `internal/loader` | Designed | Fabric, Quilt, Forge and NeoForge installation |
@@ -70,7 +72,8 @@ tequila-launcher/
     sky-factory/
       instance.json        name, versions, loader, memory, world picture
       minecraft/           the game directory: mods, config, saves, ...
-  trash/                   deleted instances
+  skins/                   skin files, one PNG each
+  trash/                   deleted instances, skins and screenshots
   cache/                   version manifest and painted worlds, safe to delete
   assets/                  Designed: shared, content-addressed by SHA-1 (Mojang layout)
   libraries/               Designed: shared, Maven layout

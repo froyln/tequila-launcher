@@ -18,16 +18,18 @@ Gio is an immediate-mode toolkit: there is no tree of widgets kept in memory. `R
 
 State lives in plain structs, one per page, and is only touched on the window goroutine. Input is handled before drawing. Anything that can block goes through `App.async`. A search also holds a context: starting a new one cancels the old one, and a late result is dropped.
 
-Things move only in answer to the user: the world shifts a little with the mouse, messages slide in. `glide` in `motion.go` eases a number towards a target and asks for frames only until it arrives, so an idle launcher uses no CPU.
+An idle launcher draws nothing. See [Motion](#motion).
 
 ## Pages
 
 | Page | File | What it does |
 | --- | --- | --- |
-| Instances | `library.go` | The main page. On the left all instances in a grid, under headings once there are groups, with a search. On the right the selected one: its world as a tall poster, details, Play, and the actions Edit, Open folder, Duplicate and Move to trash |
+| Instances | `library.go` | The main page. On the left all instances in a grid, under headings once there are groups, with a search. Beside it the selected one, if any: its world as a tall poster, details, Play, and the actions Edit, Open folder, Screenshots, Duplicate and Move to trash |
 | New or edit instance | `form.go` | Name, group, world, mod loader, memory and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
+| Skins | `skins.go` | The user's skins as a grid. The selected one stands in the panel and turns with the mouse. New ones come from a file or a player name. The choice is stored, but reaches the game only once sign-in exists |
+| Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
 | Discover | `discover.go` | Modrinth search for mods or modpacks as cards with the project's own picture. More load at the end of the list. Selecting one shows its versions |
-| Settings | `settings.go` | Memory for new instances, snapshots, moving background, data folder. Saved immediately |
+| Settings | `settings.go` | Panel side, tab position, instance size, animations, moving background, memory for new instances, snapshots, data folder. Saved immediately |
 
 Play cannot start the game yet and says so when pressed.
 
@@ -35,11 +37,17 @@ Messages appear at the bottom right. Ordinary ones leave after six seconds, erro
 
 Instances are read again when the window regains focus, so files changed elsewhere show up.
 
+### Arrangement
+
+`App.arrange` divides the window into navigation, page and panel from three settings: `tabs`, `panel` and what is selected. Without a selection there is no panel and the page gets the whole width. Pages only see the space they are given, so none of them knows which side it is on.
+
 ### Instances page
 
 `actions` in `library.go` is the single list of what can be done with an instance. The panel and the right-click menu both draw it, and `update` ties the shortcuts to it. The README lists the keys.
 
 `arrange` turns the instances into lines, each a group heading or a row of tiles, after applying the search. Closed groups are stored in `settings.json`, and searching looks inside them too. `move` walks the same lines for the arrow keys.
+
+Opening the panel moves the tiles. After the first selection it therefore waits as long as a double click may take. A double click is two clicks at the same place, whatever tile is there by then.
 
 Shortcuts are ignored while the search field has the focus. Clicking a tile clears the focus, so Enter then means Play.
 
@@ -57,6 +65,21 @@ A reload keeps the existing `instanceItem` of each instance. Replacing it would 
 A 1600 by 900 picture takes one to three seconds on a 12-thread processor, using all cores but one, and is painted once. It is then kept as a JPEG in `cache/worlds`. A 320 by 180 version is painted first and stands in until the large one is ready. Previews on the New instance page are not written to disk. Raise `scene.Version` whenever scenes change appearance, or old pictures stay in use.
 
 An instance stores its `scene` and `seed`. Instances without them get a world derived from their folder name.
+
+## Motion
+
+| When | What moves |
+| --- | --- |
+| Pressing anything | It shrinks by a few pixels and springs back, and a few pixels fly off like a broken block |
+| Changing page | The page slides up, the mark glides to the new tab |
+| Opening a dialog or menu | It grows into place |
+| Choosing another instance | The worlds blend |
+| Choosing a skin | The player turns to face the front |
+| Moving the mouse | The world in the panel shifts slightly |
+
+All of it is in `motion.go` and in `clickable`, so new controls get it for free. Three rules keep it cheap: it lasts less than half a second, it only transforms what is drawn anyway, and it asks for the next frame only while something moves. `TestLibrary` fails if frames are still requested at rest. The user can turn animations off, which `calm` reports.
+
+The player is painted on the processor. It is painted again only when the angle, size or skin changes, with one ray per pixel while turning and four at rest.
 
 ## Design system
 
@@ -84,7 +107,7 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 
 ## Pictures and memory
 
-`pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB for worlds, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon blown up to 12 by 6 large pixels.
+`pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon blown up to 12 by 6 large pixels.
 
 ## Tests
 
