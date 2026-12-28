@@ -133,6 +133,23 @@ func (c Client) Search(ctx context.Context, q content.Query) (content.Result, er
 	return out, nil
 }
 
+// Project describes a single project. The site leaves out the author here.
+func (c Client) Project(ctx context.Context, id string) (content.Project, error) {
+	var p struct {
+		ID          string `json:"id"`
+		Slug        string `json:"slug"`
+		Type        string `json:"project_type"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Icon        string `json:"icon_url"`
+		Downloads   int    `json:"downloads"`
+		Color       uint32 `json:"color"`
+	}
+	err := c.get(ctx, "/project/"+url.PathEscape(id), nil, &p)
+	return content.Project{ID: p.ID, Title: p.Title, Description: p.Description, Icon: p.Icon, Downloads: p.Downloads, Color: p.Color,
+		Page: "https://modrinth.com/" + url.PathEscape(cmp.Or(p.Type, "project")) + "/" + url.PathEscape(p.Slug)}, err
+}
+
 type file struct {
 	URL     string `json:"url"`
 	Name    string `json:"filename"`

@@ -92,18 +92,7 @@ func (c Client) Search(ctx context.Context, q content.Query) (content.Result, er
 		p.Set("pageSize", strconv.Itoa(min(q.Limit, 50)))
 	}
 	var r struct {
-		Data []struct {
-			ID        int
-			Name      string
-			Summary   string
-			Downloads float64 `json:"downloadCount"`
-			Links     struct {
-				Website string `json:"websiteUrl"`
-			}
-			Authors     []struct{ Name string }
-			Logo        struct{ ThumbnailURL string }
-			Screenshots []struct{ URL string }
-		}
+		Data       []mod
 		Pagination struct{ TotalCount int }
 	}
 	if err := c.get(ctx, "/mods/search", p, &r); err != nil {
@@ -112,19 +101,43 @@ func (c Client) Search(ctx context.Context, q content.Query) (content.Result, er
 	// The API refuses to go further than this.
 	out := content.Result{Total: min(r.Pagination.TotalCount, 10000)}
 	for _, d := range r.Data {
-		h := content.Project{ID: strconv.Itoa(d.ID), Title: d.Name, Description: d.Summary, Icon: d.Logo.ThumbnailURL, Downloads: int(d.Downloads)}
-		if strings.HasPrefix(d.Links.Website, "https://www.curseforge.com/") {
-			h.Page = d.Links.Website
-		}
-		if len(d.Authors) > 0 {
-			h.Author = d.Authors[0].Name
-		}
-		if len(d.Screenshots) > 0 {
-			h.Banner = d.Screenshots[0].URL
-		}
-		out.Hits = append(out.Hits, h)
+		out.Hits = append(out.Hits, d.project())
 	}
 	return out, nil
+}
+
+type mod struct {
+	ID        int
+	Name      string
+	Summary   string
+	Downloads float64 `json:"downloadCount"`
+	Links     struct {
+		Website string `json:"websiteUrl"`
+	}
+	Authors     []struct{ Name string }
+	Logo        struct{ ThumbnailURL string }
+	Screenshots []struct{ URL string }
+}
+
+func (d mod) project() content.Project {
+	h := content.Project{ID: strconv.Itoa(d.ID), Title: d.Name, Description: d.Summary, Icon: d.Logo.ThumbnailURL, Downloads: int(d.Downloads)}
+	if strings.HasPrefix(d.Links.Website, "https://www.curseforge.com/") {
+		h.Page = d.Links.Website
+	}
+	if len(d.Authors) > 0 {
+		h.Author = d.Authors[0].Name
+	}
+	if len(d.Screenshots) > 0 {
+		h.Banner = d.Screenshots[0].URL
+	}
+	return h
+}
+
+// Project describes a single project.
+func (c Client) Project(ctx context.Context, id string) (content.Project, error) {
+	var r struct{ Data mod }
+	err := c.get(ctx, "/mods/"+url.PathEscape(id), nil, &r)
+	return r.Data.project(), err
 }
 
 // Versions lists the newest files of a project.
@@ -164,6 +177,10 @@ func (c Client) Versions(ctx context.Context, project, gameVersion, loader strin
 		v := content.Version{
 			ID: strconv.Itoa(d.ID), Name: d.DisplayName, Published: d.FileDate,
 			File: content.File{URL: d.DownloadURL, Name: d.FileName, Size: d.FileLength},
+		}
+		// Its file servers ask for the key as well. Nobody else may see it.
+		if u, err := url.Parse(d.DownloadURL); err == nil && u.Scheme == "https" && strings.HasSuffix(u.Hostname(), ".forgecdn.net") {
+			v.File.Header = map[string]string{"X-Api-Key": c.Key}
 		}
 		if d.ReleaseType >= 1 && d.ReleaseType <= 3 {
 			v.Channel = [...]string{"release", "beta", "alpha"}[d.ReleaseType-1]

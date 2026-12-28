@@ -90,6 +90,7 @@ type File struct {
 	URL, Name    string
 	Size         int64
 	SHA1, SHA512 string
+	Header       map[string]string // to send with the download
 }
 
 // Dependency links a version to another project.
@@ -108,6 +109,8 @@ type Source interface {
 	Filters() bool
 	Categories(ctx context.Context, k Kind) ([]Category, error)
 	Search(ctx context.Context, q Query) (Result, error)
+	// Project describes a single one.
+	Project(ctx context.Context, id string) (Project, error)
 	// Versions lists a project's versions, newest first.
 	Versions(ctx context.Context, project, gameVersion, loader string) ([]Version, error)
 }

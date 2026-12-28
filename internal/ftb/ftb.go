@@ -102,6 +102,13 @@ func (p *pack) project() content.Project {
 	return out
 }
 
+// Project describes a single pack.
+func (c Client) Project(ctx context.Context, id string) (content.Project, error) {
+	var p pack
+	err := c.get(ctx, "/"+url.PathEscape(id), &p)
+	return p.project(), err
+}
+
 // Versions lists a pack's versions, newest first. The filters are ignored,
 // since every version of a pack is for one game and loader.
 func (c Client) Versions(ctx context.Context, project, _, _ string) ([]content.Version, error) {

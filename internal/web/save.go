@@ -32,8 +32,13 @@ var files = func() *http.Client {
 // and its SHA-1 matches, if one is given. Got is told about every part that
 // arrives, and with a negative number when a failed attempt starts over.
 func Save(ctx context.Context, url, path, sum string, got func(bytes int64)) error {
+	return SaveWith(ctx, url, nil, path, sum, got)
+}
+
+// SaveWith is Save with extra request headers, such as an API key.
+func SaveWith(ctx context.Context, url string, header map[string]string, path, sum string, got func(bytes int64)) error {
 	for n := 1; ; n++ {
-		size, again, err := save(ctx, url, path, sum, got)
+		size, again, err := save(ctx, url, header, path, sum, got)
 		if err == nil {
 			return nil
 		}
@@ -49,7 +54,7 @@ func Save(ctx context.Context, url, path, sum string, got func(bytes int64)) err
 	}
 }
 
-func save(ctx context.Context, url, path, sum string, got func(int64)) (size int64, again bool, err error) {
+func save(ctx context.Context, url string, header map[string]string, path, sum string, got func(int64)) (size int64, again bool, err error) {
 	inner, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watch := time.AfterFunc(stall, cancel)
@@ -70,6 +75,9 @@ func save(ctx context.Context, url, path, sum string, got func(int64)) (size int
 		return fmt.Errorf("cannot reach %s. Check your connection: %w", host, err)
 	}
 	req.Header.Set("User-Agent", UserAgent)
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
 	res, err := files.Do(req)
 	if err != nil {
 		return 0, true, unreachable(err)
