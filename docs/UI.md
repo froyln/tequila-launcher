@@ -11,24 +11,28 @@ The launcher should feel like the game has already started. The selected instanc
 Gio is an immediate-mode toolkit: there is no tree of widgets kept in memory. `Run` in `app.go` waits for window events, and for each frame calls `App.layout`, which:
 
 1. runs closures queued by finished background work;
-2. draws the backdrop, the top bar, the current page and the message bar;
+2. draws the backdrop, the top bar, the current page and the message, if any;
 3. draws the open dialog, if any, over a dark layer. Everything beneath receives a disabled context, so it cannot be clicked or focused.
 
 State lives in plain structs, one per page, and is only touched on the window goroutine. Input is handled before drawing. Anything that can block goes through `App.async`. A search also holds a context: starting a new one cancels the old one, and a late result is dropped.
 
-Nothing moves unless the user acts, so an idle launcher uses no CPU.
+Things move only in answer to the user: the world shifts a little with the mouse, the frame glides between hotbar slots, messages slide in. `glide` in `motion.go` eases a number towards a target and asks for frames only until it arrives, so an idle launcher uses no CPU.
 
 ## Pages
 
 | Page | File | What it does |
 | --- | --- | --- |
-| Play | `library.go` | The selected instance: name, version, Play, folder, trash. Below it the hotbar. Keys 1 to 9 and the mouse wheel change the selection, E opens Instances, an empty slot starts a new instance |
+| Play | `library.go` | The selected instance: name, version, number of mods and worlds, memory, Play, folder, trash. Below it the hotbar. Keys 1 to 9 and the mouse wheel change the selection, E or the chest opens Instances, an empty slot starts a new instance |
 | Instances | `library.go` | All instances as cards. Clicking one shows it on Play. Pressing a number while pointing at a card, or with it focused, moves it to that slot and trades places with what was there |
 | New instance | `create.go` | Name, world, mod loader and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
 | Discover | `discover.go` | Modrinth search for mods or modpacks as cards with the project's own picture. More load at the end of the list. Selecting one shows its versions |
-| Settings | `settings.go` | Memory for new instances, snapshots, data folder. Saved immediately |
+| Settings | `settings.go` | Memory for new instances, snapshots, moving background, data folder. Saved immediately |
 
 Play cannot start the game yet and says so when pressed.
+
+Messages appear at the bottom right. Ordinary ones leave after six seconds, errors stay until clicked.
+
+Instances are read again when the window regains focus, so files changed elsewhere show up.
 
 New instances take the first free slot. The hotbar and the last selected instance are stored in `settings.json`.
 
@@ -36,12 +40,12 @@ New instances take the first free slot. The hotbar and the last selected instanc
 
 `internal/scene` paints seven kinds of landscape: agave fields, river meadow, cherry grove, frozen night, ember caverns, coral islands and sky isles. A kind and a seed always give the same picture. No game files or downloaded artwork are involved.
 
-1. **Build** (`scene.go`, `world.go`). Each scene fills a grid of 320 by 96 by 232 blocks from noise, then adds trees, plants, a house and lights.
+1. **Build** (`scene.go`, `world.go`). Each scene fills a grid of 320 by 96 by 232 blocks from noise, then adds trees, plants and lights. Each has its own landmark (`landmarks.go`): hacienda, windmill, pagoda with a gate, lakeside cabin, fortress, stilt pier, crystal spire. It stands on the right, clear of the text, and small thumbnails are cropped around it.
 2. **Trace** (`render.go`). Three rays per pixel step through the grid block by block. A hit is lit by the sun with a shadow ray, by the sky with darker corners where blocks meet, and by nearby lamps or lava. Water reflects.
 3. **Texture** (`blocks.go`). Faces have 16 by 16 pixels computed from hashes. Plants are small models of 16 by 16 by 16 voxels.
 4. **Finish.** Distance haze, glow around bright areas, and conversion to screen colours.
 
-A 1600 by 900 picture takes one to three seconds on a 12-thread processor, using all cores but one, and is painted once. It is then kept as a JPEG in `cache/worlds`. A 320 by 180 version is painted first and stands in until the large one is ready. Previews on the New instance page are not written to disk.
+A 1600 by 900 picture takes one to three seconds on a 12-thread processor, using all cores but one, and is painted once. It is then kept as a JPEG in `cache/worlds`. A 320 by 180 version is painted first and stands in until the large one is ready. Previews on the New instance page are not written to disk. Raise `scene.Version` whenever scenes change appearance, or old pictures stay in use.
 
 An instance stores its `scene` and `seed`. Instances without them get a world derived from their folder name.
 
@@ -63,7 +67,7 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 
 **Pixel unit.** `px` is 2 dp. Bevels, notched corners, outlines and focus frames are multiples of it. Nothing is rounded.
 
-**Text on a world** always has a hard shadow (`pixel`, `lit`), and the backdrop is shaded where text sits.
+**Text on a world** always has a hard shadow (`pixel`, `lit`), and the backdrop is shaded where text sits. Pages full of content (Instances, Discover, Settings) show the world out of focus instead.
 
 **Icons** are 12 by 12 pixel drawings written as text in `icons.go`.
 
