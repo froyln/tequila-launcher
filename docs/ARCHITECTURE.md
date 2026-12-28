@@ -1,0 +1,255 @@
+# Architecture
+
+This document explains how Tequila-Launcher is built and why. Sections marked **Built** describe code in this repository. Sections marked **Designed** describe work that has not been written yet.
+
+Contents: [Goals](#goals) · [Overview](#overview) · [Packages](#packages) · [Data on disk](#data-on-disk) · [Instance isolation](#instance-isolation) · [Mods and modpacks](#mods-and-modpacks) · [Sign-in](#sign-in) · [Launching](#launching) · [Network](#network) · [Platform notes](#platform-notes) · [Sources](#sources)
+
+The interface has its own document: [UI.md](UI.md).
+
+## Goals
+
+1. Low idle memory and a fast cold start. The launcher stays open while the game runs, so every megabyte it holds is one the game cannot use.
+2. No embedded browser. The interface is drawn with [Gio](https://gioui.org) on the GPU.
+3. The same code on Linux (Wayland and X11), Windows and macOS.
+4. Never lose user data. Worlds and configs matter more than disk space or speed.
+
+## Overview
+
+```
+cmd/tequila-launcher        starts the program, opens the window
+        |
+   internal/ui              window, views, widgets, theme
+    |       |        |
+    |       |        +----- internal/modrinth   Modrinth API v2
+    |       +-------------- internal/mojang     Minecraft version list
+    |                            |
+    |                       internal/web        JSON over HTTP, retries, User-Agent
+    |
+   internal/core            data folder, settings, instances
+```
+
+Dependencies point downwards only. `core` knows nothing about the network or the interface, and the API packages know nothing about `core`. Everything below `ui` can be tested without a window.
+
+### Data flow
+
+The window goroutine owns all interface state, so views need no locks. Blocking work follows one route:
+
+1. A view calls `App.async(work)`. `work` runs on its own goroutine.
+2. `work` returns a closure holding the result. The closure is queued and the window is asked for a new frame.
+3. The next frame runs queued closures on the window goroutine before drawing.
+
+Gio only draws when something changes, so an idle launcher uses no CPU.
+
+## Packages
+
+| Package | Status | Responsibility |
+| --- | --- | --- |
+| `cmd/tequila-launcher` | Built | Entry point |
+| `internal/core` | Built | Data folder location, settings, instance storage |
+| `internal/web` | Built | Shared HTTP client for JSON APIs |
+| `internal/mojang` | Built | Version manifest. Later: version JSON, assets, libraries |
+| `internal/modrinth` | Built | Search and version metadata. Later: hash lookups, updates |
+| `internal/ui` | Built | Everything on screen |
+| `internal/download` | Designed | Worker pool, hash checks, shared file store |
+| `internal/loader` | Designed | Fabric, Quilt, Forge and NeoForge installation |
+| `internal/modpack` | Designed | `.mrpack` and CurseForge packs, updates |
+| `internal/curseforge` | Designed | CurseForge API |
+| `internal/auth` | Designed | Microsoft sign-in, token storage |
+| `internal/java` | Designed | Finding and installing Java |
+| `internal/launch` | Designed | Building the command line, running the game, logs |
+
+A package is added when its first feature is. There are no empty placeholders in the tree.
+
+## Data on disk
+
+```
+tequila-launcher/
+  settings.json
+  instances/
+    sky-factory/
+      instance.json        name, versions, loader, memory
+      minecraft/           the game directory: mods, config, saves, ...
+  trash/                   deleted instances
+  cache/                   version manifest and other re-downloadable metadata
+  assets/                  Designed: shared, content-addressed by SHA-1 (Mojang layout)
+  libraries/               Designed: shared, Maven layout
+  versions/                Designed: version JSON and client jars
+  store/                   Designed: mod files, content-addressed by SHA-512
+  java/                    Designed: managed Java runtimes
+```
+
+The root is `$XDG_DATA_HOME/tequila-launcher` (normally `~/.local/share`) on Linux, `%LOCALAPPDATA%` on Windows and `~/Library/Application Support` on macOS. `TEQUILA_HOME` replaces it completely.
+
+Rules:
+
+- The files are the database. An instance exists because its folder and `instance.json` exist, so users can copy, back up and restore folders by hand. There is no index that can disagree with the disk.
+- JSON files are written to a temporary file, flushed, then renamed over the old one. A crash leaves the old file or the new one, never half of each.
+- An instance is assembled in a hidden folder and renamed into place, so a failed creation is never listed.
+- Folder names are derived from the instance name, restricted to `a-z 0-9 -`, and avoid names Windows reserves (`con`, `nul`, ...). The display name can be anything.
+- Deleting moves the folder to `trash/`.
+
+## Instance isolation
+
+### How others do it
+
+| | MultiMC and Prism Launcher | Modrinth App |
+| --- | --- | --- |
+| Instance | `instances/<name>/` with `instance.cfg` (INI), `mmc-pack.json` (component list) and a `minecraft` or `.minecraft` folder | `profiles/<name>/`, which is itself the game directory. Metadata is in SQLite |
+| Shared files | `assets/`, `libraries/`, `meta/` beside `instances/` | `meta/assets`, `meta/libraries`, `meta/versions`, `meta/java_versions` |
+| Mod files | A separate copy in each instance. Prism can symlink, hard link or reflink when *copying* an instance | A `store/content` area keyed by SHA-512, from which files are copied into profiles. Its schema can also record reflinks and hard links |
+| Strength | Folders are self-describing and portable | Knows where every file came from |
+| Weakness | Identical mods in ten instances use ten times the space | Losing the database loses the metadata |
+
+All three keep the game apart with the `--gameDir` argument and share assets and libraries through `--assetsDir` and the classpath. No links are needed for those, because the game only reads them.
+
+### Our design
+
+**Built.** Folder-per-instance as in Prism, with one JSON file for metadata.
+
+**Designed: shared mod store.** Mods are the one large thing duplicated between instances. A downloaded mod is saved once as `store/<first two hex digits>/<sha512>` and then placed in `minecraft/mods`:
+
+1. Reflink where the filesystem supports it (Btrfs, XFS, APFS). It is a private copy that shares disk blocks, so editing one cannot affect another.
+2. Otherwise hard link. This works on ext4 and NTFS without administrator rights.
+3. Otherwise copy, for example across drives.
+
+Hard links share content, so an in-place edit would reach every instance. Three rules contain that: only `.jar` and `.zip` files recorded with a hash are linked, never configs or saves; store files are read-only; and the launcher always replaces files by rename, which breaks the link instead of writing through it. A store file whose link count is 1 is unused and can be collected.
+
+Symlinks are avoided for files. On Windows they need Developer Mode or administrator rights, and some mods resolve the real path and escape the instance.
+
+## Mods and modpacks
+
+### Modrinth
+
+Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 requests per minute per address, reported in `X-Ratelimit-*` headers. A unique `User-Agent` is required.
+
+| Need | Endpoint | Status |
+| --- | --- | --- |
+| Search | `GET /search` with `facets`, an AND of ORs | Built |
+| Versions of a project | `GET /project/{id}/version` filtered by `loaders` and `game_versions` | Built |
+| Identify files on disk | `POST /version_files` with SHA-512 hashes | Designed |
+| Find updates in bulk | `POST /version_files/update` | Designed |
+
+### CurseForge
+
+REST API at `https://api.curseforge.com/v1`, Minecraft is game `432`. Differences that shape the design:
+
+- Every request needs an `x-api-key`, issued to an application after review. It must not be shared, so it cannot be committed here: builds inject it, and a build without a key hides CurseForge.
+- Since June 2026 CurseForge has been rolling out the same key for downloads from its CDN, with 401 for requests without one once enforced.
+- Authors can opt out of third-party distribution. The API then gives no download URL. The launcher must list those files with links and pick them up from the user's download folder, as Prism does.
+- Files are identified by a MurmurHash2 fingerprint computed with whitespace bytes removed.
+
+### Dependencies
+
+Modrinth versions list dependencies as `required`, `optional`, `incompatible` or `embedded`, pointing at a project and sometimes an exact version. The resolver (**Designed**) is a breadth-first walk:
+
+1. Start from the chosen versions and what is already installed.
+2. For each `required` dependency, keep an installed version if it satisfies the request. Otherwise take the pinned version, or the newest one matching the game version and loader.
+3. Visit each project once, so cycles end.
+4. Report `incompatible` pairs and unresolved projects before anything is downloaded.
+
+It is not a constraint solver. Neither API publishes version ranges, so there is nothing to solve; exact ranges exist only inside the jars and are checked by the loader at start.
+
+### Mod loaders
+
+Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge also need an installer to run.
+
+| Loader | Metadata | Installation |
+| --- | --- | --- |
+| Fabric | `meta.fabricmc.net/v2` | `/versions/loader/{game}/{loader}/profile/json` returns a version JSON to merge over vanilla |
+| Quilt | `meta.quiltmc.org/v3` | Same shape as Fabric |
+| NeoForge | `maven.neoforged.net` | Installer jar with `install_profile.json`: download libraries, then run its processors in Java to patch the client |
+| Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions replace or add jars and need their own path |
+
+MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself. They are deterministic, so their output goes in `libraries/` and is shared by every instance.
+
+### Modpacks
+
+An `.mrpack` is a zip holding `modrinth.index.json` (files with paths, hashes, URLs and client/server support, plus game and loader versions) and optional `overrides/` and `client-overrides/` folders copied over the instance in that order. A CurseForge pack has `manifest.json` with project and file IDs, which the API must resolve, and an overrides folder.
+
+Safety rules for both: reject any path that is absolute, contains `..`, or uses a backslash or drive letter; accept only HTTPS URLs; for `.mrpack`, only the hosts Modrinth allows; verify hashes before a file reaches the instance; cap the unpacked size.
+
+### Updating a modpack without losing settings
+
+Prism compares the old and new index, downloads only what changed, and removes files that the old version supplied. Overrides from the old pack are deleted and the new ones always win, so a config edited by the player is lost. Its source carries a TODO about this.
+
+Tequila-Launcher will use a three-way comparison (**Designed**). Each instance keeps `pack.json`, listing the path and hash of every file as the pack installed it. On update, for each path:
+
+| On disk, compared with the installed version | In the new pack | Result |
+| --- | --- | --- |
+| Unchanged | Changed | Replace |
+| Unchanged | Removed | Remove |
+| Edited by the player | Unchanged | Keep |
+| Edited by the player | Changed | Keep the player's file, save the new one beside it as `name.pack-new`, and list it |
+| Edited by the player | Removed | Keep and list it |
+| Deleted by the player | Anything | Leave deleted, and list it if the pack changed it |
+| Not from the pack | Same path added | Keep the player's file, as for an edit |
+| Not from the pack | Not in the pack | Never touched |
+
+A mod disabled by the player (`.jar.disabled`) counts as the same path, so its update stays disabled. All downloads finish and verify before the first file changes. Replaced files move to a backup folder, and a journal allows an interrupted update to be rolled back at the next start.
+
+## Sign-in
+
+**Designed.** All launchers use the same chain:
+
+| Step | Request | Gives |
+| --- | --- | --- |
+| 1 | Microsoft OAuth 2.0, `consumers` tenant, scopes `XboxLive.signin offline_access` | Access and refresh tokens |
+| 2 | `POST user.auth.xboxlive.com/user/authenticate` with `RpsTicket: d=<token>` | Xbox Live token and user hash |
+| 3 | `POST xsts.auth.xboxlive.com/xsts/authorize` for `rp://api.minecraftservices.com/` | XSTS token |
+| 4 | `POST api.minecraftservices.com/authentication/login_with_xbox` with `XBL3.0 x=<hash>;<xsts>` | Minecraft token, valid for 24 hours |
+| 5 | `GET /entitlements/mcstore` and `GET /minecraft/profile` | Ownership, name, UUID, skin |
+
+- **Flow for step 1.** Authorization code with PKCE, opened in the user's own browser and returning to a temporary listener on `127.0.0.1`. Device code is the fallback for machines without a usable browser. Prism offers both too. No password ever enters the launcher.
+- **Client ID.** The project needs its own Microsoft Entra application. Applications created since May 2023 must also be [approved by Mojang](https://help.minecraft.net/hc/en-us/articles/16254801392141); until then step 4 returns 403. This has a waiting time outside our control. The client ID is public and there is no client secret.
+- **Errors.** Step 3 returns `XErr` codes that need plain explanations: `2148916233` no Xbox profile, `2148916235` region not supported, `2148916236` and `2148916237` adult verification needed, `2148916238` child account that must join a family.
+
+### Storing tokens
+
+Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We will store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. Names and UUIDs go in a plain file. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs.
+
+## Launching
+
+**Designed.** Pressing Play runs these steps, each skipped when its output is already valid:
+
+1. **Resolve.** Load the version JSON, merge the loader's, and evaluate `rules` for this system and architecture.
+2. **Java.** Read `javaVersion` from the version JSON. For example, 26.4.1 asks for Java 25.
+3. **Download.** Client jar, libraries, asset index and assets, using the worker pool.
+4. **Natives.** Older versions need native libraries unpacked into a folder per launch. Newer ones manage this themselves in the directory they are given.
+5. **Command.** Fill in the `${...}` placeholders. Versions before 1.13 use the single `minecraftArguments` string.
+6. **Run.** Start Java in the instance's `minecraft` folder.
+
+**Java.** Candidates come from managed runtimes in `java/`, `JAVA_HOME`, `PATH` and each system's usual folders (`/usr/lib/jvm`, the Windows registry, `/usr/libexec/java_home`). Each is run once with `-XshowSettings:properties -version` and the result cached by path and modification time. If no match exists, the runtime Mojang publishes for that version is downloaded, with Eclipse Temurin for platforms Mojang does not cover.
+
+**Process and logs.** The game is started in its own process group and keeps running if the launcher closes. Output is read by one goroutine into a fixed-size ring of lines, so a chatty mod cannot grow the launcher's memory. The log view draws only visible lines. The access token is passed as an argument because the game offers no other way, so the command line is redacted wherever it is shown or logged. While the game runs, the launcher drops its image cache and returns memory to the system.
+
+**Downloads.** One worker pool serves all jobs. Assets are thousands of small files, so connections are reused and the number of workers is bounded. Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. Two jobs that want the same file share one download.
+
+## Network
+
+**Built.** `internal/web` is the only package that makes requests. It sets the `User-Agent`, limits response size, and retries twice on 429 and 5xx, waiting for `Retry-After` or `X-Ratelimit-Reset` when given. Every call takes a context, so leaving a view or typing another search cancels work in flight.
+
+The Minecraft version list is cached on disk. It is shown at once from the cache and refreshed in the background, so creating an instance works offline.
+
+There is no telemetry. The launcher contacts only the services needed for what the user is doing.
+
+## Platform notes
+
+| | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| Drawing | OpenGL ES through EGL, or Vulkan | Direct3D 11 | Metal |
+| Window | Wayland, with X11 as fallback | Win32 | AppKit |
+| cgo | Required | Not required | Required |
+| Build from another system | No | Yes | No |
+| Keychain (Designed) | Secret Service | Credential Manager | Keychain |
+
+Paths are always built with `path/filepath`. File name rules follow the strictest system, Windows, so a data folder can move between machines.
+
+## Sources
+
+Checked in December 2026 against the current source code and live services.
+
+- Prism Launcher: [instance copying and links](https://github.com/PrismLauncher/PrismLauncher/blob/develop/launcher/FileSystem.cpp), [modpack updates](https://github.com/PrismLauncher/PrismLauncher/blob/develop/launcher/modplatform/modrinth/ModrinthInstanceCreationTask.cpp), [sign-in steps](https://github.com/PrismLauncher/PrismLauncher/blob/develop/launcher/minecraft/auth/AuthFlow.cpp)
+- Modrinth App: [folders](https://github.com/modrinth/code/blob/main/packages/app-lib/src/state/dirs.rs), [content store](https://github.com/modrinth/code/tree/main/packages/app-lib/src/state/content_store)
+- [Modrinth API](https://docs.modrinth.com/) and [`.mrpack` format](https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack)
+- [CurseForge API](https://docs.curseforge.com/rest-api) and [download keys](https://blog.curseforge.com/introducing-api-key-authentication-for-curseforge-file-downloads/)
+- [Microsoft authentication for Minecraft](https://minecraft.wiki/w/Microsoft_authentication)
