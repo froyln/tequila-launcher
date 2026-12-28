@@ -102,7 +102,7 @@ func (p *imports) pickFolder(a *App) {
 			case err != nil:
 				a.fail(sentence(err))
 			case !found:
-				a.fail("No instances of Prism Launcher or MultiMC are in that folder.")
+				a.fail("No instances of Prism Launcher, MultiMC or the Modrinth App are in that folder.")
 			default:
 				p.places = append([]string{dir}, p.places...)
 				p.reload(a)
@@ -236,7 +236,7 @@ func (p *imports) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !p.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case len(p.list) == 0:
-					return t.message(gtx, "No other launcher found", "Prism Launcher and MultiMC are not where they usually are. Choose the folder of the launcher, or of one instance.", nil)
+					return t.message(gtx, "No other launcher found", "There are no instances where Prism Launcher, MultiMC and the Modrinth App usually keep them. Choose the folder of the launcher, or of one instance.", nil)
 				case len(list) == 0:
 					return t.message(gtx, "Nothing found", "No instance has that name, launcher or version.", nil)
 				}

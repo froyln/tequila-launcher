@@ -196,7 +196,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		f.seed, f.picture = rand.Uint32(), ""
 	}
 	if f.fromPack.Clicked(gtx) {
-		a.pickFrom([]string{"A modpack file", "Prism Launcher or MultiMC"}, -1, func(i int) {
+		a.pickFrom([]string{"A modpack file", "Prism, MultiMC or Modrinth App"}, -1, func(i int) {
 			if i == 0 {
 				a.pickPack()
 			} else {

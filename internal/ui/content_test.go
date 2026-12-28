@@ -453,7 +453,7 @@ func TestImport(t *testing.T) {
 	openForm(a, nil)
 	s.frame()
 	s.click("Import")
-	s.click("Prism Launcher or MultiMC")
+	s.click("Prism, MultiMC or Modrinth App")
 	s.waitFor("nothing", func() bool { return s.has("No other launcher found") })
 
 	add("3", "Farm", "net.fabricmc.fabric-loader")
