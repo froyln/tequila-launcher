@@ -177,7 +177,7 @@ func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
 		ln := lines[i]
 		if ln.items == nil {
 			return pad(6, 0, func(gtx layout.Context) layout.Dimensions {
-				return row(gtx, layout.Rigid(t.pixel(24, white, ln.name)), gap(10), layout.Rigid(t.lit(small, mist, strconv.Itoa(ln.count))))
+				return row(gtx, layout.Rigid(t.strong(17, white, ln.name)), gap(10), layout.Rigid(t.text(small, medium, mist, strconv.Itoa(ln.count))))
 			})(gtx)
 		}
 		return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -197,18 +197,16 @@ func (it *shotItem) taken() string { return it.Taken.Format("2 Jan 2006, 15:04")
 func (s *shots) tile(gtx layout.Context, a *App, it *shotItem, size image.Point) layout.Dimensions {
 	return it.click.layout(gtx, "Screenshot from "+it.taken(), func(gtx layout.Context) layout.Dimensions {
 		box := image.Rectangle{Max: size}
+		defer rounded(gtx, box).Push(gtx.Ops).Pop()
 		fill(gtx, obsidian, box)
 		if p := a.shot(it.Path, false); p != nil {
 			cover(gtx, p.img, size)
 		}
-		edge := hollow
 		if it.click.Hovered() {
-			edge = white
 			fade(gtx, alpha(hollow, 0xe0), box, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
 			gtx.Constraints = layout.Exact(size)
-			layout.SW.Layout(gtx, pad(6, 10, a.theme.lit(small, white, it.taken())))
+			layout.SW.Layout(gtx, pad(6, 10, a.theme.text(small, medium, white, it.taken())))
 		}
-		frame(gtx, edge, box, gtx.Dp(px))
 		return layout.Dimensions{Size: size}
 	})
 }
@@ -286,7 +284,7 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 			button(&s.prev, &iconBack, "Previous screenshot", at > 0), gap(6),
 			button(&s.next, &iconNext, "Next screenshot", at < len(s.shown)-1), gap(18),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx, layout.Rigid(t.pixel(label, white, it.name)), layout.Rigid(t.text(small, regular, mist, it.taken())))
+				return column(gtx, layout.Rigid(t.strong(label, white, it.name)), layout.Rigid(t.text(small, regular, mist, it.taken())))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.button(shrinkTo(gtx), &s.file, stone, &iconPicture, "Open")

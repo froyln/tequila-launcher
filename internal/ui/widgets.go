@@ -11,6 +11,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -40,38 +42,28 @@ func (c *clickable) layout(gtx layout.Context, name string, w layout.Widget) lay
 		// The same few pixels for a small button and a large card.
 		small := min(float32(gtx.Dp(7))/float32(max(d.Size.X, 1)), 0.08)
 		scaled(gtx, d.Size, 1-small*c.sink.to(gtx, 0, 13)/100, call)
-		burst(gtx, c.History())
+		ripple(gtx, d.Size, c.History())
 		if gtx.Enabled() {
 			defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
 			pointer.CursorPointer.Add(gtx.Ops)
 		}
 		if focused && !c.byPointer {
-			frame(gtx, white, image.Rectangle{Max: d.Size}, gtx.Dp(px))
+			frame(gtx, white, image.Rectangle{Max: d.Size})
 		}
 		return d
 	})
 }
 
-// block draws a bevelled button around w. It sinks while pressed.
+// block draws a button around w.
 func (c *clickable) block(gtx layout.Context, name string, face color.NRGBA, v, h unit.Dp, w layout.Widget) layout.Dimensions {
-	pressed := c.Pressed()
-	if c.Hovered() && !pressed {
-		face = shift(face, 0.14)
+	if c.Hovered() && !c.Pressed() && face.A > 0 {
+		face = shift(face, 0.1)
 	}
 	return c.layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
 		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			bevel(gtx, face, gtx.Constraints.Min, pressed)
+			sheet(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
 			return layout.Dimensions{Size: gtx.Constraints.Min}
-		}, func(gtx layout.Context) layout.Dimensions {
-			// The lower edge is thicker, so the content sits slightly high.
-			in := layout.Inset{Top: v, Bottom: v + px, Left: h, Right: h}
-			if pressed {
-				in.Top, in.Bottom = in.Top+px, in.Bottom-px
-			}
-			return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Center.Layout(gtx, w)
-			})
-		})
+		}, pad(v, h, func(gtx layout.Context) layout.Dimensions { return layout.Center.Layout(gtx, w) }))
 	})
 }
 
@@ -85,9 +77,9 @@ func (t *theme) button(gtx layout.Context, c *clickable, face color.NRGBA, ic *i
 	}
 	return c.block(gtx, name, face, 8, 16, func(gtx layout.Context) layout.Dimensions {
 		if ic == nil {
-			return t.pixel(label, fg, name)(gtx)
+			return t.strong(label, fg, name)(gtx)
 		}
-		return row(gtx, layout.Rigid(ic.layout(12, fg)), gap(10), layout.Rigid(t.pixel(label, fg, name)))
+		return row(gtx, layout.Rigid(ic.layout(18, fg)), gap(8), layout.Rigid(t.strong(label, fg, name)))
 	})
 }
 
@@ -96,7 +88,7 @@ func (t *theme) iconButton(gtx layout.Context, c *clickable, ic *icon, name stri
 	if !gtx.Enabled() {
 		fg = alpha(mist, 0x50)
 	}
-	return c.block(gtx, name, stone, 11, 12, ic.layout(12, fg))
+	return c.block(gtx, name, stone, 9, 9, ic.layout(18, fg))
 }
 
 // choice is a row of options of which exactly one is selected.
@@ -123,17 +115,24 @@ func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Di
 	children := make([]layout.FlexChild, len(names))
 	for i, name := range names {
 		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			face, fg := pebble, mist
+			face, fg := color.NRGBA{}, mist
 			if i == c.index {
-				face, fg = gold, umber
+				face, fg = stone, white
+			} else if c.clicks[i].Hovered() {
+				fg = white
 			}
 			return c.clicks[i].block(gtx, name, face, 7, 12, func(gtx layout.Context) layout.Dimensions {
 				semantic.SelectedOp(i == c.index).Add(gtx.Ops)
-				return t.pixel(label, fg, name)(gtx)
+				return t.strong(label, fg, name)(gtx)
 			})
 		})
 	}
-	return layout.Flex{Gap: -gtx.Dp(px)}.Layout(gtx, children...) // neighbours share an outline
+	m := op.Record(gtx.Ops)
+	d := layout.Flex{}.Layout(gtx, children...)
+	call := m.Stop()
+	sheet(gtx, pebble, image.Rectangle{Max: d.Size})
+	call.Add(gtx.Ops)
+	return d
 }
 
 func (t *theme) checkbox(gtx layout.Context, c *clickable, on bool, name string) layout.Dimensions {
@@ -141,13 +140,22 @@ func (t *theme) checkbox(gtx layout.Context, c *clickable, on bool, name string)
 		semantic.SelectedOp(on).Add(gtx.Ops)
 		return pad(4, 4, func(gtx layout.Context) layout.Dimensions {
 			return row(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				size := image.Pt(gtx.Dp(22), gtx.Dp(22))
+				size := image.Pt(gtx.Dp(20), gtx.Dp(20))
+				face := pebble
 				if on {
-					bevel(gtx, gold, size, false)
-					defer op.Offset(image.Pt(gtx.Dp(5), gtx.Dp(4))).Push(gtx.Ops).Pop()
-					iconCheck.layout(12, umber)(gtx)
-				} else {
-					sunken(gtx, size, c.Hovered())
+					face = gold
+				} else if c.Hovered() {
+					face = stone
+				}
+				box := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(5))
+				paint.FillShape(gtx.Ops, face, box.Op(gtx.Ops))
+				if !on { // an empty one needs an edge to be seen
+					in := clip.UniformRRect(image.Rectangle{Max: size}.Inset(1), gtx.Dp(4))
+					paint.FillShape(gtx.Ops, alpha(mist, 0x60), clip.Stroke{Path: in.Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+				}
+				if on {
+					defer op.Offset(image.Pt(gtx.Dp(1), gtx.Dp(1))).Push(gtx.Ops).Pop()
+					iconCheck.layout(18, umber)(gtx)
 				}
 				return layout.Dimensions{Size: size}
 			}), gap(8), layout.Rigid(t.text(body, regular, white, name)))
@@ -155,24 +163,13 @@ func (t *theme) checkbox(gtx layout.Context, c *clickable, on bool, name string)
 	})
 }
 
-// sunken draws the hollow used for slots and text fields.
-func sunken(gtx layout.Context, size image.Point, lit bool) {
-	w := gtx.Dp(px)
-	edge := pebble
-	if lit {
-		edge = stone
-	}
-	fill(gtx, hollow, image.Rectangle{Max: size})
-	frame(gtx, edge, image.Rectangle{Max: size}, w)
-}
-
 // input draws a single-line text field with a hint shown while it is empty.
 func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint string) layout.Dimensions {
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Min
-		sunken(gtx, size, false)
+		sheet(gtx, pebble, image.Rectangle{Max: size})
 		if gtx.Focused(e) {
-			frame(gtx, gold, image.Rectangle{Max: size}, gtx.Dp(px))
+			frame(gtx, gold, image.Rectangle{Max: size})
 		}
 		return layout.Dimensions{Size: size}
 	}, pad(10, 12, func(gtx layout.Context) layout.Dimensions {
@@ -200,7 +197,7 @@ func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint strin
 		if ic == nil {
 			return row(gtx, field)
 		}
-		return row(gtx, layout.Rigid(ic.layout(12, mist)), gap(10), field)
+		return row(gtx, layout.Rigid(ic.layout(18, mist)), gap(10), field)
 	}))
 }
 
@@ -278,7 +275,7 @@ func (s *stepper) layout(gtx layout.Context, t *theme, mb int) layout.Dimensions
 	return row(gtx,
 		step(&s.less, &iconMinus, "Less memory", mb > core.MinMemory),
 		layout.Rigid(width(84, func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, t.pixel(24, white, memory(mb)))
+			return layout.Center.Layout(gtx, t.strong(17, white, memory(mb)))
 		})),
 		step(&s.more, &iconPlus, "More memory", mb < core.MaxMemory))
 }
@@ -287,7 +284,7 @@ func (s *stepper) layout(gtx layout.Context, t *theme, mb int) layout.Dimensions
 func (t *theme) message(gtx layout.Context, head, detail string, action layout.Widget) layout.Dimensions {
 	return layout.Center.Layout(gtx, width(380, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
-			layout.Rigid(t.pixels(0, heading, white, head)),
+			layout.Rigid(t.strongs(text.Start, 0, heading, white, head)),
 			gap(6),
 			layout.Rigid(t.lines(0, body, regular, mist, detail)),
 			gap(16),

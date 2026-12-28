@@ -40,7 +40,6 @@ type pictures struct {
 
 type picture struct {
 	img   paint.ImageOp
-	mini  paint.ImageOp // a few large pixels, used as a banner
 	soft  paint.ImageOp // out of focus, used behind busy pages
 	ready bool
 	bad   bool // could not be loaded
@@ -74,11 +73,6 @@ func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
 		if err == nil {
 			b := img.Bounds()
 			p.img, p.bytes = paint.NewImageOp(img), b.Dx()*b.Dy()*4
-			small := image.NewRGBA(image.Rect(0, 0, 12, 6))
-			mid := image.Rect(b.Min.X, b.Min.Y+b.Dy()/4, b.Max.X, b.Max.Y-b.Dy()/4)
-			draw.ApproxBiLinear.Scale(small, small.Bounds(), img, mid, draw.Src, nil)
-			p.mini = paint.NewImageOp(small)
-			p.mini.Filter = paint.FilterNearest
 			blurred := image.NewRGBA(image.Rect(0, 0, 40, 22))
 			draw.BiLinear.Scale(blurred, blurred.Bounds(), img, b, draw.Src, nil)
 			smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))

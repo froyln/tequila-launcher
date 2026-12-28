@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"gioui.org/layout"
-	"gioui.org/op"
+	"gioui.org/text"
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/content"
@@ -435,12 +435,12 @@ func (d *discover) bar(gtx layout.Context, a *App, wide bool) layout.Dimensions 
 func (t *theme) menuButton(gtx layout.Context, c *clickable, name, value string) layout.Dimensions {
 	full := gtx.Constraints.Min.X == gtx.Constraints.Max.X
 	return c.block(gtx, name+": "+value, stone, 8, 14, func(gtx layout.Context) layout.Dimensions {
-		grow := layout.Rigid(t.pixel(label, white, value))
+		grow := layout.Rigid(t.strong(label, white, value))
 		if full {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			grow = layout.Flexed(1, t.pixel(label, white, value))
+			grow = layout.Flexed(1, t.strong(label, white, value))
 		}
-		return row(gtx, grow, gap(10), layout.Rigid(iconOpen.layout(12, gold)))
+		return row(gtx, grow, gap(10), layout.Rigid(iconOpen.layout(18, mist)))
 	})
 }
 
@@ -463,7 +463,7 @@ func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
 	menu := func(c *clickable, name, value string) {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Bottom: 10, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx, layout.Rigid(t.lit(small, white, name)), gap(3),
+				return column(gtx, layout.Rigid(t.text(small, medium, white, name)), gap(3),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return t.menuButton(gtx, c, name, value)
@@ -499,7 +499,7 @@ func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
 		if c.Group != group || i == 0 {
 			group = c.Group
 			name := or(group, "Categories")
-			rows = append(rows, pad(4, 0, t.pixel(22, white, name)))
+			rows = append(rows, pad(4, 0, t.strong(15, white, name)))
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
@@ -523,7 +523,7 @@ func (d *discover) results(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	children := []layout.FlexChild{
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			dims := t.grid(gtx, &d.list, len(d.hits), 236, func(gtx layout.Context, i int) layout.Dimensions {
+			dims := t.grid(gtx, &d.list, len(d.hits), 290, func(gtx layout.Context, i int) layout.Dimensions {
 				return d.card(gtx, a, d.hits[i])
 			})
 			if !d.list.Position.BeforeEnd && len(d.hits) < d.total && !d.loading && d.err == nil {
@@ -546,7 +546,7 @@ var (
 )
 
 // banner draws the project's own picture. Projects without one get their icon
-// blown up into large pixels.
+// out of focus.
 func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image.Point) {
 	c := rgb(p.Color)
 	if p.Color == 0 {
@@ -556,58 +556,53 @@ func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image
 	if pic := a.remote(p.Banner, bannerPixels); pic != nil {
 		cover(gtx, pic.img, size)
 	} else if pic := a.remote(p.Icon, iconPixels); pic != nil {
-		cover(gtx, pic.mini, size)
+		cover(gtx, pic.soft, size)
 		fill(gtx, alpha(hollow, 0x50), image.Rectangle{Max: size})
 	}
 }
 
 func (d *discover) icon(gtx layout.Context, a *App, p *projectItem, side int) layout.Dimensions {
-	w := gtx.Dp(px)
 	size := image.Pt(side, side)
-	fill(gtx, hollow, image.Rectangle{Max: size})
-	in := image.Rectangle{Max: size}.Inset(w)
-	defer op.Offset(in.Min).Push(gtx.Ops).Pop()
+	defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	if pic := a.remote(p.Icon, iconPixels); pic != nil {
-		cover(gtx, pic.img, in.Size())
+		cover(gtx, pic.img, size)
 	} else {
-		fill(gtx, rgb(p.Color), image.Rectangle{Max: in.Size()})
+		fill(gtx, rgb(p.Color), image.Rectangle{Max: size})
 	}
 	return layout.Dimensions{Size: size}
 }
 
+// card shows a project with its icon. Its picture waits for the details, as
+// thirty of them at once are too much to look at.
 func (d *discover) card(gtx layout.Context, a *App, p *projectItem) layout.Dimensions {
 	t := a.theme
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(222))
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(104))
 	return p.click.layout(gtx, p.Title, func(gtx layout.Context) layout.Dimensions {
 		all := image.Rectangle{Max: size}
-		fill(gtx, obsidian, all)
-		art := image.Pt(size.X, gtx.Dp(104))
-		d.banner(gtx, a, p, art)
-		off := op.Offset(image.Pt(gtx.Dp(12), art.Y-gtx.Dp(32))).Push(gtx.Ops)
-		d.icon(gtx, a, p, gtx.Dp(52))
-		off.Pop()
-
-		gtx.Constraints = layout.Exact(image.Pt(size.X, size.Y-art.Y))
-		off = op.Offset(image.Pt(0, art.Y)).Push(gtx.Ops)
-		layout.Inset{Left: 12, Right: 12, Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return column(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.E.Layout(gtx, t.text(small, regular, mist, count(p.Downloads)+" downloads"))
-				}),
-				gap(6),
-				layout.Rigid(t.pixel(24, white, p.Title)),
-				gap(1),
-				layout.Rigid(t.lines(2, small, regular, mist, p.Description)))
-		})
-		off.Pop()
-		edge := hollow
-		if p == d.project {
-			edge = gold
-		} else if p.click.Hovered() {
-			edge = white
+		face := obsidian
+		if p == d.project || p.click.Hovered() {
+			face = pebble
 		}
-		frame(gtx, edge, all, gtx.Dp(px))
+		sheet(gtx, face, all)
+		gtx.Constraints = layout.Exact(size)
+		pad(14, 14, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.icon(gtx, a, p, gtx.Dp(52)) }),
+				gap(14),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.Y = 0
+					return column(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return row(gtx, layout.Flexed(1, t.strong(16, white, p.Title)), gap(8),
+								layout.Rigid(t.text(small, regular, mist, count(p.Downloads))))
+						}),
+						gap(3),
+						layout.Rigid(t.lines(2, 14, regular, mist, p.Description)))
+				}))
+		})(gtx)
+		if p == d.project {
+			frame(gtx, gold, all)
+		}
 		return layout.Dimensions{Size: size}
 	})
 }
@@ -634,7 +629,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 							gap(12),
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 								return column(gtx,
-									layout.Rigid(t.pixels(2, heading, white, p.Title)),
+									layout.Rigid(t.strongs(text.Start, 2, heading, white, p.Title)),
 									layout.Rigid(t.text(small, regular, mist, credit(p.Author))))
 							}))
 					}),
@@ -649,7 +644,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 						return t.button(gtx, &d.page, stone, nil, "View on "+d.source(a).Name())
 					}),
 					gap(16),
-					layout.Rigid(t.pixel(24, white, "Versions")),
+					layout.Rigid(t.strong(17, white, "Versions")),
 					gap(4),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.versionRows(gtx, a) }),
 				)

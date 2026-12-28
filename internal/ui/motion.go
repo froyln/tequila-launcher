@@ -8,6 +8,8 @@ import (
 	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/widget"
 )
 
@@ -59,36 +61,24 @@ func scaled(gtx layout.Context, size image.Point, by float32, call op.CallOp) {
 	call.Add(gtx.Ops)
 }
 
-const burstTime = 360 * time.Millisecond
+const rippleTime = 380 * time.Millisecond
 
-// burst throws a few pixels up from where the mouse was pressed, like a block
-// being broken.
-func burst(gtx layout.Context, presses []widget.Press) {
+// ripple spreads a soft light from where the mouse was pressed.
+func ripple(gtx layout.Context, size image.Point, presses []widget.Press) {
 	if calm(gtx) {
 		return
 	}
 	for _, p := range presses {
 		age := gtx.Now.Sub(p.Start)
-		if p.Cancelled || age < 0 || age >= burstTime {
+		if p.Cancelled || age < 0 || age >= rippleTime {
 			continue
 		}
-		t := float32(age) / float32(burstTime)
-		unit := float32(gtx.Dp(1))
-		m := op.Record(gtx.Ops)
-		for i := range 9 {
-			// Fixed directions look random enough and need no state.
-			side := (float32(i*5%9) - 4) * 9
-			up := 26 + float32(i*7%9)*4
-			x := float32(p.Position.X) + side*t*unit
-			y := float32(p.Position.Y) + (60*t*t-up*t)*unit
-			w := float32(3+i%3) * (1 - t) * unit
-			c := gold
-			if i%3 == 0 {
-				c = white
-			}
-			fill(gtx, c, image.Rect(int(x-w), int(y-w), int(x+w), int(y+w)))
-		}
-		op.Defer(gtx.Ops, m.Stop()) // above neighbouring widgets
+		t := float32(age) / float32(rippleTime)
+		r := int(float32(size.X+size.Y) * (1 - (1-t)*(1-t)))
+		area := rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops)
+		at := image.Rectangle{Min: p.Position, Max: p.Position}.Inset(-r)
+		paint.FillShape(gtx.Ops, alpha(white, uint8(22*(1-t))), clip.Ellipse(at).Op(gtx.Ops))
+		area.Pop()
 		gtx.Execute(op.InvalidateCmd{})
 	}
 }

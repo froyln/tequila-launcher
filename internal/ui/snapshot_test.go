@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -401,7 +402,7 @@ func TestLayouts(t *testing.T) {
 	s.click("Settings")
 	s.click("150%")
 	s.click("Emerald")
-	if a.settings.Scale != 150 || gold != accents[1].color {
+	if a.settings.Scale != 150 || gold != rgb(0x4fe07f) {
 		t.Fatal("size or colour did not change")
 	}
 	s.click("Gold")
@@ -616,6 +617,145 @@ func TestCurseForge(t *testing.T) {
 	}
 }
 
+// TestMinimal checks that the plain design offers the same things.
+func TestMinimal(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	s.click("Settings")
+	s.click("Minimal")
+	if got, err := a.dir.LoadSettings(); err != nil || got.Design != "minimal" || !a.minimal() {
+		t.Fatalf("saved %+v, %v", got, err)
+	}
+	s.click("Instances")
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return a.slide.at == 100 })
+	for _, name := range []string{"Play Beans", "Edit", "Open folder", "Screenshots", "Move to trash"} {
+		if !s.has(name) {
+			t.Errorf("%s is missing", name)
+		}
+	}
+	s.click("Duplicate")
+	s.waitFor("the copy", func() bool { return len(a.library.items) == 2 })
+	if a.library.selected == "" || in.ID == "" {
+		t.Error("nothing is selected")
+	}
+	s.quiet()
+	for name := range a.worlds.items {
+		if strings.Contains(name, fmt.Sprintf("-%d-v", a.viewSize.X)) {
+			t.Error("a large world was painted for nothing")
+		}
+	}
+	s.click("Settings")
+	s.click("Worlds")
+	if a.minimal() {
+		t.Error("the first design did not come back")
+	}
+}
+
+// seven makes instances to look at.
+func (s *screen) seven() {
+	for i, in := range []core.Instance{
+		{Name: "Cobblemon with friends", Loader: core.Fabric, GameVersion: "1.21.1", Scene: "meadow"},
+		{Name: "All the Mods 10", Loader: core.NeoForge, GameVersion: "1.21.1", Scene: "isles"},
+		{Name: "Vanilla", Loader: core.Vanilla, GameVersion: "26.4.1", Scene: "agave"},
+		{Name: "Create: Above and Beyond, my long winter world", Loader: core.Forge, GameVersion: "1.16.5", Scene: "frost"},
+		{Name: "RLCraft", Loader: core.Forge, GameVersion: "1.12.2", Scene: "ember"},
+		{Name: "Skyblock", Loader: core.Quilt, GameVersion: "1.20.1", Scene: "islands"},
+		{Name: "Better MC", Loader: core.NeoForge, GameVersion: "1.21.1", Scene: "cherry"},
+	} {
+		in.MemoryMB, in.Seed = 4096, uint32(i+2)
+		if _, err := s.app.dir.CreateInstance(in); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
+
+// TestSnapshotMinimal saves pictures of the plain design.
+func TestSnapshotMinimal(t *testing.T) {
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	if out == "" {
+		t.Skip("set TEQUILA_SNAPSHOT to a folder to save screenshots")
+	}
+	s := newScreen(t, 1)
+	a := s.app
+	a.settings.Design = "minimal"
+	settle := func() {
+		s.waitFor("pictures", func() bool {
+			return (a.slide.at == 0 || a.slide.at == 100) && !time.Now().Before(a.library.openAt) && a.worlds.loading == 0 && a.web.loading == 0 && a.local.loading == 0 && time.Since(a.backdrop.changed) > blend+300*time.Millisecond
+		})
+	}
+	settle()
+	s.save(out, "m-empty")
+	s.seven()
+	a.library.reload(a)
+	s.waitFor("instances", func() bool { return len(a.library.items) == 7 })
+	for i, it := range a.library.items {
+		it.Group = []string{"", "Modpacks", "Modpacks"}[i%3]
+		if err := a.dir.SaveInstance(it.Instance); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.library.reload(a)
+	s.click("Skyblock")
+	s.waitFor("the panel", func() bool { return s.has("Duplicate") })
+	s.point("Duplicate", pointer.Move)
+	settle()
+	s.save(out, "m-library")
+	s.rightClick("Better MC")
+	settle()
+	s.save(out, "m-menu")
+	s.press(key.NameEscape)
+	s.press(key.NameDeleteForward)
+	s.save(out, "m-dialog")
+	s.press(key.NameEscape)
+	s.click("Edit")
+	s.waitFor("versions", func() bool { return len(a.form.shown) > 0 })
+	settle()
+	s.save(out, "m-form")
+	s.click("Cancel")
+
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(img, img.Bounds(), image.NewUniform(brick), image.Point{}, draw.Src)
+	var file bytes.Buffer
+	if err := png.Encode(&file, img); err != nil {
+		t.Fatal(err)
+	}
+	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(file.Bytes())), nil }
+	s.click("Skins")
+	s.click("Add a skin")
+	s.waitFor("the skin", func() bool { return a.skins.model != nil })
+	settle()
+	s.save(out, "m-skins")
+	s.click("Discover")
+	s.waitFor("results", func() bool { return len(a.discover.hits) > 0 && len(a.discover.groups[a.discover.shelf(a)]) > 0 })
+	a.discover.hits[0].click.Click()
+	s.frame()
+	s.waitFor("project versions", func() bool { return a.discover.project != nil && !a.discover.versionsBusy })
+	settle()
+	s.save(out, "m-discover")
+	s.click("Settings")
+	settle()
+	s.save(out, "m-settings")
+	a.prefs.section.clicks[1].Click()
+	s.frame()
+	settle()
+	s.save(out, "m-settings-panel")
+	s.size = image.Pt(960, 620)
+	s.click("Instances")
+	settle()
+	s.save(out, "m-small")
+	a.settings.Tabs, a.settings.Panel, a.settings.Tiles = "left", "right", "large"
+	s.size = image.Pt(1280, 800)
+	settle()
+	s.save(out, "m-side")
+}
+
 func TestSnapshot(t *testing.T) {
 	out := os.Getenv("TEQUILA_SNAPSHOT")
 	if out == "" {
@@ -643,20 +783,7 @@ func TestSnapshot(t *testing.T) {
 	s.save(out, "2-create")
 	s.click("Cancel")
 
-	for i, in := range []core.Instance{
-		{Name: "Cobblemon with friends", Loader: core.Fabric, GameVersion: "1.21.1", Scene: "meadow"},
-		{Name: "All the Mods 10", Loader: core.NeoForge, GameVersion: "1.21.1", Scene: "isles"},
-		{Name: "Vanilla", Loader: core.Vanilla, GameVersion: "26.4.1", Scene: "agave"},
-		{Name: "Create: Above and Beyond, my long winter world", Loader: core.Forge, GameVersion: "1.16.5", Scene: "frost"},
-		{Name: "RLCraft", Loader: core.Forge, GameVersion: "1.12.2", Scene: "ember"},
-		{Name: "Skyblock", Loader: core.Quilt, GameVersion: "1.20.1", Scene: "islands"},
-		{Name: "Better MC", Loader: core.NeoForge, GameVersion: "1.21.1", Scene: "cherry"},
-	} {
-		in.MemoryMB, in.Seed = 4096, uint32(i+2)
-		if _, err := a.dir.CreateInstance(in); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s.seven()
 	a.library.reload(a)
 	s.waitFor("instances", func() bool { return len(a.library.items) == 7 })
 	for i := range 38 { // something to count

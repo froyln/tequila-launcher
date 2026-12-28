@@ -19,14 +19,15 @@ import (
 )
 
 // Colours. The worlds behind the interface bring most of the colour, so the
-// interface itself is obsidian, stone and one gold.
+// interface itself is quiet: dark violet, and gold for one thing at a time.
 var (
+	ground   = rgb(0x110c17) // the window in the minimal design
 	obsidian = rgb(0x191320) // panels, over a world
-	hollow   = rgb(0x0d0912) // slots, inputs, outlines
-	stone    = rgb(0x5b5568) // ordinary buttons
-	pebble   = rgb(0x3a3447) // quiet surfaces, unselected choices
+	hollow   = rgb(0x0d0912) // shading over a world
+	stone    = rgb(0x4a4358) // chosen options, ordinary buttons, hovering
+	pebble   = rgb(0x2b2535) // fields, quiet surfaces
 	white    = rgb(0xffffff)
-	mist     = rgb(0xcfc8dc) // secondary text
+	mist     = rgb(0xb4adc2) // secondary text
 	gold     = rgb(0xffbe3b) // the main action, selection
 	umber    = rgb(0x331a05) // text on gold
 	brick    = rgb(0xb93a34) // destructive buttons
@@ -41,16 +42,16 @@ type accent struct {
 
 var accents = []accent{
 	{"", "Gold", rgb(0xffbe3b)}, {"emerald", "Emerald", rgb(0x4fe07f)}, {"diamond", "Diamond", rgb(0x62e0e8)},
-	{"amethyst", "Amethyst", rgb(0xc9a0ff)}, {"redstone", "Redstone", rgb(0xff7d6b)},
+	{"amethyst", "Amethyst", rgb(0xc9a0ff)}, {"redstone", "Redstone", rgb(0xff7d6b)}, {"lime", "Lime", rgb(0x93dc5c)},
 }
 
-// Text sizes. Headings use the pixel face, everything else is Barlow.
+// Text sizes.
 const (
 	small   = unit.Sp(13)
 	body    = unit.Sp(15)
-	label   = unit.Sp(20) // pixel face: buttons, tabs, field names
-	heading = unit.Sp(26) // pixel face: card and panel titles
-	title   = unit.Sp(40) // pixel face: page titles
+	label   = unit.Sp(15) // buttons, field names
+	heading = unit.Sp(19) // panel titles
+	title   = unit.Sp(26) // page titles
 )
 
 const (
@@ -58,8 +59,7 @@ const (
 	medium  = font.Medium
 )
 
-// px is the size of one interface pixel. Bevels, notches, icons and shadows
-// are all built from it.
+// px is the width of lines.
 const px = unit.Dp(2)
 
 func rgb(v uint32) color.NRGBA {
@@ -95,7 +95,7 @@ type theme struct {
 
 func newTheme() (*theme, error) {
 	var faces []font.FontFace
-	for _, name := range []string{"Barlow-Regular", "Barlow-Medium", "Jersey15-Regular"} {
+	for _, name := range []string{"Barlow-Regular", "Barlow-Medium"} {
 		data, err := fontFiles.ReadFile("fonts/" + name + ".ttf")
 		if err != nil {
 			return nil, err
@@ -125,38 +125,16 @@ func (t *theme) lines(n int, size unit.Sp, w font.Weight, c color.NRGBA, s strin
 	}
 }
 
-// lit is text for use directly on a picture. The shadow keeps it readable.
-func (t *theme) lit(size unit.Sp, c color.NRGBA, s string) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		for _, d := range []image.Point{{X: 1, Y: 1}, {X: 0, Y: 2}} {
-			off := op.Offset(image.Pt(d.X*gtx.Dp(1), d.Y*gtx.Dp(1))).Push(gtx.Ops)
-			t.text(size, medium, alpha(hollow, 0xc0), s)(gtx)
-			off.Pop()
-		}
-		return t.text(size, medium, c, s)(gtx)
-	}
+// strong returns a widget drawing one line for names, titles and buttons.
+func (t *theme) strong(size unit.Sp, c color.NRGBA, s string) layout.Widget {
+	return t.strongs(text.Start, 1, size, c, s)
 }
 
-// pixel returns a widget drawing one line in the pixel face.
-func (t *theme) pixel(size unit.Sp, c color.NRGBA, s string) layout.Widget {
-	return t.pixels(1, size, c, s)
-}
-
-// pixels is pixel with up to n lines. Light text gets a hard shadow, which
-// keeps it readable on top of a world.
-func (t *theme) pixels(n int, size unit.Sp, c color.NRGBA, s string) layout.Widget {
+// strongs is strong with up to n lines.
+func (t *theme) strongs(to text.Alignment, n int, size unit.Sp, c color.NRGBA, s string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		draw := func(gtx layout.Context, c color.NRGBA) layout.Dimensions {
-			l := widget.Label{MaxLines: n, LineHeightScale: 0.86}
-			return l.Layout(gtx, t.shaper, font.Font{Typeface: "Jersey 15"}, size, s, brush(gtx, c))
-		}
-		if c != umber && c.A > 0 {
-			d := max(gtx.Sp(size)/16, 1)
-			off := op.Offset(image.Pt(d, d)).Push(gtx.Ops)
-			draw(gtx, alpha(hollow, 0xb0))
-			off.Pop()
-		}
-		return draw(gtx, c)
+		l := widget.Label{Alignment: to, MaxLines: n, LineHeightScale: 1.2}
+		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: medium}, size, s, brush(gtx, c))
 	}
 }
 
@@ -164,8 +142,9 @@ func (t *theme) pixels(n int, size unit.Sp, c color.NRGBA, s string) layout.Widg
 func (t *theme) list(gtx layout.Context, l *widget.List, n int, el layout.ListElement) layout.Dimensions {
 	l.Axis = layout.Vertical
 	s := material.List(&t.scroll, l)
-	s.Indicator.CornerRadius = 0
-	s.Indicator.MinorWidth = 3 * px
+	s.Indicator.CornerRadius = 3
+	s.Indicator.MinorWidth = 6
+	s.Indicator.Color = stone
 	return s.Layout(gtx, n, el)
 }
 
@@ -179,56 +158,43 @@ func fill(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
 	paint.FillShape(gtx.Ops, c, clip.Rect(r).Op())
 }
 
-// notched is a rectangle with one interface pixel missing from each corner.
-func notched(gtx layout.Context, r image.Rectangle) clip.Op {
-	n := float32(gtx.Dp(px))
-	x0, y0, x1, y1 := float32(r.Min.X), float32(r.Min.Y), float32(r.Max.X), float32(r.Max.Y)
-	var p clip.Path
-	p.Begin(gtx.Ops)
-	p.MoveTo(f32.Pt(x0+n, y0))
-	for _, q := range []f32.Point{
-		{X: x1 - n, Y: y0}, {X: x1 - n, Y: y0 + n}, {X: x1, Y: y0 + n},
-		{X: x1, Y: y1 - n}, {X: x1 - n, Y: y1 - n}, {X: x1 - n, Y: y1},
-		{X: x0 + n, Y: y1}, {X: x0 + n, Y: y1 - n}, {X: x0, Y: y1 - n},
-		{X: x0, Y: y0 + n}, {X: x0 + n, Y: y0 + n},
-	} {
-		p.LineTo(q)
+// radius is how round something is: controls a little, larger things more.
+func radius(gtx layout.Context, size image.Point) int {
+	r := gtx.Dp(12)
+	if size.Y <= gtx.Dp(60) {
+		r = gtx.Dp(8)
 	}
-	p.Close()
-	return clip.Outline{Path: p.End()}.Op()
+	return min(r, size.X/2, size.Y/2)
 }
 
-// frame draws a square border just inside r.
-func frame(gtx layout.Context, c color.NRGBA, r image.Rectangle, w int) {
-	fill(gtx, c, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+w))
-	fill(gtx, c, image.Rect(r.Min.X, r.Max.Y-w, r.Max.X, r.Max.Y))
-	fill(gtx, c, image.Rect(r.Min.X, r.Min.Y+w, r.Min.X+w, r.Max.Y-w))
-	fill(gtx, c, image.Rect(r.Max.X-w, r.Min.Y+w, r.Max.X, r.Max.Y-w))
+// rounded is the shape of controls, cards and pictures.
+func rounded(gtx layout.Context, r image.Rectangle) clip.Op {
+	return clip.UniformRRect(r, radius(gtx, r.Size())).Op(gtx.Ops)
 }
 
-// bevel draws a raised block, or a pushed-in one, with a dark outline.
-func bevel(gtx layout.Context, c color.NRGBA, size image.Point, pressed bool) {
+// sheet fills a rounded rectangle.
+func sheet(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
+	paint.FillShape(gtx.Ops, c, rounded(gtx, r))
+}
+
+// frame draws a rounded border just inside r. It marks what is selected or
+// has the keyboard. Nothing else has a border.
+func frame(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
 	w := gtx.Dp(px)
-	paint.FillShape(gtx.Ops, hollow, notched(gtx, image.Rectangle{Max: size}))
-	in := image.Rectangle{Max: size}.Inset(w)
-	fill(gtx, c, in)
-	light, dark := shift(c, 0.35), shift(c, -0.35)
-	if pressed {
-		light, dark = dark, c
-	}
-	fill(gtx, light, image.Rect(in.Min.X, in.Min.Y, in.Max.X, in.Min.Y+w))
-	fill(gtx, light, image.Rect(in.Min.X, in.Min.Y, in.Min.X+w, in.Max.Y))
-	fill(gtx, dark, image.Rect(in.Min.X, in.Max.Y-2*w, in.Max.X, in.Max.Y))
-	fill(gtx, dark, image.Rect(in.Max.X-w, in.Min.Y+w, in.Max.X, in.Max.Y))
+	path := clip.UniformRRect(r.Inset(w/2), max(radius(gtx, r.Size())-w/2, 0)).Path(gtx.Ops)
+	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: path, Width: float32(w)}.Op())
 }
 
 // panel draws w on a dark sheet that lets a little of the world through.
 func panel(gtx layout.Context, w layout.Widget) layout.Dimensions {
-	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		size := gtx.Constraints.Min
-		paint.FillShape(gtx.Ops, alpha(obsidian, 0xf5), notched(gtx, image.Rectangle{Max: size}))
-		return layout.Dimensions{Size: size}
-	}, w)
+	m := op.Record(gtx.Ops)
+	d := w(gtx)
+	call := m.Stop()
+	r := image.Rectangle{Max: d.Size}
+	defer rounded(gtx, r).Push(gtx.Ops).Pop()
+	fill(gtx, alpha(obsidian, 0xf5), r)
+	call.Add(gtx.Ops)
+	return d
 }
 
 // fade fills r with a colour that disappears between two points.

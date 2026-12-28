@@ -29,13 +29,13 @@ type prefs struct {
 	section choice
 	list    widget.List
 
-	tabs, tiles, scale, accent, plain choice
-	side, width, picture              choice
-	loader, source                    choice
-	animate, gifs, snapshots          clickable
-	choose                            clickable
-	parts                             [9]clickable
-	memory                            stepper
+	design, tabs, tiles, scale, accent, plain choice
+	side, width, picture                      choice
+	loader, source                            choice
+	animate, gifs, snapshots                  clickable
+	choose                                    clickable
+	parts                                     [9]clickable
+	memory                                    stepper
 
 	key            widget.Editor
 	keySet         bool
@@ -70,6 +70,8 @@ func (p *prefs) options(a *App) []option {
 	var list []option
 	switch p.section.index {
 	case sectionLook:
+		list = add(list, "Design", "Worlds fills the window with pictures. Minimal has small ones on a plain background.", &p.design, &s.Design,
+			[]string{"worlds", "minimal"}, []string{"Worlds", "Minimal"})
 		list = add(list, "Tabs", "Where the main navigation goes.", &p.tabs, &s.Tabs,
 			[]string{"left", "top", "right"}, []string{"Left", "Top", "Right"})
 		list = add(list, "Instance size", "Smaller ones show more at once.", &p.tiles, &s.Tiles,
@@ -82,6 +84,9 @@ func (p *prefs) options(a *App) []option {
 			ids, names = append(ids, c.id), append(names, c.name)
 		}
 		list = add(list, "Colour", "For buttons and whatever is selected.", &p.accent, &s.Accent, ids, names)
+		if a.minimal() {
+			break // always plain
+		}
 		list = append(list, option{"Background", "What lies behind the pages.", &p.plain,
 			[]string{"false", "true"}, []string{"Blurred world", "Plain"},
 			func() string { return strconv.FormatBool(s.Plain) }, func(v string) { s.Plain = v == "true" }})
@@ -251,10 +256,10 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			return row(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					if detail == "" {
-						return t.pixel(24, white, name)(gtx)
+						return t.strong(17, white, name)(gtx)
 					}
 					return column(gtx,
-						layout.Rigid(t.pixel(24, white, name)), gap(2),
+						layout.Rigid(t.strong(17, white, name)), gap(2),
 						layout.Rigid(t.lines(0, body, regular, mist, detail)))
 				}),
 				gap(24), layout.Rigid(control))
@@ -277,7 +282,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		setting("GIFs", "They pause while another window is in front.", check(&p.gifs, !s.Frozen, "Play"))
 		rows = append(rows, pad(11, 24, func(gtx layout.Context) layout.Dimensions {
-			children := []layout.FlexChild{layout.Rigid(t.pixel(24, white, "What it shows")), gap(6)}
+			children := []layout.FlexChild{layout.Rigid(t.strong(17, white, "What it shows")), gap(6)}
 			const cols = 3
 			for i := 0; i < len(panelParts); i += cols {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

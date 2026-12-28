@@ -2,7 +2,6 @@ package ui
 
 import (
 	"image"
-	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -418,7 +418,12 @@ func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
 	)
 }
 
-func tileWidth(size string) unit.Dp {
+// tileWidth is the least width of an instance in the grid.
+func (a *App) tileWidth() unit.Dp {
+	if a.minimal() {
+		return a.iconSize() + 44
+	}
+	size := a.settings.Tiles
 	switch size {
 	case "small":
 		return 124
@@ -436,7 +441,7 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 		})
 	}
 	space := gtx.Dp(12)
-	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(tileWidth(a.settings.Tiles))+space), 1)
+	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(a.tileWidth())+space), 1)
 	w := gtx.Constraints.Max.X/cols - space // leaves room before the scrollbar
 	l.arrange(cols, a.settings.Collapsed)
 	if len(l.lines) == 0 {
@@ -477,62 +482,67 @@ func (l *library) heading(gtx layout.Context, a *App, ln line) layout.Dimensions
 	if slices.Contains(a.settings.Collapsed, ln.group) {
 		arrow = &iconClosed
 	}
-	fg := rgb(0xe6e0ef)
+	fg := mist
 	if c.Hovered() {
 		fg = white
 	}
 	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return c.layout(gtx, "Group "+name, pad(4, 0, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(arrow.layout(12, gold)), gap(10),
-				layout.Rigid(t.pixel(24, fg, name)), gap(10),
-				layout.Rigid(t.lit(small, mist, strconv.Itoa(ln.count))), gap(12))
+			return row(gtx, layout.Rigid(arrow.layout(18, mist)), gap(10),
+				layout.Rigid(t.strong(17, fg, name)), gap(10),
+				layout.Rigid(t.text(small, medium, mist, strconv.Itoa(ln.count))), gap(12))
 		}))
 	})
 }
 
 func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
+	if a.minimal() {
+		return l.iconTile(gtx, a, it)
+	}
 	t := a.theme
 	chosen := it.ID == l.selected
 	return it.click.layout(gtx, it.Name, func(gtx layout.Context) layout.Dimensions {
 		semantic.SelectedOp(chosen).Add(gtx.Ops)
-		m := op.Record(gtx.Ops)
+		size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.X*9/16)
+		a.instancePicture(gtx, it, size, chosen)
+		off := op.Offset(image.Pt(gtx.Dp(2), size.Y+gtx.Dp(8))).Push(gtx.Ops)
+		gtx.Constraints.Max.X -= gtx.Dp(4)
+		gtx.Constraints.Min = image.Point{}
 		d := column(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.X/2)
-				if it.Picture != "" {
-					if p, bad := a.own(it.Picture); p != nil {
-						return cover(gtx, p.img, size)
-					} else if !bad {
-						return layout.Dimensions{Size: size}
-					}
-				}
-				if p := a.thumb(it.world, true); p != nil {
-					return cover(gtx, p.img, size)
-				}
-				return layout.Dimensions{Size: size}
-			}),
-			layout.Rigid(pad(5, 9, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx,
-					layout.Rigid(t.pixel(label, white, it.Name)),
-					layout.Rigid(t.text(small, regular, mist, describe(it.Instance))))
-			})),
-		)
-		call := m.Stop()
-		box := image.Rectangle{Max: d.Size}
-		face, edge, thick := obsidian, hollow, gtx.Dp(px)
-		if it.click.Hovered() {
-			face, edge = pebble, stone
-		}
-		if chosen {
-			face, edge, thick = pebble, gold, 2*thick
-		}
-		fill(gtx, face, box)
-		call.Add(gtx.Ops)
-		frame(gtx, edge, box, thick)
+			layout.Rigid(t.strong(label, white, it.Name)),
+			layout.Rigid(t.text(small, regular, mist, describe(it.Instance))))
+		off.Pop()
+		box := image.Rect(0, 0, size.X, size.Y+d.Size.Y+gtx.Dp(12))
 		defer clip.Rect(box).Push(gtx.Ops).Pop()
 		event.Op(gtx.Ops, &it.right)
-		return d
+		return layout.Dimensions{Size: box.Max}
 	})
+}
+
+// instancePicture draws the picture of an instance in a rounded shape.
+func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.Point, chosen bool) {
+	r := image.Rectangle{Max: size}
+	defer rounded(gtx, r).Push(gtx.Ops).Pop()
+	fill(gtx, pebble, r)
+	p, focus := (*picture)(nil), float32(0.5)
+	bad := it.Picture == ""
+	if !bad {
+		p, bad = a.own(it.Picture)
+	}
+	if bad {
+		p = a.thumb(it.world, true)
+		if size.X < size.Y*3/2 {
+			focus = landmark // a narrow part should have the building
+		}
+	}
+	if p != nil {
+		coverAt(gtx, p.img, size, focus)
+	}
+	if chosen {
+		frame(gtx, gold, r)
+	} else if it.click.Hovered() {
+		fill(gtx, alpha(white, 0x18), r)
+	}
 }
 
 // layoutPanel lists the selected instance's details and actions. The backdrop
@@ -549,33 +559,39 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	} else {
 		gtx = gtx.Disabled() // only sliding out
 	}
-	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
+	// The details lie on the lower end of a world, or below a smaller picture.
+	side, lines := layout.S, 3
+	if a.minimal() {
+		side, lines = layout.N, 2
+		defer op.Offset(image.Pt(0, bannerHeight(size))).Push(gtx.Ops).Pop()
+	}
+	side.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
 		do := l.actions(a, it)
 		children := []layout.FlexChild{
-			layout.Rigid(t.pixels(3, 38, white, it.Name)),
-			gap(8),
+			layout.Rigid(t.strongs(text.Start, lines, 26, white, it.Name)),
+			gap(4),
 		}
 		shows := func(id string) bool { return !slices.Contains(a.settings.PanelHide, id) }
-		var facts []layout.FlexChild
-		for _, f := range []struct {
-			id   string
-			icon *icon
-			text string
-		}{
-			{"version", &iconCube, describe(it.Instance)}, {"memory", &iconMemory, memory(it.MemoryMB)},
-			{"mods", &iconJar, plural(it.mods, "mod")}, {"worlds", &iconGlobe, plural(it.saves, "world")},
+		if shows("version") {
+			children = append(children, layout.Rigid(t.text(body, medium, white, describe(it.Instance))))
+		}
+		var facts []string
+		for _, f := range [][2]string{
+			{"memory", memory(it.MemoryMB)}, {"mods", plural(it.mods, "mod")}, {"worlds", plural(it.saves, "world")},
 		} {
-			if shows(f.id) {
-				facts = append(facts, fact(t, f.icon, f.text))
+			if shows(f[0]) {
+				facts = append(facts, f[1])
 			}
 		}
-		for two := range slices.Chunk(facts, 2) {
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row(gtx, two...) }), gap(4))
+		if len(facts) > 0 {
+			line := strings.Join(facts, ", ")
+			line = line[:1] + strings.ToLower(strings.ReplaceAll(line[1:], " GB", "\x00"))
+			children = append(children, layout.Rigid(t.text(small, medium, mist, strings.ReplaceAll(line, "\x00", " GB"))))
 		}
 		children = append(children, gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return l.panel[0].block(gtx, "Play "+it.Name, gold, 9, 30, func(gtx layout.Context) layout.Dimensions {
-					return row(gtx, layout.Rigid(iconPlay.layout(24, umber)), gap(14), layout.Rigid(t.pixel(38, umber, "Play")))
+				return l.panel[0].block(gtx, "Play "+it.Name, gold, 11, 30, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Rigid(iconPlay.layout(26, umber)), gap(6), layout.Rigid(t.strong(19, umber, "Play")))
 				})
 			}),
 			gap(10))
@@ -584,7 +600,7 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 				continue
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.actionRow(gtx, &l.panel[i], do[i], alpha(obsidian, 0xd8))
+				return t.actionRow(gtx, &l.panel[i], do[i])
 			}))
 		}
 		return column(gtx, children...)
@@ -606,7 +622,7 @@ func (l *library) layoutMenu(gtx layout.Context, a *App, it *instanceItem) layou
 		children := make([]layout.FlexChild, len(do))
 		for i := range do {
 			children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.theme.actionRow(gtx, &l.menu[i], do[i], obsidian)
+				return a.theme.actionRow(gtx, &l.menu[i], do[i])
 			})
 		}
 		return column(gtx, children...)
@@ -614,19 +630,22 @@ func (l *library) layoutMenu(gtx layout.Context, a *App, it *instanceItem) layou
 }
 
 // actionRow draws an action as an icon, its name and its keyboard shortcut.
-func (t *theme) actionRow(gtx layout.Context, c *clickable, do action, face color.NRGBA) layout.Dimensions {
+func (t *theme) actionRow(gtx layout.Context, c *clickable, do action) layout.Dimensions {
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	return c.layout(gtx, do.name, func(gtx layout.Context) layout.Dimensions {
 		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if c.Hovered() {
-				face = stone
+				sheet(gtx, alpha(white, 0x12), image.Rectangle{Max: gtx.Constraints.Min})
 			}
-			fill(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
 			return layout.Dimensions{Size: gtx.Constraints.Min}
-		}, pad(7, 14, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(do.icon.layout(12, gold)), gap(14),
-				layout.Flexed(1, t.pixel(label, white, do.name)),
-				layout.Rigid(t.text(small, regular, mist, do.keys)))
+		}, pad(7, 10, func(gtx layout.Context) layout.Dimensions {
+			keys := "" // only when it helps, so that the list stays easy to read
+			if c.Hovered() {
+				keys = do.keys
+			}
+			return row(gtx, layout.Rigid(do.icon.layout(18, mist)), gap(12),
+				layout.Flexed(1, t.strong(label, white, do.name)),
+				layout.Rigid(t.text(small, regular, mist, keys)))
 		}))
 	})
 }
@@ -640,13 +659,6 @@ func describe(in core.Instance) string {
 
 func memory(mb int) string {
 	return strconv.FormatFloat(float64(mb)/1024, 'f', -1, 64) + " GB"
-}
-
-// fact is a small icon with a few words. Facts share a row equally.
-func fact(t *theme, ic *icon, s string) layout.FlexChild {
-	return layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-		return row(gtx, layout.Rigid(ic.layout(12, gold)), gap(8), layout.Flexed(1, t.lit(16, white, s)))
-	})
 }
 
 func plural(n int, noun string) string {

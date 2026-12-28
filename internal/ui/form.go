@@ -13,6 +13,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -251,10 +252,14 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 		head, done = "Edit instance", "Save changes"
 	}
 	size := gtx.Constraints.Max
-	layout.Inset{Top: 8, Left: 24, Bottom: 24}.Layout(gtx, width(560, func(gtx layout.Context) layout.Dimensions {
+	left := unit.Dp(24)
+	if f.app.minimal() { // in the middle, as there is no world to see beside it
+		left = max(left, (gtx.Metric.PxToDp(size.X)-560)/2)
+	}
+	layout.Inset{Top: 8, Left: left, Bottom: 24}.Layout(gtx, width(560, func(gtx layout.Context) layout.Dimensions {
 		return panel(gtx, pad(18, 22, func(gtx layout.Context) layout.Dimensions {
 			return column(gtx,
-				layout.Rigid(t.pixel(title, white, head)),
+				layout.Rigid(t.strong(title, white, head)),
 				gap(10),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					hint := "Name"
@@ -273,7 +278,7 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 					if f.picture != "" {
 						name = "Your picture"
 					}
-					return row(gtx, layout.Flexed(1, t.pixel(label, white, name)),
+					return row(gtx, layout.Flexed(1, t.strong(label, white, name)),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return t.button(gtx, &f.own, stone, &iconPicture, "Picture or GIF")
 						}), gap(6),
@@ -285,8 +290,8 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(f.worlds),
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return row(gtx, layout.Flexed(1, t.pixel(label, white, "Mod loader")),
-						layout.Rigid(width(156, t.pixel(label, white, "Memory"))))
+					return row(gtx, layout.Flexed(1, t.strong(label, white, "Mod loader")),
+						layout.Rigid(width(156, t.strong(label, white, "Memory"))))
 				}),
 				gap(6),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -340,9 +345,9 @@ func (f *instanceForm) groupPicks(gtx layout.Context) layout.Dimensions {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				face, fg := pebble, mist
 				if strings.TrimSpace(f.group.Text()) == g {
-					face, fg = gold, umber
+					face, fg = stone, white
 				}
-				return f.picks[i].block(gtx, "Group "+g, face, 2, 10, t.pixel(18, fg, g))
+				return f.picks[i].block(gtx, "Group "+g, face, 2, 10, t.strong(14, fg, g))
 			}))
 		}
 		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(4)}.Layout(gtx, children...)
@@ -360,17 +365,16 @@ func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
 			return c.layout(gtx, scene.All[i].Name, func(gtx layout.Context) layout.Dimensions {
 				chosen := i == f.scene && f.picture == ""
 				semantic.SelectedOp(chosen).Add(gtx.Ops)
+				defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 				fill(gtx, hollow, image.Rectangle{Max: size})
 				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
 					coverAt(gtx, p.img, size, landmark)
 				}
-				edge, w := hollow, gtx.Dp(px)
 				if chosen {
-					edge, w = gold, 2*w
+					frame(gtx, gold, image.Rectangle{Max: size})
 				} else if c.Hovered() {
-					edge = white
+					frame(gtx, mist, image.Rectangle{Max: size})
 				}
-				frame(gtx, edge, image.Rectangle{Max: size}, w)
 				return layout.Dimensions{Size: size}
 			})
 		})
@@ -398,10 +402,9 @@ func (f *instanceForm) versions(gtx layout.Context) layout.Dimensions {
 			return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				r := image.Rectangle{Max: gtx.Constraints.Min}
 				if v.ID == f.version {
-					fill(gtx, stone, r)
-					fill(gtx, gold, image.Rect(0, 0, gtx.Dp(2*px), r.Max.Y))
+					sheet(gtx, stone, r)
 				} else if v.click.Hovered() {
-					fill(gtx, pebble, r)
+					sheet(gtx, pebble, r)
 				}
 				return layout.Dimensions{Size: r.Max}
 			}, pad(6, 14, func(gtx layout.Context) layout.Dimensions {

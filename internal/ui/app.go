@@ -22,6 +22,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
@@ -453,6 +454,9 @@ func (a *App) see(s sight) scenery {
 			return scenery{picture: p, focus: 0.5}
 		}
 	}
+	if a.minimal() {
+		return scenery{picture: a.small(s.world, s.keep), focus: landmark}
+	}
 	return scenery{picture: a.view(s.world, s.keep), focus: landmark}
 }
 
@@ -481,16 +485,22 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 	// The form shows it everywhere, other pages only in their panel. The rest of
 	// the window just hints at it.
 	all := image.Rectangle{Max: size}
-	if a.page == pageForm {
+	column := sharp
+	if a.minimal() { // only a picture at the top of an instance's panel
+		sharp.Max.Y = sharp.Min.Y + bannerHeight(sharp.Size())
+		if a.page == pageForm || a.page == pageSkins {
+			sharp = image.Rectangle{}
+		}
+	} else if a.page == pageForm {
 		sharp = all
 	}
 	draw := func(v scenery) {
 		if v.picture == nil {
 			return
 		}
-		if sharp != all && !a.settings.Plain {
+		if sharp != all && !a.settings.Plain && !a.minimal() {
 			cover(gtx, v.soft, size)
-			fill(gtx, alpha(hollow, 0x98), all)
+			fill(gtx, alpha(hollow, 0xef), all)
 		}
 		if !sharp.Empty() {
 			defer clip.Rect(bounds).Push(gtx.Ops).Pop()
@@ -507,7 +517,12 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 			coverAt(gtx, img, sharp.Size(), focus)
 		}
 	}
-	fill(gtx, obsidian, all)
+	if a.minimal() {
+		fill(gtx, ground, all)
+		fill(gtx, obsidian, column.Intersect(bounds))
+	} else {
+		fill(gtx, obsidian, all)
+	}
 	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 && !calm(gtx) {
 		draw(b.old)
 		o := paint.PushOpacity(gtx.Ops, t)
@@ -518,12 +533,12 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 		b.old = scenery{}
 		draw(b.now)
 	}
+	if a.minimal() {
+		return
+	}
 	if !sharp.Empty() && sharp != all { // dark behind the details
 		edge := clip.Rect(bounds).Push(gtx.Ops)
-		fade(gtx, alpha(hollow, 0xf0), sharp, image.Pt(0, size.Y-gtx.Dp(250)), image.Pt(0, size.Y-gtx.Dp(480)))
-		w := gtx.Dp(px)
-		fill(gtx, hollow, image.Rect(sharp.Min.X-w, 0, sharp.Min.X, size.Y))
-		fill(gtx, hollow, image.Rect(sharp.Max.X, 0, sharp.Max.X+w, size.Y))
+		fade(gtx, alpha(hollow, 0xf0), sharp, image.Pt(0, size.Y-gtx.Dp(290)), image.Pt(0, size.Y-gtx.Dp(560)))
 		edge.Pop()
 	}
 	if a.settings.Tabs == "top" && !(a.settings.Plain && sharp != all) {
@@ -533,7 +548,7 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp, bounds image.Rectangle) 
 			if sharp == all { // the form has no panel, so the tabs lie on its world
 				r = all
 			}
-			fade(gtx, alpha(hollow, 0xf0), r, image.Point{}, image.Pt(0, gtx.Dp(110)))
+			fade(gtx, alpha(hollow, 0xf8), r, image.Point{}, image.Pt(0, gtx.Dp(130)))
 			if sharp == all {
 				break
 			}
@@ -570,8 +585,8 @@ func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, acti
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	active = a.page == page(i) || a.page == pageForm && page(i) == pageLibrary
-	fg = rgb(0xe6e0ef)
-	if active || c.Hovered() {
+	fg = mist
+	if active || c.Hovered() || a.page == pageForm && !a.minimal() { // there they lie on a world
 		fg = white
 	}
 	return c, fg, active
@@ -598,25 +613,25 @@ func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 			space := func(d unit.Dp) layout.FlexChild { return put(layout.Spacer{Width: d}.Layout) }
 			var mark image.Rectangle
 			children := []layout.FlexChild{
-				put(iconAgave.layout(36, gold)), space(10),
+				put(agave(28, gold)), space(8),
 			}
 			if window >= gtx.Dp(1100) { // a small window needs the room for the tabs
-				children = append(children, put(t.pixel(34, white, "Tequila")), space(24))
+				children = append(children, put(t.strong(21, white, "Tequila")), space(24))
 			}
 			for i := range a.tabs {
 				children = append(children, put(func(gtx layout.Context) layout.Dimensions {
 					c, fg, active := a.tab(gtx, i)
-					d := c.layout(gtx, tabs[i].name, pad(10, 12, t.pixel(24, fg, tabs[i].name)))
+					d := c.layout(gtx, tabs[i].name, pad(10, 12, t.strong(17, fg, tabs[i].name)))
 					if active {
 						in := gtx.Dp(12)
-						mark = image.Rect(x+in, d.Size.Y-gtx.Dp(2*px), x+d.Size.X-in, d.Size.Y)
+						mark = image.Rect(x+in, d.Size.Y-gtx.Dp(3), x+d.Size.X-in, d.Size.Y)
 					}
 					return d
 				}))
 			}
 			d := row(gtx, children...)
 			left, right := a.marks[0].to(gtx, float32(mark.Min.X), 20), a.marks[1].to(gtx, float32(mark.Max.X), 20)
-			fill(gtx, gold, image.Rect(int(left), mark.Min.Y, int(right), mark.Max.Y))
+			sheet(gtx, gold, image.Rect(int(left), mark.Min.Y, int(right), mark.Max.Y))
 			return d
 		})
 	})
@@ -631,14 +646,14 @@ func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
 	head := gtx
 	defer op.Offset(image.Point{}).Push(gtx.Ops).Pop()
 	pad(18, 18, func(gtx layout.Context) layout.Dimensions {
-		return row(gtx, layout.Rigid(iconAgave.layout(36, gold)), gap(10), layout.Rigid(t.pixel(32, white, "Tequila")))
+		return row(gtx, layout.Rigid(agave(28, gold)), gap(10), layout.Rigid(t.strong(21, white, "Tequila")))
 	})(head)
 	mark := y
 	for i := range a.tabs {
 		c, fg, active := a.tab(gtx, i)
 		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 		d := c.layout(gtx, tabs[i].name, pad(10, 20, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(tabs[i].icon.layout(18, gold)), gap(14), layout.Flexed(1, t.pixel(24, fg, tabs[i].name)))
+			return row(gtx, layout.Rigid(tabs[i].icon.layout(20, fg)), gap(14), layout.Flexed(1, t.strong(17, fg, tabs[i].name)))
 		}))
 		off.Pop()
 		if active {
@@ -647,7 +662,8 @@ func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
 		y += d.Size.Y
 	}
 	at := int(a.marks[2].to(gtx, float32(mark), 20))
-	fill(gtx, gold, image.Rect(0, at, gtx.Dp(2*px), at+(y-gtx.Dp(80))/len(a.tabs)))
+	tall := (y - gtx.Dp(80)) / len(a.tabs)
+	sheet(gtx, gold, image.Rect(0, at+tall/4, gtx.Dp(3), at+tall-tall/4))
 	return layout.Dimensions{Size: size}
 }
 
@@ -689,9 +705,9 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	}
 	y := n.slide.to(gtx, target, 11)
 
-	mark, ic := gold, &iconAgave
+	mark := agave(24, gold)
 	if n.bad {
-		mark, ic = blush, &iconClose
+		mark = iconClose.layout(24, blush)
 	}
 	w := gtx.Dp(360)
 	window := gtx.Constraints.Max
@@ -703,10 +719,10 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	m := op.Record(gtx.Ops)
 	d := n.close.layout(gtx, "Dismiss message", func(gtx layout.Context) layout.Dimensions {
 		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			bevel(gtx, obsidian, gtx.Constraints.Min, false)
+			sheet(gtx, pebble, image.Rectangle{Max: gtx.Constraints.Min})
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		}, pad(14, 16, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(ic.layout(24, mark)), gap(14),
+			return row(gtx, layout.Rigid(mark), gap(14),
 				layout.Flexed(1, t.lines(5, body, medium, white, n.text)))
 		}))
 	})
@@ -714,6 +730,9 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	defer op.Offset(image.Pt(right-w, window.Y-d.Size.Y-gtx.Dp(20)+int(y))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
 }
+
+// dialogFace is a little lighter than what lies behind dialogs and menus.
+var dialogFace = rgb(0x241e2d)
 
 // showModal opens a dialog in the middle of the window.
 func (a *App) showModal(w layout.Widget) {
@@ -744,11 +763,11 @@ func (a *App) pickFrom(names []string, chosen int, do func(i int)) {
 		gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(400))
 		return width(230, func(gtx layout.Context) layout.Dimensions {
 			return a.theme.list(gtx, list, len(names), func(gtx layout.Context, i int) layout.Dimensions {
-				mark := icon{}
+				mark := new(icon) // empty
 				if i == chosen {
-					mark = iconCheck
+					mark = &iconCheck
 				}
-				return a.theme.actionRow(gtx, &clicks[i], action{name: names[i], icon: &mark}, obsidian)
+				return a.theme.actionRow(gtx, &clicks[i], action{name: names[i], icon: mark})
 			})
 		})(gtx)
 	})
@@ -776,7 +795,7 @@ func (a *App) layoutModal(gtx layout.Context) {
 	area.Pop()
 	window, inset := gtx.Constraints.Max, unit.Dp(24)
 	if a.modalAt != nil {
-		inset = px
+		inset = 6
 	} else {
 		paint.Fill(gtx.Ops, alpha(hollow, 0xb0))
 	}
@@ -790,7 +809,7 @@ func (a *App) layoutModal(gtx layout.Context) {
 	}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	grown := op.Record(gtx.Ops)
-	bevel(gtx, obsidian, d.Size, false)
+	sheet(gtx, dialogFace, image.Rectangle{Max: d.Size})
 	// The dialog has its own area so that clicks on it stay inside.
 	inside := clip.Rect{Max: d.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.modalArea.inside)
@@ -818,7 +837,7 @@ func (a *App) dialog(gtx layout.Context, head, detail string, no *clickable, noT
 	t := a.theme
 	return width(420, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
-			layout.Rigid(t.pixels(3, heading, white, head)),
+			layout.Rigid(t.strongs(text.Start, 3, heading, white, head)),
 			gap(8),
 			layout.Rigid(t.lines(0, body, regular, mist, detail)),
 			gap(20),

@@ -486,7 +486,7 @@ func (s *skins) layout(gtx layout.Context, a *App) layout.Dimensions {
 								gap(12))
 						}),
 						gap(6),
-						layout.Rigid(t.lit(small, mist, "Asks Mojang and crafty.gg, which remembers what players have worn.")))
+						layout.Rigid(t.text(small, medium, mist, "Asks Mojang and crafty.gg, which remembers what players have worn.")))
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return s.shelves(gtx, a) }))
@@ -570,7 +570,7 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 	w := gtx.Constraints.Max.X/cols - space
 	var rows []layout.Widget
 	for _, sh := range list {
-		rows = append(rows, pad(4, 0, t.pixel(24, white, sh.name)))
+		rows = append(rows, pad(4, 0, t.strong(17, white, sh.name)))
 		for some := range slices.Chunk(sh.cells, cols) {
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -653,20 +653,19 @@ func (a *App) lookTile(gtx layout.Context, c *clickable, chosen bool, name strin
 		w := gtx.Constraints.Max.X
 		size := image.Pt(w, int(float32(w)*tall))
 		box := image.Rect(0, 0, w, size.Y+gtx.Dp(50))
-		face, edge, thick := obsidian, hollow, gtx.Dp(px)
-		if c.Hovered() {
-			face, edge = pebble, stone
+		face := obsidian
+		if c.Hovered() || chosen {
+			face = pebble
 		}
-		if chosen {
-			face, edge, thick = pebble, gold, 2*thick
-		}
-		fill(gtx, face, box)
+		sheet(gtx, face, box)
 		art(gtx, size)
 		off := op.Offset(image.Pt(gtx.Dp(9), size.Y)).Push(gtx.Ops)
 		gtx.Constraints = layout.Constraints{Max: image.Pt(w-gtx.Dp(18), gtx.Dp(50))}
-		column(gtx, layout.Rigid(a.theme.pixel(label, white, name)), layout.Rigid(note))
+		column(gtx, layout.Rigid(a.theme.strong(label, white, name)), layout.Rigid(note))
 		off.Pop()
-		frame(gtx, edge, box, thick)
+		if chosen {
+			frame(gtx, gold, box)
+		}
 		return layout.Dimensions{Size: box.Max}
 	})
 }
@@ -683,7 +682,7 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	var rows []layout.FlexChild
 	link := func(c *clickable, name string, ic *icon) {
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return t.actionRow(gtx, c, action{name: name, icon: ic}, alpha(obsidian, 0xd8))
+			return t.actionRow(gtx, c, action{name: name, icon: ic})
 		}))
 	}
 	if s.tab.index == tabCapes {
@@ -717,7 +716,7 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx, append([]layout.FlexChild{
-			layout.Rigid(t.pixel(38, white, name)),
+			layout.Rigid(t.strong(26, white, name)),
 			layout.Rigid(t.lines(3, 16, medium, white, about)),
 			gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

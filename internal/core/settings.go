@@ -19,6 +19,8 @@ type Settings struct {
 	// Selected is the instance shown when the launcher opens.
 	Selected string `json:"selected"`
 
+	// Design is the look of everything: "worlds" or "minimal".
+	Design string `json:"design"`
 	// Tabs is where the main navigation goes: "top", "left" or "right".
 	Tabs string `json:"tabs"`
 	// Tiles is the size of instances in the grid: "small", "medium" or "large".
