@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -36,8 +35,7 @@ type library struct {
 	create clickable
 	first  clickable
 	list   widget.List
-	lastAt time.Time // when and where a tile was clicked last
-	lastIn f32.Point
+	lastAt time.Time             // when a tile was clicked last
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
@@ -245,7 +243,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 	for _, it := range l.items {
 		for it.click.Clicked(gtx) {
 			gtx.Execute(key.FocusCmd{}) // so that Enter means Play from here on
-			if l.selected == it.ID && gtx.Now.Sub(l.lastAt) < doubleClick && a.backdrop.mouse == l.lastIn {
+			if l.selected == it.ID && gtx.Now.Sub(l.lastAt) < doubleClick {
 				l.launch(a)
 				l.lastAt = time.Time{} // a third click starts over
 				continue
@@ -255,7 +253,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 				l.openAt = gtx.Now.Add(doubleClick)
 				gtx.Execute(op.InvalidateCmd{At: l.openAt})
 			}
-			l.selected, l.lastAt, l.lastIn = it.ID, gtx.Now, a.backdrop.mouse
+			l.selected, l.lastAt = it.ID, gtx.Now
 		}
 		for {
 			ev, ok := gtx.Event(pointer.Filter{Target: &it.right, Kinds: pointer.Press})
