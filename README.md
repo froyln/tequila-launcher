@@ -4,7 +4,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ![The launcher showing all instances, with the selected one on the right](docs/images/play.jpg)
 
-> **Early development.** You can create and organise instances, install mods, resource packs and shaders, and start the game. Signing in waits for approval by Microsoft and Mojang, so for now the game starts as its demo. Wearing a skin or cape in the game and installing modpacks and data packs are not available yet.
+> **Early development.** You can create and organise instances, install modpacks, mods, resource packs and shaders, and start the game. Signing in waits for approval by Microsoft and Mojang, so for now the game starts as its demo. Wearing a skin or cape in the game and installing data packs are not available yet.
 
 ## Features
 
@@ -19,13 +19,14 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Any version.** Pick from every Minecraft release and snapshot, with Fabric, Quilt, Forge, NeoForge or no mod loader.
 - **Modrinth, CurseForge and FTB.** Search mods, modpacks, resource packs, shaders and data packs. Filter by category, Minecraft version and mod loader, or by what fits one of your instances.
 - **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs and shaders off and on, remove them, or update them all at once.
+- **Modpacks.** Install a pack from Modrinth, CurseForge or FTB and get an instance that is ready to play.
 - **Safe removal.** Deleted instances go to a trash folder, so a misclick does not cost you a world.
 - **Portable if you want it.** Keep all launcher data in any folder you choose.
 
 ## Planned
 
 - Playing with your Microsoft account
-- Modpack and data pack installation
+- Data pack installation
 - Modpack updates that keep your own settings
 - Shared mod files between instances to save disk space
 
@@ -53,8 +54,9 @@ Windows needs nothing else. macOS needs the Xcode command line tools (`xcode-sel
 4. Choose **Play**. The first time takes a while, as the game is downloaded. **Stop** closes a game, and **Log** shows what it wrote.
 5. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.
 6. To add mods, select an instance and choose **Mods and packs**, then **Add mods**. Pick one and choose **Install**. The same page lists what is installed and looks for updates. Mods need an instance with a mod loader.
-7. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
-8. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
+7. For a modpack, choose **Modpacks** in **Discover**, pick one and choose **Install**. It becomes a new instance. If its authors keep some files to their own web page, the launcher tells you which ones and opens the pages.
+8. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
+9. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
 
 ### Keyboard
 

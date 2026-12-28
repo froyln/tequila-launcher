@@ -69,9 +69,8 @@ Three things keep memory low beyond that:
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
-| `internal/mods` | Built | Installing mods, resource packs and shaders with what they need, the list of them, updates |
+| `internal/mods` | Built | Installing modpacks, and mods, resource packs and shaders with what they need. The list of them, updates |
 | `internal/store` | Designed | Mod files shared between instances |
-| `internal/modpack` | Designed | `.mrpack` and CurseForge packs, updates |
 
 A package is added when its first feature is. There are no empty placeholders in the tree.
 
@@ -84,6 +83,7 @@ tequila-launcher/
     sky-factory/
       instance.json        name, versions, loader, memory, world picture
       content.json         where installed mods and packs came from
+      pack.json            the modpack it was made from, with the hash of each file
       minecraft/           the game directory: mods, config, saves, ...
   skins/                   skin files, one PNG each
   capes/                   capes the user chose
@@ -146,6 +146,7 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 | Search | `GET /search` with `facets`, an AND of ORs | Built |
 | Versions of a project | `GET /project/{id}/version` filtered by `loaders` and `game_versions` | Built |
 | One project | `GET /project/{id}`, for the names of dependencies | Built |
+| Titles for the files of a modpack | `GET /versions` and `GET /projects` with many IDs | Built |
 | Identify files on disk | `POST /version_files` with SHA-512 hashes | Designed |
 | Find updates in bulk | `POST /version_files/update` | Designed |
 
@@ -198,9 +199,17 @@ MultiMC and Prism use a metadata server that turns all of these into one compone
 
 ### Modpacks
 
+**Built** in `internal/mods/packs.go`. `InstallPack` reads the pack's index, downloads its files and copies what is inside the archive over them, all in the hidden folder of a new instance. The instance appears when everything is there. If something fails or the player cancels, nothing stays.
+
 An `.mrpack` is a zip holding `modrinth.index.json` (files with paths, hashes, URLs and client/server support, plus game and loader versions) and optional `overrides/` and `client-overrides/` folders copied over the instance in that order. A CurseForge pack has `manifest.json` with project and file IDs, which the API must resolve, and an overrides folder.
 
-Safety rules for both: reject any path that is absolute, contains `..`, or uses a backslash or drive letter; accept only HTTPS URLs; for `.mrpack`, only the hosts Modrinth allows; verify hashes before a file reaches the instance; cap the unpacked size.
+An FTB pack has no archive. The API lists every file with its path, hash and address.
+
+Files without a download address are left out of the installation. `pack.json` remembers them with a link to their page, and the instance shows how many are still missing. Optional files are installed: those of a CurseForge pack turned off, others turned on. Mods that came with a pack are not offered updates of their own, because its author chose versions that go together.
+
+Packs name Forge versions without the Minecraft version in front, so `fullNumber` in `internal/launch` completes them.
+
+Safety rules for all: reject any path that is absolute, contains `..`, or uses a backslash or drive letter; accept only HTTPS URLs; for `.mrpack`, only the hosts Modrinth allows; verify hashes before a file reaches the instance; cap the unpacked size at 4 GB.
 
 ### Updating a modpack without losing settings
 
