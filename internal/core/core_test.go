@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -226,5 +227,24 @@ func TestMemory(t *testing.T) {
 	}
 	if n := MemoryLimit(); n < MinMemory || n > MaxMemory {
 		t.Errorf("the limit is %d MB", n)
+	}
+}
+
+func TestLeftovers(t *testing.T) {
+	d := Dir(t.TempDir())
+	old, young, real := filepath.Join(d.Instances(), ".new-1"), filepath.Join(d.Instances(), ".new-2"), filepath.Join(d.Instances(), "real")
+	for _, p := range []string{old, young, real} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-48 * time.Hour)
+	if err := errors.Join(os.Chtimes(old, past, past), os.Chtimes(real, past, past)); err != nil {
+		t.Fatal(err)
+	}
+	d.Leftovers()
+	left, _ := os.ReadDir(d.Instances())
+	if len(left) != 2 || left[0].Name() != ".new-2" || left[1].Name() != "real" {
+		t.Errorf("left %v", left)
 	}
 }

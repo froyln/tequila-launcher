@@ -93,7 +93,7 @@ func (in *Instance) tidy() error {
 // CreateInstance stores a new instance and its empty game folder. It fills in
 // the ID, format and creation time.
 func (d Dir) CreateInstance(in Instance) (Instance, error) {
-	return d.addInstance(in, func(game string) error {
+	return d.BuildInstance(in, func(game string) error {
 		for _, sub := range []string{"mods", "config", "saves", "resourcepacks", "shaderpacks"} {
 			if err := os.MkdirAll(filepath.Join(game, sub), 0o755); err != nil {
 				return err
@@ -111,13 +111,14 @@ func (d Dir) CopyInstance(in Instance) (Instance, error) {
 	from := d.GameDir(in.ID)
 	in.Name += " copy"
 	in.Played = time.Time{}
-	list, err := os.ReadFile(d.ContentFile(in.ID))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return in, err
-	}
-	return d.addInstance(in, func(game string) error {
-		if list != nil {
-			if err := WriteFile(filepath.Join(filepath.Dir(game), "content.json"), list); err != nil {
+	records := []string{d.ContentFile(in.ID), d.PackFile(in.ID)}
+	return d.BuildInstance(in, func(game string) error {
+		for _, path := range records {
+			data, err := os.ReadFile(path)
+			if err == nil {
+				err = WriteFile(filepath.Join(filepath.Dir(game), filepath.Base(path)), data)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 		}
@@ -125,9 +126,20 @@ func (d Dir) CopyInstance(in Instance) (Instance, error) {
 	})
 }
 
-// addInstance stores an instance in a new folder. The game folder is made by
-// the given function.
-func (d Dir) addInstance(in Instance, makeGame func(dir string) error) (Instance, error) {
+// Leftovers removes what is left of instances whose creation was interrupted.
+// Young ones may still be in the making.
+func (d Dir) Leftovers() {
+	entries, _ := os.ReadDir(d.Instances()) // then there is nothing to remove
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), ".new-") && time.Since(info.ModTime()) > 24*time.Hour {
+			os.RemoveAll(filepath.Join(d.Instances(), e.Name()))
+		}
+	}
+}
+
+// BuildInstance stores an instance in a new folder. The game folder is made by
+// the given function, and the folder around it is only listed when it is done.
+func (d Dir) BuildInstance(in Instance, makeGame func(dir string) error) (Instance, error) {
 	if err := in.tidy(); err != nil {
 		return in, err
 	}
@@ -240,6 +252,9 @@ func (d Dir) Contents(id string) (mods, worlds int) {
 
 // ContentFile lists what the launcher has installed in an instance.
 func (d Dir) ContentFile(id string) string { return filepath.Join(d.InstanceDir(id), "content.json") }
+
+// PackFile tells which modpack an instance was made from.
+func (d Dir) PackFile(id string) string { return filepath.Join(d.InstanceDir(id), "pack.json") }
 
 // checkID makes sure an ID is a single folder name. Anything else could lead
 // out of the data folder.

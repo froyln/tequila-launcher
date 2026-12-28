@@ -49,7 +49,8 @@ type Item struct {
 	Published   time.Time `json:"published,omitzero"`
 	Needs       []string  `json:"needs,omitempty"` // other projects of the same site
 
-	Off bool `json:"-"`
+	Pack bool `json:"pack,omitempty"` // it came with the modpack
+	Off  bool `json:"-"`
 }
 
 // Name is the title, or the name of the file if there is none.
@@ -116,7 +117,7 @@ func List(d core.Dir, id string) ([]Item, error) {
 
 // save writes down where things came from. Files of the user need no entry.
 func save(d core.Dir, id string, list []Item) error {
-	list = slices.DeleteFunc(slices.Clone(list), func(i Item) bool { return i.Project == "" })
+	list = slices.DeleteFunc(slices.Clone(list), func(i Item) bool { return i.Project == "" && !i.Pack })
 	return core.WriteJSON(d.ContentFile(id), list)
 }
 
@@ -186,8 +187,8 @@ func fitting(ctx context.Context, src content.Source, in core.Instance, kind con
 	return nil, nil
 }
 
-// best returns the newest finished version, or else the newest one.
-func best(list []content.Version) content.Version {
+// Best returns the newest finished version, or else the newest one.
+func Best(list []content.Version) content.Version {
 	return list[max(slices.IndexFunc(list, func(v content.Version) bool { return v.Channel == "release" }), 0)]
 }
 
@@ -246,7 +247,7 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 				}
 				return nil, errors.New(text)
 			}
-			chosen := best(list)
+			chosen := Best(list)
 			if i := slices.IndexFunc(list, func(v content.Version) bool { return v.ID == n.pin }); i >= 0 {
 				chosen = list[i]
 			}
@@ -367,7 +368,11 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 		return nil, err
 	}
 	defer os.RemoveAll(incoming)
-	if err := download(ctx, steps, incoming, j); err != nil {
+	var files []download
+	for i, s := range steps {
+		files = append(files, download{s.version.File, filepath.Join(incoming, fmt.Sprint(i))})
+	}
+	if err := get(ctx, files, j); err != nil {
 		return nil, err
 	}
 
@@ -376,11 +381,7 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 		it := Item{Kind: s.kind, File: s.version.File.Name, Site: src.Name(), Project: s.project.ID, Title: s.project.Title,
 			Icon: s.project.Icon, Color: s.project.Color, Page: s.project.Page,
 			Version: s.version.ID, VersionName: s.version.Name, Published: s.version.Published}
-		for _, dep := range s.version.Dependencies {
-			if dep.Required {
-				it.Needs = append(it.Needs, dep.ProjectID)
-			}
-		}
+		it.Needs = needs(s.version)
 		// The old version goes, wherever it came from.
 		have = slices.DeleteFunc(have, func(old Item) bool {
 			if old.Kind != it.Kind || !old.Same(it.Site, it.Project) && old.File != it.File {
@@ -388,7 +389,7 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 			}
 			it.Off = it.Off || old.Off && len(wants) > 0 && wanted(wants, it.Project)
 			drop := os.Remove
-			if old.Project == "" { // it is the user's own
+			if old.Project == "" && !old.Pack { // it is the user's own
 				drop = d.TrashFile
 			}
 			if err2 := drop(old.path(d, in.ID)); err2 != nil && !errors.Is(err2, os.ErrNotExist) {
@@ -411,6 +412,16 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 	return added, wake(d, in.ID, have, added)
 }
 
+// needs lists the projects that a version cannot do without.
+func needs(v content.Version) (list []string) {
+	for _, dep := range v.Dependencies {
+		if dep.Required && dep.ProjectID != "" {
+			list = append(list, dep.ProjectID)
+		}
+	}
+	return list
+}
+
 func wanted(wants []Want, project string) bool {
 	return slices.ContainsFunc(wants, func(w Want) bool { return w.Project.ID == project })
 }
@@ -427,18 +438,28 @@ func wake(d core.Dir, id string, have, added []Item) error {
 	return nil
 }
 
-// download saves the files under their numbers.
-func download(ctx context.Context, steps []step, to string, j *Job) error {
+type download struct {
+	file content.File
+	to   string
+}
+
+// get downloads files, several at a time. The first error ends it.
+func get(ctx context.Context, files []download, j *Job) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	slots := make(chan struct{}, 6)
+	slots := make(chan struct{}, web.Parallel)
 	var wg sync.WaitGroup
-	for i, s := range steps {
+	for _, f := range files {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			break
+		}
 		wg.Go(func() {
-			slots <- struct{}{}
 			defer func() { <-slots }()
-			f := s.version.File
-			if err := web.SaveWith(ctx, f.URL, f.Header, filepath.Join(to, fmt.Sprint(i)), f.SHA1, func(n int64) { j.done.Add(n) }); err != nil {
+			if err := web.SaveWith(ctx, f.file.URL, f.file.Header, f.to, f.file.SHA1, func(n int64) { j.done.Add(n) }); err != nil {
 				cancel(err)
 			}
 		})
@@ -447,7 +468,8 @@ func download(ctx context.Context, steps []step, to string, j *Job) error {
 	return context.Cause(ctx)
 }
 
-// Updates finds newer versions for what is installed. The result has a Want for
+// Updates finds newer versions for what is installed, except for what belongs to
+// a modpack, as its author chose versions that go together. The result has a Want for
 // each, by site. What the sites do not answer for is told in the error, next to
 // what was found.
 func Updates(ctx context.Context, sources []content.Source, in core.Instance, items []Item) (map[string][]Want, error) {
@@ -458,7 +480,7 @@ func Updates(ctx context.Context, sources []content.Source, in core.Instance, it
 	slots := make(chan struct{}, 6)
 	for _, it := range items {
 		at := slices.IndexFunc(sources, func(s content.Source) bool { return s.Name() == it.Site })
-		if at < 0 || it.Project == "" {
+		if at < 0 || it.Project == "" || it.Pack {
 			continue
 		}
 		wg.Go(func() {
@@ -474,7 +496,7 @@ func Updates(ctx context.Context, sources []content.Source, in core.Instance, it
 			if len(list) == 0 {
 				return
 			}
-			if v := best(list); v.ID != it.Version && v.Published.After(it.Published) {
+			if v := Best(list); v.ID != it.Version && v.Published.After(it.Published) {
 				found[it.Site] = append(found[it.Site], Want{it.Kind, content.Project{ID: it.Project, Title: it.Title, Icon: it.Icon, Color: it.Color, Page: it.Page}, &v})
 			}
 		})
