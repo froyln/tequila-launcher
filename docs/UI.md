@@ -26,10 +26,10 @@ An idle launcher draws nothing. See [Motion](#motion).
 | --- | --- | --- |
 | Instances | `library.go` | The main page. On the left all instances in a grid, under headings once there are groups, with a search. Beside it the selected one, if any: its world as a tall poster, details, Play, and the actions Edit, Open folder, Screenshots, Duplicate and Move to trash |
 | New or edit instance | `form.go` | Name, group, world, mod loader, memory and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
-| Skins | `skins.go` | The user's skins as a grid. The selected one stands in the panel and turns with the mouse. New ones come from a file or a player name. The choice is stored, but reaches the game only once sign-in exists |
+| Skins | `skins.go` | The user's skins as a grid. Three parts: the user's own with the recently used ones first, those a player has worn, and capes. The selected skin and cape stand in the panel and turn with the mouse. Looking at a player's skins saves nothing until one is used or kept. The choice is stored, but reaches the game only once sign-in exists |
 | Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
-| Discover | `discover.go` | Modrinth search for mods or modpacks as cards with the project's own picture. More load at the end of the list. Selecting one shows its versions |
-| Settings | `settings.go` | Panel side, tab position, instance size, animations, moving background, memory for new instances, snapshots, data folder. Saved immediately |
+| Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's own picture. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions |
+| Settings | `settings.go` | Five parts: look, panel, new instances, Discover, files. The panel part shows the panel beside it as a preview. Saved immediately |
 
 Play cannot start the game yet and says so when pressed.
 
@@ -39,7 +39,7 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 ### Arrangement
 
-`App.arrange` divides the window into navigation, page and panel from three settings: `tabs`, `panel` and what is selected. Without a selection there is no panel and the page gets the whole width. The panel is a column of its own from top to bottom, and the tabs end where it begins. With the panel on the left the tabs keep to the right, so they do not move when it comes and goes. Pages only see the space they are given, so none of them knows which side it is on.
+`App.arrange` divides the window into navigation, page and panel from three settings: `tabs`, `panel` and what is selected. Without a selection there is no panel and the page gets the whole width. Layout is changed in Settings only, so no control for it gets in the way elsewhere. The panel is a column of its own from top to bottom, and the tabs end where it begins. With the panel on the left the tabs keep to the right, so they do not move when it comes and goes. Pages only see the space they are given, so none of them knows which side it is on.
 
 ### Instances page
 
@@ -76,9 +76,13 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 | Opening a dialog or menu | It grows into place |
 | Choosing another instance | The worlds blend |
 | Choosing a skin | The player turns to face the front |
-| Moving the mouse | The world in the panel shifts slightly |
+| Showing a GIF the user chose | It plays. This is the one thing that does not stop by itself |
 
 All of it is in `motion.go` and in `clickable`, so new controls get it for free. Three rules keep it cheap: it lasts less than half a second, it only transforms what is drawn anyway, and it asks for the next frame only while something moves. `TestLibrary` fails if frames are still requested at rest. The user can turn animations off, which `calm` reports.
+
+The picture in the panel never moves by itself or with the mouse. Mouse movement over it does not even draw a frame.
+
+**GIFs** (`gif.go`). At most one plays, up to 30 frames a second, and only while the window has the focus and the picture is on screen. Frames stay in memory with one byte per pixel and are put together when shown. A GIF with more than 48 million pixels in all its frames is refused before it is unpacked. The user can turn playing off.
 
 The player is painted on the processor. It is painted again only when the angle, size or skin changes, with one ray per pixel while turning and four at rest.
 
@@ -93,7 +97,7 @@ The player is painted on the processor. It is painted again only when the angle,
 | `stone` | `#5B5568` | Ordinary buttons |
 | `pebble` | `#3A3447` | Unselected choices, hovered rows |
 | `white`, `mist` | `#FFFFFF`, `#CFC8DC` | Text and secondary text |
-| `gold` | `#FFBE3B` | The main action and the current selection |
+| `gold` | `#FFBE3B` | The main action and the current selection. The user can choose another colour for it (`accents`) |
 | `brick`, `blush` | `#B93A34`, `#FFA79C` | Destructive buttons, errors |
 
 **Type.** Jersey 15, a pixel face, for names, titles and buttons. Barlow for everything that is read. Both are embedded. Characters they lack fall back to system fonts.
@@ -108,6 +112,8 @@ The player is painted on the processor. It is painted again only when the angle,
 
 ## Pictures and memory
 
+`App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. `App.see` loads it and falls back to the world if a file is gone.
+
 `pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon blown up to 12 by 6 large pixels.
 
 ## Tests
@@ -117,7 +123,7 @@ The player is painted on the processor. It is painted again only when the angle,
 ```sh
 go test ./internal/ui ./internal/scene
 TEQUILA_SNAPSHOT=/tmp/shots go test ./internal/ui ./internal/scene -run Snapshot   # saves PNGs
-TEQUILA_LIVE=1 go test ./internal/modrinth ./internal/mojang                        # checks the real services
+TEQUILA_LIVE=1 go test ./internal/...                                             # checks the real services
 ```
 
 `/tmp/shots` must exist. Interface screenshots need a GPU driver and a network connection.

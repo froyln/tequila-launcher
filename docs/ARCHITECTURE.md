@@ -21,8 +21,10 @@ cmd/tequila-launcher        starts the program, opens the window
    internal/ui              window, pages, widgets, theme ---- internal/scene   paints block worlds
     |       |        |        \------------------- internal/skin    reads and draws player skins
     |       |        |
-    |       |        +----- internal/modrinth   Modrinth API v2
-    |       +-------------- internal/mojang     Minecraft version list
+    |       |        +----- internal/modrinth, curseforge, ftb   project sites
+    |       |                    |
+    |       |               internal/content    what the sites have in common
+    |       +-------------- internal/mojang, crafty   versions, skins, capes
     |                            |
     |                       internal/web        JSON over HTTP, retries, User-Agent
     |
@@ -46,17 +48,20 @@ Gio only draws when something changes, so an idle launcher uses no CPU.
 | Package | Status | Responsibility |
 | --- | --- | --- |
 | `cmd/tequila-launcher` | Built | Entry point |
-| `internal/core` | Built | Data folder location, settings, instance storage, skin files, list of screenshots |
+| `internal/core` | Built | Data folder location, settings, instance storage, files of skins, capes and pictures, list of screenshots |
 | `internal/web` | Built | Shared HTTP client for JSON APIs |
 | `internal/mojang` | Built | Version manifest, skin of a named player. Later: version JSON, assets, libraries |
-| `internal/modrinth` | Built | Search and version metadata. Later: hash lookups, updates |
+| `internal/content` | Built | Types for projects, versions and searches, and the `Source` interface every site implements |
+| `internal/modrinth` | Built | Modrinth as a source. Later: hash lookups, updates |
+| `internal/curseforge` | Built | CurseForge as a source, with the user's key. Later: fingerprints, downloads |
+| `internal/ftb` | Built | Feed The Beast modpacks as a source |
+| `internal/crafty` | Built | Skins and capes a player has worn, from crafty.gg |
 | `internal/scene` | Built | Paints the block world that pictures each instance |
-| `internal/skin` | Built | Checks skin files and draws the player wearing one |
+| `internal/skin` | Built | Checks skin files and draws the player wearing one, with a cape |
 | `internal/ui` | Built | Everything on screen |
 | `internal/download` | Designed | Worker pool, hash checks, shared file store |
 | `internal/loader` | Designed | Fabric, Quilt, Forge and NeoForge installation |
 | `internal/modpack` | Designed | `.mrpack` and CurseForge packs, updates |
-| `internal/curseforge` | Designed | CurseForge API |
 | `internal/auth` | Designed | Microsoft sign-in, token storage |
 | `internal/java` | Designed | Finding and installing Java |
 | `internal/launch` | Designed | Building the command line, running the game, logs |
@@ -73,6 +78,8 @@ tequila-launcher/
       instance.json        name, versions, loader, memory, world picture
       minecraft/           the game directory: mods, config, saves, ...
   skins/                   skin files, one PNG each
+  capes/                   capes the user chose
+  pictures/                pictures and GIFs the user chose, named by their content
   trash/                   deleted instances, skins and screenshots
   cache/                   version manifest and painted worlds, safe to delete
   assets/                  Designed: shared, content-addressed by SHA-1 (Mojang layout)
@@ -137,7 +144,7 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 
 REST API at `https://api.curseforge.com/v1`, Minecraft is game `432`. Differences that shape the design:
 
-- Every request needs an `x-api-key`, issued to an application after review. It must not be shared, so it cannot be committed here: builds inject it, and a build without a key hides CurseForge.
+- Every request needs an `x-api-key`, issued to an application after review. It must not be shared, so it cannot be committed here. For now each user enters a key of their own, which is kept in `settings.json`, a file only they can read. Search, categories and versions are built.
 - Since June 2026 CurseForge has been rolling out the same key for downloads from its CDN, with 401 for requests without one once enforced.
 - Authors can opt out of third-party distribution. The API then gives no download URL. The launcher must list those files with links and pick them up from the user's download folder, as Prism does.
 - Files are identified by a MurmurHash2 fingerprint computed with whitespace bytes removed.
@@ -190,6 +197,14 @@ Tequila-Launcher will use a three-way comparison (**Designed**). Each instance k
 | Not from the pack | Not in the pack | Never touched |
 
 A mod disabled by the player (`.jar.disabled`) counts as the same path, so its update stays disabled. All downloads finish and verify before the first file changes. Replaced files move to a backup folder, and a journal allows an interrupted update to be rolled back at the next start.
+
+### Feed The Beast
+
+`https://api.feed-the-beast.com/v1/modpacks` needs no key. It has a list of popular packs and a search by name that return only IDs, so each pack is a request of its own. There are no categories or filters.
+
+### Skins and capes of players
+
+Mojang gives only the current skin of a player. Earlier ones come from the public API of [crafty.gg](https://crafty.gg), which also names capes. Sites that refuse programs, such as NameMC, are not used. If crafty.gg does not answer, the current skin is still shown.
 
 ## Sign-in
 
