@@ -138,6 +138,7 @@ type Found struct {
 
 // Pack is what a modpack consists of, without the files that come inside of it.
 type Pack struct {
+	Name, Version string // as its author wrote them in the archive
 	GameVersion   string
 	Loader        string
 	LoaderVersion string

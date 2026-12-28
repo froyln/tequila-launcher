@@ -96,7 +96,7 @@ type openedPack struct {
 // openPack reads what a version consists of and refuses it if it wants
 // something that is not allowed.
 func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Project, v content.Version, j *Job) (_ *openedPack, err error) {
-	o := &openedPack{known: map[string]*content.Found{}, close: func() {}}
+	o := &openedPack{close: func() {}}
 	defer func() {
 		if err != nil {
 			o.close()
@@ -134,16 +134,26 @@ func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Pro
 			os.RemoveAll(tmp)
 		}
 		o.archive = &file.Reader
-		if o.pack, o.copied, err = readPack(ctx, o.archive, src); err != nil {
+		names, ok := src.(describer)
+		if !ok {
+			return nil, errPack
+		}
+		if o.pack, o.copied, err = readPack(ctx, o.archive, names); err != nil {
 			return nil, err
 		}
 	}
+	return o, o.check(src.Name(), p, v, j)
+}
 
-	o.record = packRecord{Site: src.Name(), Project: p.ID, Title: p.Title, Version: v.ID, VersionName: v.Name,
+// check goes through the files that the pack wants, and refuses it if one is
+// not allowed.
+func (o *openedPack) check(site string, p content.Project, v content.Version, j *Job) error {
+	o.known = map[string]*content.Found{}
+	o.record = packRecord{Site: site, Project: p.ID, Title: p.Title, Version: v.ID, VersionName: v.Name,
 		Files: map[string]string{}, Projects: map[string]string{}}
 	for _, f := range o.pack.Files {
 		if f.Path != "" && !allowed(f.Path) {
-			return nil, fmt.Errorf("this modpack wants to write to %q, which is not allowed", f.Path)
+			return fmt.Errorf("this modpack wants to write to %q, which is not allowed", f.Path)
 		}
 		if f.File.URL == "" {
 			title := path.Base(f.Path)
@@ -154,7 +164,7 @@ func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Pro
 			continue
 		}
 		if !strings.HasPrefix(f.File.URL, scheme) {
-			return nil, fmt.Errorf("the address of %s is not safe", path.Base(f.Path))
+			return fmt.Errorf("the address of %s is not safe", path.Base(f.Path))
 		}
 		if _, twice := o.known[f.Path]; twice {
 			continue
@@ -169,7 +179,7 @@ func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Pro
 	}
 	j.done.Store(0)
 	j.total.Store(o.total)
-	return o, nil
+	return nil
 }
 
 // setUp makes an instance run what the pack is for.
@@ -200,9 +210,13 @@ func InstallPack(ctx context.Context, d core.Dir, src content.Source, p content.
 		return core.Instance{}, nil, err
 	}
 	defer o.close()
-	in := core.Instance{Name: p.Title, MemoryMB: memoryMB}
+	return o.install(ctx, d, memoryMB, j)
+}
+
+func (o *openedPack) install(ctx context.Context, d core.Dir, memoryMB int, j *Job) (core.Instance, []Missing, error) {
+	in := core.Instance{Name: o.record.Title, MemoryMB: memoryMB}
 	o.setUp(&in)
-	in, err = d.BuildInstance(in, func(game string) error {
+	in, err := d.BuildInstance(in, func(game string) error {
 		if err := os.MkdirAll(filepath.Join(game, "mods"), 0o755); err != nil {
 			return err
 		}
@@ -223,7 +237,7 @@ func InstallPack(ctx context.Context, d core.Dir, src content.Source, p content.
 		if err := o.unpack(ctx, game); err != nil {
 			return err
 		}
-		if err := core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), packItems(src.Name(), o.record.Files, o.known)); err != nil {
+		if err := core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), packItems(o.record.Site, o.record.Files, o.known)); err != nil {
 			return err
 		}
 		return core.WriteJSON(filepath.Join(filepath.Dir(game), "pack.json"), o.record)
@@ -334,15 +348,15 @@ func extract(f *zip.File, to string, left *int64) (sum string, err error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// readPack finds out what kind of archive it is and reads its index.
-func readPack(ctx context.Context, z *zip.Reader, src content.Source) (content.Pack, []string, error) {
-	d, _ := src.(describer)
+// readPack finds out what kind of archive it is and reads its index. Without a
+// describer it only reads what does not need the network.
+func readPack(ctx context.Context, z *zip.Reader, d describer) (content.Pack, []string, error) {
 	if f, err := z.Open("modrinth.index.json"); err == nil {
 		defer f.Close()
 		p, err := readModrinth(ctx, f, d)
 		return p, []string{"overrides", "client-overrides"}, err
 	}
-	if f, err := z.Open("manifest.json"); err == nil && d != nil {
+	if f, err := z.Open("manifest.json"); err == nil {
 		defer f.Close()
 		return readCurseForge(ctx, f, d)
 	}
@@ -351,9 +365,11 @@ func readPack(ctx context.Context, z *zip.Reader, src content.Source) (content.P
 
 func readModrinth(ctx context.Context, r io.Reader, d describer) (content.Pack, error) {
 	var index struct {
-		Format int    `json:"formatVersion"`
-		Game   string `json:"game"`
-		Files  []struct {
+		Format  int    `json:"formatVersion"`
+		Game    string `json:"game"`
+		Name    string `json:"name"`
+		Version string `json:"versionId"`
+		Files   []struct {
 			Path   string `json:"path"`
 			Hashes struct {
 				SHA1 string `json:"sha1"`
@@ -367,7 +383,10 @@ func readModrinth(ctx context.Context, r io.Reader, d describer) (content.Pack, 
 	if err := json.NewDecoder(io.LimitReader(r, maxIndex)).Decode(&index); err != nil || index.Format != 1 || index.Game != "minecraft" {
 		return content.Pack{}, errPack
 	}
-	p := content.Pack{GameVersion: index.Dependencies["minecraft"]}
+	p := content.Pack{Name: index.Name, Version: index.Version, GameVersion: index.Dependencies["minecraft"]}
+	if p.GameVersion == "" {
+		return p, errPack
+	}
 	for key, loader := range map[string]core.Loader{"fabric-loader": core.Fabric, "quilt-loader": core.Quilt, "forge": core.Forge, "neoforge": core.NeoForge} {
 		if v := index.Dependencies[key]; v != "" {
 			p.Loader, p.LoaderVersion = string(loader), v
@@ -422,16 +441,19 @@ func readCurseForge(ctx context.Context, r io.Reader, d describer) (content.Pack
 			File     int `json:"fileID"`
 			Required *bool
 		}
-		Overrides string
+		Name, Version, Overrides string
 	}
 	if err := json.NewDecoder(io.LimitReader(r, maxIndex)).Decode(&m); err != nil || m.Minecraft.Version == "" {
 		return content.Pack{}, nil, errPack
 	}
-	p := content.Pack{GameVersion: m.Minecraft.Version, MemoryMB: m.Minecraft.Memory}
+	p := content.Pack{Name: m.Name, Version: m.Version, GameVersion: m.Minecraft.Version, MemoryMB: m.Minecraft.Memory}
 	for i, l := range m.Minecraft.Loaders {
 		if i == 0 || l.Primary {
 			p.Loader, p.LoaderVersion, _ = strings.Cut(l.ID, "-")
 		}
+	}
+	if d == nil {
+		return p, nil, nil
 	}
 	ids := make([]string, len(m.Files))
 	for i, f := range m.Files {
