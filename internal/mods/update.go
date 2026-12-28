@@ -151,7 +151,7 @@ func decide(game string, before, after packRecord, wanted []content.PackFile, it
 				if to = name; strings.HasSuffix(past.at, disabled) {
 					to += disabled
 				}
-			} else if project != "" && slices.ContainsFunc(items, func(i Item) bool { return i.Same(after.Site, project) }) {
+			} else if project != "" && slices.ContainsFunc(items, func(i Item) bool { return i.Kind != content.DataPack && i.Same(after.Site, project) }) {
 				d.report.Kept = append(d.report.Kept, name) // two of the same mod would not start
 				continue
 			}
@@ -287,7 +287,7 @@ func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, 
 	// Items of files that stay as they are keep what is known about them.
 	list2 := packItems(src.Name(), now.owned, o.known)
 	for _, i := range items {
-		at := folders[i.Kind][0] + "/" + i.File
+		at := i.folder() + "/" + i.File
 		if _, ours := now.owned[at]; !ours && !gone[at] && !gone[at+disabled] {
 			i.Pack = false // from now on it is the player's
 			list2 = append(list2, i)

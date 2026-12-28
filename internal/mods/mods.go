@@ -1,4 +1,4 @@
-// Package mods installs mods, resource packs and shaders into instances, with
+// Package mods installs mods, resource packs, shaders and data packs into instances, with
 // everything they need, and keeps a list of what came from where.
 package mods
 
@@ -21,11 +21,13 @@ import (
 )
 
 // Kinds are what can be installed.
-var Kinds = []content.Kind{content.Mod, content.ResourcePack, content.Shader}
+var Kinds = []content.Kind{content.Mod, content.ResourcePack, content.Shader, content.DataPack}
 
-// folders are where the game looks for each kind, and what the files end in.
+// folders are where the game looks for each kind, and what the files end in. The
+// one for data packs is in the folder of a world.
 var folders = map[content.Kind][2]string{
 	content.Mod: {"mods", ".jar"}, content.ResourcePack: {"resourcepacks", ".zip"}, content.Shader: {"shaderpacks", ".zip"},
+	content.DataPack: {"datapacks", ".zip"},
 }
 
 // disabled is what other launchers add to files that the game should not load,
@@ -35,8 +37,9 @@ const disabled = ".disabled"
 // Item is something in an instance. Files that the user has put there
 // themselves only have a kind and a file.
 type Item struct {
-	Kind content.Kind `json:"kind"`
-	File string       `json:"file"` // its name when it is turned on
+	Kind  content.Kind `json:"kind"`
+	File  string       `json:"file"`            // its name when it is turned on
+	World string       `json:"world,omitempty"` // folder of the world, for data packs
 
 	Site        string    `json:"site,omitempty"`
 	Project     string    `json:"project,omitempty"`
@@ -51,6 +54,8 @@ type Item struct {
 
 	Pack bool `json:"pack,omitempty"` // it came with the modpack
 	Off  bool `json:"-"`
+
+	WorldName string `json:"-"`
 }
 
 // Name is the title, or the name of the file if there is none.
@@ -61,9 +66,13 @@ func (i Item) Same(site, project string) bool {
 	return project != "" && i.Site == site && i.Project == project
 }
 
-// NeededBy names the items that are on and need this one.
+// NeededBy names the items that are on and need this one. A data pack is only
+// there for others in the same world.
 func (i Item) NeededBy(all []Item) (names []string) {
 	for _, o := range all {
+		if i.Kind == content.DataPack && (o.Kind != i.Kind || o.World != i.World) {
+			continue
+		}
 		if !o.Off && o.Site == i.Site && slices.Contains(o.Needs, i.Project) {
 			names = append(names, o.Name())
 		}
@@ -71,12 +80,20 @@ func (i Item) NeededBy(all []Item) (names []string) {
 	return names
 }
 
+// folder is where the item is, from the game folder and with slashes.
+func (i Item) folder() string {
+	if i.Kind == content.DataPack {
+		return "saves/" + i.World + "/" + folders[i.Kind][0]
+	}
+	return folders[i.Kind][0]
+}
+
 func (i Item) path(d core.Dir, id string) string {
 	name := i.File
 	if i.Off {
 		name += disabled
 	}
-	return filepath.Join(d.GameDir(id), folders[i.Kind][0], name)
+	return filepath.Join(d.GameDir(id), filepath.FromSlash(i.folder()), name)
 }
 
 // busy lets one change at a time happen, as each reads the list and writes it
@@ -91,8 +108,22 @@ func List(d core.Dir, id string) ([]Item, error) {
 		return nil, fmt.Errorf("the list of installed mods cannot be read: %w", err)
 	}
 	var list []Item
+	var places []Item // one for each folder
 	for _, kind := range Kinds {
-		files, err := os.ReadDir(filepath.Join(d.GameDir(id), folders[kind][0]))
+		if kind != content.DataPack {
+			places = append(places, Item{Kind: kind})
+		}
+	}
+	worlds, err := Worlds(d, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range worlds {
+		places = append(places, Item{Kind: content.DataPack, World: w.Folder, WorldName: w.Name})
+	}
+	for _, place := range places {
+		kind := place.Kind
+		files, err := os.ReadDir(filepath.Join(d.GameDir(id), filepath.FromSlash(place.folder())))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -101,11 +132,12 @@ func List(d core.Dir, id string) ([]Item, error) {
 			if f.IsDir() || !strings.EqualFold(filepath.Ext(name), folders[kind][1]) {
 				continue
 			}
-			it := Item{Kind: kind, File: name}
-			if i := slices.IndexFunc(known, func(k Item) bool { return k.Kind == kind && k.File == name }); i >= 0 {
+			it := place
+			it.File = name
+			if i := slices.IndexFunc(known, func(k Item) bool { return k.Kind == kind && k.World == place.World && k.File == name }); i >= 0 {
 				it = known[i]
 			}
-			it.Off = off
+			it.Off, it.WorldName = off, place.WorldName
 			list = append(list, it)
 		}
 	}
@@ -156,10 +188,11 @@ func Remove(d core.Dir, id string, it Item) error {
 
 // loadersFor returns the loaders whose files an instance can use, best first.
 func loadersFor(in core.Instance, kind content.Kind) []string {
-	if kind != content.Mod {
-		return []string{""}
-	}
 	switch {
+	case kind == content.DataPack:
+		return []string{string(content.DataPack)} // Modrinth lists them like a loader
+	case kind != content.Mod:
+		return []string{""}
 	case in.Loader == core.Quilt:
 		return []string{string(core.Quilt), string(core.Fabric)}
 	case in.Loader == core.NeoForge && in.GameVersion == "1.20.1": // it had just left Forge
@@ -173,7 +206,10 @@ func Fits(v content.Version, kind content.Kind, in core.Instance) bool {
 	if !slices.Contains(v.GameVersions, in.GameVersion) {
 		return false
 	}
-	return kind != content.Mod || slices.ContainsFunc(loadersFor(in, kind), func(l string) bool { return slices.Contains(v.Loaders, l) })
+	if kind == content.DataPack && len(v.Loaders) == 0 { // as on CurseForge
+		return true
+	}
+	return kind != content.Mod && kind != content.DataPack || slices.ContainsFunc(loadersFor(in, kind), func(l string) bool { return slices.Contains(v.Loaders, l) })
 }
 
 // fitting lists the versions of a project for an instance, newest first.
@@ -195,13 +231,23 @@ func Best(list []content.Version) content.Version {
 // Want is what the user asks for.
 type Want struct {
 	Kind    content.Kind
+	World   string // folder of the world, for data packs
 	Project content.Project
 	Version *content.Version // nil for the best one
+}
+
+// For reports whether this would replace an item of the same site. A project
+// can be a mod and a data pack, and a data pack can be in several worlds.
+func (w Want) For(i Item) bool { return w.is(i.Kind, i.World, i.Project) }
+
+func (w Want) is(kind content.Kind, world, project string) bool {
+	return w.Project.ID == project && (w.Kind == content.DataPack) == (kind == content.DataPack) && w.World == world
 }
 
 // step is one file to get.
 type step struct {
 	kind    content.Kind
+	world   string
 	project content.Project
 	version content.Version
 }
@@ -223,8 +269,18 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 		n := queue[0]
 		queue = queue[1:]
 		id := n.Project.ID
-		at := slices.IndexFunc(steps, func(s step) bool { return s.project.ID == id })
-		there := slices.IndexFunc(have, func(i Item) bool { return i.Same(src.Name(), id) })
+		if n.by != "" && n.Kind == content.DataPack {
+			// What a data pack needs is either another one or a mod.
+			list, err := fitting(ctx, src, in, n.Kind, id)
+			if err != nil {
+				return nil, err
+			}
+			if len(list) == 0 {
+				n.Kind, n.World = content.Mod, ""
+			}
+		}
+		at := slices.IndexFunc(steps, func(s step) bool { return n.is(s.kind, s.world, s.project.ID) })
+		there := slices.IndexFunc(have, func(i Item) bool { return i.Site == src.Name() && n.For(i) })
 		if n.by != "" && n.pin == "" && (at >= 0 || there >= 0) {
 			continue
 		}
@@ -264,7 +320,7 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 			}
 			n.Project = p
 		}
-		s := step{n.Kind, n.Project, *v}
+		s := step{n.Kind, n.World, n.Project, *v}
 		if at >= 0 {
 			steps[at] = s
 		} else {
@@ -277,7 +333,11 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 			if dep.ProjectID == "" {
 				return nil, fmt.Errorf("%s needs something that %s does not name. Look at its page", n.Project.Title, src.Name())
 			}
-			queue = append(queue, need{Want{Kind: content.Mod, Project: content.Project{ID: dep.ProjectID}}, dep.VersionID, n.Project.Title})
+			next := Want{Kind: content.Mod, Project: content.Project{ID: dep.ProjectID}}
+			if n.Kind == content.DataPack {
+				next.Kind, next.World = n.Kind, n.World
+			}
+			queue = append(queue, need{next, dep.VersionID, n.Project.Title})
 		}
 	}
 	return steps, nil
@@ -334,7 +394,18 @@ func (e *WebOnly) Error() string {
 func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instance, wants []Want, j *Job) ([]Item, error) {
 	busy.Lock()
 	defer busy.Unlock()
+	worlds, err := Worlds(d, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{} // by folder
+	for _, w := range worlds {
+		names[w.Folder] = w.Name
+	}
 	for _, w := range wants {
+		if w.Kind == content.DataPack && names[w.World] == "" {
+			return nil, fmt.Errorf("%s has no such world any more", in.Name)
+		}
 		if w.Kind == content.Mod && in.Loader == core.Vanilla {
 			return nil, fmt.Errorf("%s has no mod loader. Edit it and choose one, such as Fabric", in.Name)
 		}
@@ -349,9 +420,9 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 	}
 	// Something it needs may already be there from another site, or by hand.
 	steps = slices.DeleteFunc(steps, func(s step) bool {
-		asked := slices.ContainsFunc(wants, func(w Want) bool { return w.Project.ID == s.project.ID })
+		asked := slices.ContainsFunc(wants, func(w Want) bool { return w.is(s.kind, s.world, s.project.ID) })
 		return !asked && slices.ContainsFunc(have, func(i Item) bool {
-			return i.Kind == s.kind && i.File == s.version.File.Name && !i.Same(src.Name(), s.project.ID)
+			return i.Kind == s.kind && i.World == s.world && i.File == s.version.File.Name && !i.Same(src.Name(), s.project.ID)
 		})
 	})
 	var total int64
@@ -378,16 +449,16 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 
 	var added []Item
 	for i, s := range steps {
-		it := Item{Kind: s.kind, File: s.version.File.Name, Site: src.Name(), Project: s.project.ID, Title: s.project.Title,
+		it := Item{Kind: s.kind, World: s.world, WorldName: names[s.world], File: s.version.File.Name, Site: src.Name(), Project: s.project.ID, Title: s.project.Title,
 			Icon: s.project.Icon, Color: s.project.Color, Page: s.project.Page,
 			Version: s.version.ID, VersionName: s.version.Name, Published: s.version.Published}
 		it.Needs = needs(s.version)
 		// The old version goes, wherever it came from.
 		have = slices.DeleteFunc(have, func(old Item) bool {
-			if old.Kind != it.Kind || !old.Same(it.Site, it.Project) && old.File != it.File {
+			if old.Kind != it.Kind || old.World != it.World || !old.Same(it.Site, it.Project) && old.File != it.File {
 				return false
 			}
-			it.Off = it.Off || old.Off && len(wants) > 0 && wanted(wants, it.Project)
+			it.Off = it.Off || old.Off && slices.ContainsFunc(wants, func(w Want) bool { return w.For(it) })
 			drop := os.Remove
 			if old.Project == "" && !old.Pack { // it is the user's own
 				drop = d.TrashFile
@@ -420,10 +491,6 @@ func needs(v content.Version) (list []string) {
 		}
 	}
 	return list
-}
-
-func wanted(wants []Want, project string) bool {
-	return slices.ContainsFunc(wants, func(w Want) bool { return w.Project.ID == project })
 }
 
 // wake turns on what the new items need.
@@ -497,7 +564,7 @@ func Updates(ctx context.Context, sources []content.Source, in core.Instance, it
 				return
 			}
 			if v := Best(list); v.ID != it.Version && v.Published.After(it.Published) {
-				found[it.Site] = append(found[it.Site], Want{it.Kind, content.Project{ID: it.Project, Title: it.Title, Icon: it.Icon, Color: it.Color, Page: it.Page}, &v})
+				found[it.Site] = append(found[it.Site], Want{it.Kind, it.World, content.Project{ID: it.Project, Title: it.Title, Icon: it.Icon, Color: it.Color, Page: it.Page}, &v})
 			}
 		})
 	}

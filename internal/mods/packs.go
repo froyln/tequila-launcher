@@ -266,7 +266,7 @@ func packItems(site string, files map[string]string, known map[string]*content.F
 	for name := range files {
 		file := strings.TrimSuffix(path.Base(name), disabled)
 		for kind, f := range folders {
-			if path.Dir(name) != f[0] || !strings.EqualFold(path.Ext(file), f[1]) {
+			if kind == content.DataPack || path.Dir(name) != f[0] || !strings.EqualFold(path.Ext(file), f[1]) {
 				continue
 			}
 			it := Item{Kind: kind, File: file, Pack: true}
@@ -458,8 +458,6 @@ func readCurseForge(ctx context.Context, r io.Reader, d describer) (content.Pack
 		switch dir, ok := folders[v.Kind]; {
 		case ok:
 			file.Path = dir[0] + "/" + v.Version.File.Name
-		case v.Kind == content.DataPack:
-			file.Path = "datapacks/" + v.Version.File.Name
 		case !strings.EqualFold(path.Ext(v.Version.File.Name), ".jar"): // such as a world
 			file.Path, file.File.URL = "", ""
 		}
