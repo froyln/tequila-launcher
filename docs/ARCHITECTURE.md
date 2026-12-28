@@ -25,13 +25,15 @@ cmd/tequila-launcher        starts the program, opens the window
     |       |                    |
     |       |               internal/content    what the sites have in common
     |       +-------------- internal/mojang, crafty   versions, skins, capes
+    |       +-------------- internal/launch     downloads, Java, mod loaders, running the game
+    |       +-------------- internal/auth       sign-in, keychain
     |                            |
-    |                       internal/web        JSON over HTTP, retries, User-Agent
+    |                       internal/web        HTTP, retries, downloads with hash checks
     |
    internal/core            data folder, settings, instances
 ```
 
-Dependencies point downwards only. `core` knows nothing about the network or the interface, `scene` and `skin` only turn data into images, and the API packages know nothing about `core`. Everything below `ui` can be tested without a window.
+Dependencies point downwards only. `core` knows nothing about the network or the interface, `scene` and `skin` only turn data into images, and the API packages and `auth` know nothing about `core`. Everything below `ui` can be tested without a window.
 
 ### Data flow
 
@@ -55,8 +57,8 @@ Three things keep memory low beyond that:
 | --- | --- | --- |
 | `cmd/tequila-launcher` | Built | Entry point |
 | `internal/core` | Built | Data folder location, settings, instance storage, files of skins, capes and pictures, list of screenshots |
-| `internal/web` | Built | Shared HTTP client for JSON APIs |
-| `internal/mojang` | Built | Version manifest, skin of a named player. Later: version JSON, assets, libraries |
+| `internal/web` | Built | Shared HTTP client: JSON APIs, and downloads with a hash check (`save.go`) |
+| `internal/mojang` | Built | Version manifest, skin of a named player |
 | `internal/content` | Built | Types for projects, versions and searches, and the `Source` interface every site implements |
 | `internal/modrinth` | Built | Modrinth as a source. Later: hash lookups, updates |
 | `internal/curseforge` | Built | CurseForge as a source, with the user's key. Later: fingerprints, downloads |
@@ -65,12 +67,10 @@ Three things keep memory low beyond that:
 | `internal/scene` | Built | Paints the block world that pictures each instance |
 | `internal/skin` | Built | Checks skin files and draws the player wearing one, with a cape |
 | `internal/ui` | Built | Everything on screen |
-| `internal/download` | Designed | Worker pool, hash checks, shared file store |
-| `internal/loader` | Designed | Fabric, Quilt, Forge and NeoForge installation |
+| `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
+| `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
+| `internal/store` | Designed | Mod files shared between instances |
 | `internal/modpack` | Designed | `.mrpack` and CurseForge packs, updates |
-| `internal/auth` | Designed | Microsoft sign-in, token storage |
-| `internal/java` | Designed | Finding and installing Java |
-| `internal/launch` | Designed | Building the command line, running the game, logs |
 
 A package is added when its first feature is. There are no empty placeholders in the tree.
 
@@ -88,11 +88,11 @@ tequila-launcher/
   pictures/                pictures and GIFs the user chose, named by their content
   trash/                   deleted instances, skins and screenshots
   cache/                   version manifest and painted worlds, safe to delete
-  assets/                  Designed: shared, content-addressed by SHA-1 (Mojang layout)
-  libraries/               Designed: shared, Maven layout
-  versions/                Designed: version JSON and client jars
+  assets/                  shared, content-addressed by SHA-1 (Mojang layout)
+  libraries/               shared, Maven layout
+  versions/                version JSON and client jars, one more folder per installed mod loader
   store/                   Designed: mod files, content-addressed by SHA-512
-  java/                    Designed: managed Java runtimes
+  java/                    Java runtimes from Mojang
 ```
 
 The root is `$XDG_DATA_HOME/tequila-launcher` (normally `~/.local/share`) on Linux, `%LOCALAPPDATA%` on Windows and `~/Library/Application Support` on macOS. `TEQUILA_HOME` replaces it completely.
@@ -177,7 +177,9 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 | NeoForge | `maven.neoforged.net` | Installer jar with `install_profile.json`: download libraries, then run its processors in Java to patch the client |
 | Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions replace or add jars and need their own path |
 
-MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself. They are deterministic, so their output goes in `libraries/` and is shared by every instance.
+MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself (`installer.go`). They are deterministic, so their output goes in `libraries/` and is shared by every instance.
+
+**Built.** An instance without a loader version gets one when it is played first: the one Forge recommends, or else the newest that is not a beta. It is written to `instance.json`, so an instance does not change by itself later. Changing the Minecraft version or the loader clears it.
 
 ### Modpacks
 
@@ -214,7 +216,7 @@ Mojang gives only the current skin of a player. Earlier ones come from the publi
 
 ## Sign-in
 
-**Designed.** All launchers use the same chain:
+**Built** in `internal/auth`, but without a client ID yet, so releases cannot sign in. Until then Play offers the demo. All launchers use the same chain:
 
 | Step | Request | Gives |
 | --- | --- | --- |
@@ -222,32 +224,34 @@ Mojang gives only the current skin of a player. Earlier ones come from the publi
 | 2 | `POST user.auth.xboxlive.com/user/authenticate` with `RpsTicket: d=<token>` | Xbox Live token and user hash |
 | 3 | `POST xsts.auth.xboxlive.com/xsts/authorize` for `rp://api.minecraftservices.com/` | XSTS token |
 | 4 | `POST api.minecraftservices.com/authentication/login_with_xbox` with `XBL3.0 x=<hash>;<xsts>` | Minecraft token, valid for 24 hours |
-| 5 | `GET /entitlements/mcstore` and `GET /minecraft/profile` | Ownership, name, UUID, skin |
+| 5 | `GET /minecraft/profile` | Name and UUID. Error 404 means that the account does not own the game |
 
-- **Flow for step 1.** Authorization code with PKCE, opened in the user's own browser and returning to a temporary listener on `127.0.0.1`. Device code is the fallback for machines without a usable browser. Prism offers both too. No password ever enters the launcher.
-- **Client ID.** The project needs its own Microsoft Entra application. Applications created since May 2023 must also be [approved by Mojang](https://help.minecraft.net/hc/en-us/articles/16254801392141); until then step 4 returns 403. This has a waiting time outside our control. The client ID is public and there is no client secret.
+- **Flow for step 1.** Authorization code with PKCE, opened in the user's own browser and returning to a temporary listener on `127.0.0.1`. No password ever enters the launcher.
+- **Client ID.** The project needs its own Microsoft Entra application. Applications created since May 2023 must also be [approved by Mojang](https://help.minecraft.net/hc/en-us/articles/16254801392141); until then step 4 returns 403. This has a waiting time outside our control. The client ID is public and there is no client secret. It is set at build time with `-ldflags "-X github.com/froyln/tequila-launcher/internal/auth.ClientID=..."`.
 - **Errors.** Step 3 returns `XErr` codes that need plain explanations: `2148916233` no Xbox profile, `2148916235` region not supported, `2148916236` and `2148916237` adult verification needed, `2148916238` child account that must join a family.
 
 ### Storing tokens
 
-Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We will store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. Names and UUIDs go in a plain file. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs.
+Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. The name and UUID are in `settings.json`. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs.
+
+If the services cannot be reached, an account that has signed in before still plays, without a token. Its own worlds open and servers refuse it.
 
 ## Launching
 
-**Designed.** Pressing Play runs these steps, each skipped when its output is already valid:
+**Built** in `internal/launch`. Pressing Play runs these steps, each skipped when its output is already there:
 
 1. **Resolve.** Load the version JSON, merge the loader's, and evaluate `rules` for this system and architecture.
 2. **Java.** Read `javaVersion` from the version JSON. For example, 26.4.1 asks for Java 25.
-3. **Download.** Client jar, libraries, asset index and assets, using the worker pool.
+3. **Download.** Client jar, libraries, asset index and assets, twelve files at a time. Then install the mod loader, if there is one.
 4. **Natives.** Older versions need native libraries unpacked into a folder per launch. Newer ones manage this themselves in the directory they are given.
 5. **Command.** Fill in the `${...}` placeholders. Versions before 1.13 use the single `minecraftArguments` string.
 6. **Run.** Start Java in the instance's `minecraft` folder.
 
-**Java.** Candidates come from managed runtimes in `java/`, `JAVA_HOME`, `PATH` and each system's usual folders (`/usr/lib/jvm`, the Windows registry, `/usr/libexec/java_home`). Each is run once with `-XshowSettings:properties -version` and the result cached by path and modification time. If no match exists, the runtime Mojang publishes for that version is downloaded, with Eclipse Temurin for platforms Mojang does not cover.
+**Java.** Every version names the Java it was made for, and Mojang publishes exactly that one. The launcher always uses it, from `java/`, and never one that happens to be installed. That costs disk space once per Java version and avoids the most common reason for crashes. Mojang has no Java for some platforms, such as Linux on ARM. Looking for an installed one there is still to be done.
 
-**Process and logs.** The game is started in its own process group and keeps running if the launcher closes. Output is read by one goroutine into a fixed-size ring of lines, so a chatty mod cannot grow the launcher's memory. The log view draws only visible lines. The access token is passed as an argument because the game offers no other way, so the command line is redacted wherever it is shown or logged. While the game runs, the launcher drops its image cache and returns memory to the system.
+**Process and logs.** The game is started in its own process group and keeps running if the launcher closes. Output is read by one goroutine into a fixed-size ring of lines, so a chatty mod cannot grow the launcher's memory. The log view draws only visible lines. The access token is passed as an argument because the game offers no other way, so the command line is redacted wherever it is shown or logged. If the game ends with an error, its log opens. Mojang's logging settings, which also close the Log4Shell hole in old versions, make the game write XML; `ring.read` turns it back into lines.
 
-**Downloads.** One worker pool serves all jobs. Assets are thousands of small files, so connections are reused and the number of workers is bounded. Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. Two jobs that want the same file share one download.
+**Downloads.** Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. A file that is in place is only checked for its size. Assets are thousands of small files, so connections are reused. Instances prepare one after another, because they share most files.
 
 ## Network
 
@@ -265,7 +269,7 @@ There is no telemetry. The launcher contacts only the services needed for what t
 | Window | Wayland, with X11 as fallback | Win32 | AppKit |
 | cgo | Required | Not required | Required |
 | Build from another system | No | Yes | No |
-| Keychain (Designed) | Secret Service | Credential Manager | Keychain |
+| Keychain | Secret Service | Credential Manager | Keychain |
 
 Paths are always built with `path/filepath`. File name rules follow the strictest system, Windows, so a data folder can move between machines.
 

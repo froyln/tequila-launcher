@@ -4,13 +4,14 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ![The launcher showing all instances, with the selected one on the right](docs/images/play.jpg)
 
-> **Early development.** You can create and organise instances and browse mods and modpacks today. Signing in, wearing a skin or cape in the game, installing content and launching are not available yet.
+> **Early development.** You can create and organise instances, browse mods and modpacks, and start the game. Signing in waits for approval by Microsoft and Mojang, so for now the game starts as its demo. Wearing a skin or cape in the game and installing content are not available yet.
 
 ## Features
 
 - **Separate instances.** Every instance has its own mods, configs, saves and resource packs.
 - **A world for each one.** Every instance has its own block world as its picture. Pick a landscape and shuffle through its seasons and times of day until you like it, or use a picture or GIF of your own.
 - **Everything in one place.** See all your instances at once, sorted into groups, in the order you like, and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
+- **Press Play and it works.** The launcher gets Minecraft, the right Java and the mod loader by itself, and shows how far it is. If the game crashes, its log opens.
 - **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D. Type a player's name to see the skins and capes they have worn.
 - **Screenshots.** Browse the pictures from all your instances in one place.
 - **Two designs.** Fill the window with worlds, or switch to a minimal one with small icons on a plain background.
@@ -22,11 +23,10 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ## Planned
 
-- Microsoft account sign-in
-- One-click install and launch, with automatic Java setup
+- Playing with your Microsoft account
 - Mod and modpack installation from Modrinth and CurseForge
 - Modpack updates that keep your own settings
-- Shared game files between instances to save disk space
+- Shared mod files between instances to save disk space
 
 ## Install
 
@@ -49,9 +49,10 @@ Windows needs nothing else. macOS needs the Xcode command line tools (`xcode-sel
 1. Start `tequila-launcher`.
 2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading.
 3. Click an instance to select it. What you can do with it is in the side bar, and on a right-click. With the side bar off, Play is on the instance itself.
-4. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.
-5. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
-6. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
+4. Choose **Play**. The first time takes a while, as the game is downloaded. **Stop** closes a game, and **Log** shows what it wrote.
+5. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.
+6. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
+7. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
 
 ### Keyboard
 

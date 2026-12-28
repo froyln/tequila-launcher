@@ -24,14 +24,18 @@ An idle launcher draws nothing. See [Motion](#motion).
 
 | Page | File | What it does |
 | --- | --- | --- |
-| Instances | `library.go` | The main page. On the left all instances in a grid, under headings once there are groups, with a search. Beside it the selected one, if any: its world as a tall poster, details, Play, and the actions Edit, Open folder, Screenshots, Duplicate and Move to trash |
+| Instances | `library.go` | The main page. On the left all instances in a grid, under headings once there are groups, with a search. Beside it the selected one, if any: its world as a tall poster, details, Play, and the actions Edit, Open folder, Screenshots, Duplicate, Log and Move to trash |
 | New or edit instance | `form.go` | Name, group, world, mod loader, memory and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
 | Skins | `skins.go` | The user's skins as a grid. Three parts: the user's own with the recently used ones first, those a player has worn, and capes. The selected skin and cape stand in the panel and turn with the mouse. Looking at a player's skins saves nothing until one is used or kept. The choice is stored, but reaches the game only once sign-in exists |
 | Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
 | Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's icon. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions |
-| Settings | `settings.go` | Five parts: look, side bar, new instances, Discover, files. The side bar part shows it as a preview. Saved immediately |
+| Settings | `settings.go` | Six parts: look, side bar, new instances, Discover, account, files. The side bar part shows it as a preview. Saved immediately |
 
-Play cannot start the game yet and says so when pressed.
+### Playing
+
+`play.go` follows a game from the click to its end. A `run` belongs to an instance and is preparing, running or over. `playAction` gives the main button its meaning: Play, Cancel while preparing, Stop while running, which asks first, and End now if the game does not react. Enter and a double click only ever start a game. While something is being prepared, the step and its share show in the panel and on the tile, and the page is drawn four times a second; otherwise nothing is drawn.
+
+Nobody signed in means a question before the first start: sign in, or play the demo. The log can be read from the first line until the launcher closes, and opens by itself after a crash.
 
 Messages appear at the bottom right. Ordinary ones leave after six seconds, errors stay until clicked.
 
