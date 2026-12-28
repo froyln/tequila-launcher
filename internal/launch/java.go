@@ -12,7 +12,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
-const runtimesURL = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
+var runtimesURL = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
 
 // platforms are Mojang's names for this computer in the list of Java versions,
 // best first.
@@ -86,6 +86,11 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 		}
 		if from.URL == "" {
 			return "", fmt.Errorf("Mojang has no Java for this version of Minecraft on %s %s", runtime.GOOS, runtime.GOARCH)
+		}
+		// Files of another release can have the same size and would be kept. Java
+		// does not start with a mixture.
+		if err := os.RemoveAll(home); err != nil {
+			return "", err
 		}
 		if err := web.Save(ctx, from.URL, list, from.SHA1, func(int64) {}); err != nil {
 			return "", err
