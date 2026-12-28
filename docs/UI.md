@@ -73,6 +73,8 @@ A reload keeps the existing `instanceItem` of each instance. Replacing it would 
 
 A 1600 by 900 picture takes one to three seconds on a 12-thread processor, using all cores but one, and is painted once. It is then kept as a JPEG in `cache/worlds`. A 320 by 180 version is painted first and stands in until the large one is ready. Previews on the New instance page are not written to disk. Raise `scene.Version` whenever scenes change appearance, or old pictures stay in use.
 
+The seed also picks a mood (`moods.go`), which is a time of day or a season, and may mirror the picture. `Landmark` tells on which side the building then stands, so that narrow crops keep it. The form turns mirrored worlds back, because it covers the left side.
+
 An instance stores its `scene` and `seed`. Instances without them get a world derived from their folder name.
 
 ## Motion
