@@ -69,6 +69,7 @@ Three things keep memory low beyond that:
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
+| `internal/mods` | Built | Installing mods, resource packs and shaders with what they need, the list of them, updates |
 | `internal/store` | Designed | Mod files shared between instances |
 | `internal/modpack` | Designed | `.mrpack` and CurseForge packs, updates |
 
@@ -82,6 +83,7 @@ tequila-launcher/
   instances/
     sky-factory/
       instance.json        name, versions, loader, memory, world picture
+      content.json         where installed mods and packs came from
       minecraft/           the game directory: mods, config, saves, ...
   skins/                   skin files, one PNG each
   capes/                   capes the user chose
@@ -143,6 +145,7 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 | --- | --- | --- |
 | Search | `GET /search` with `facets`, an AND of ORs | Built |
 | Versions of a project | `GET /project/{id}/version` filtered by `loaders` and `game_versions` | Built |
+| One project | `GET /project/{id}`, for the names of dependencies | Built |
 | Identify files on disk | `POST /version_files` with SHA-512 hashes | Designed |
 | Find updates in bulk | `POST /version_files/update` | Designed |
 
@@ -151,18 +154,30 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 REST API at `https://api.curseforge.com/v1`, Minecraft is game `432`. Differences that shape the design:
 
 - Every request needs an `x-api-key`, issued to an application after review. It must not be shared, so it cannot be committed here. For now each user enters a key of their own, which is kept in `settings.json`, a file only they can read. Search, categories and versions are built.
-- Since June 2026 CurseForge has been rolling out the same key for downloads from its CDN, with 401 for requests without one once enforced.
-- Authors can opt out of third-party distribution. The API then gives no download URL. The launcher must list those files with links and pick them up from the user's download folder, as Prism does.
+- Since June 2026 CurseForge has been rolling out the same key for downloads from its CDN, with 401 for requests without one once enforced. The key is sent along, but only to `forgecdn.net`.
+- Authors can opt out of third-party distribution. The API then gives no download URL. The launcher offers to open the page instead. Picking the file up from the user's download folder, as Prism does, is still to come.
 - Files are identified by a MurmurHash2 fingerprint computed with whitespace bytes removed.
+
+### Installing
+
+**Built** in `internal/mods`. `Install` first plans every file, then downloads all of them into a hidden folder inside the instance, checks their hashes, and only then renames them into `mods`, `resourcepacks` or `shaderpacks`. If a file is missing or damaged, the instance stays as it was. File names from a site must be plain names with the right ending, and addresses must be HTTPS.
+
+The folders say what is installed, and `content.json` only adds where each file came from. A file the user deletes is gone from the list, and one they add is listed without a source. A replaced file is deleted if a site has it, and goes to the trash if the user added it.
+
+A mod that is off has `.disabled` after its name, as in other launchers, and stays off when it is updated. Installing something that needs it turns it on again. Nothing changes in an instance while its game runs, and the game does not start while something is being installed.
+
+An update is a newer finished version for the same game version and loader. Each project is asked for on its own, six at a time. Quilt instances also take mods made for Fabric, and NeoForge 1.20.1 those for Forge.
 
 ### Dependencies
 
-Modrinth versions list dependencies as `required`, `optional`, `incompatible` or `embedded`, pointing at a project and sometimes an exact version. The resolver (**Designed**) is a breadth-first walk:
+Modrinth versions list dependencies as `required`, `optional`, `incompatible` or `embedded`, pointing at a project and sometimes an exact version. The resolver (**Built**) is a breadth-first walk:
 
 1. Start from the chosen versions and what is already installed.
-2. For each `required` dependency, keep an installed version if it satisfies the request. Otherwise take the pinned version, or the newest one matching the game version and loader.
-3. Visit each project once, so cycles end.
-4. Report `incompatible` pairs and unresolved projects before anything is downloaded.
+2. For each `required` dependency, keep what is installed, unless a newer version is asked for by name. Otherwise take the version asked for, or the newest one matching the game version and loader.
+3. Visit a project again only for a newer version, so cycles end.
+4. Report what cannot be found before anything is downloaded.
+
+Still to come: a warning about `incompatible` pairs.
 
 It is not a constraint solver. Neither API publishes version ranges, so there is nothing to solve; exact ranges exist only inside the jars and are checked by the loader at start.
 
