@@ -1,6 +1,7 @@
 package modrinth
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,18 +47,19 @@ func TestRequests(t *testing.T) {
 
 func TestLookup(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch q := r.URL.Query().Get("ids"); {
-		case r.URL.Path == "/versions" && q == `["v1","v2"]`:
-			w.Write([]byte(`[{"id":"v1","project_id":"P","name":"One","files":[{"filename":"a.jar"}]},{"id":"v2","project_id":"P"}]`))
-		case r.URL.Path == "/projects":
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case r.URL.Path == "/version_files" && string(body) == `{"hashes":["aa","bb","cc"],"algorithm":"sha1"}`:
+			w.Write([]byte(`{"aa":{"id":"v1","project_id":"P","name":"One","files":[{"filename":"a.jar"}]},"bb":{"id":"v2","project_id":"P"}}`))
+		case r.URL.Path == "/projects" && r.URL.Query().Get("ids") == `["P"]`:
 			w.Write([]byte(`[{"id":"P","slug":"pea","project_type":"mod","title":"Pea"}]`))
 		default:
-			t.Errorf("asked for %v", r.URL)
+			t.Errorf("asked for %v %s", r.URL, body)
 		}
 	}))
 	defer srv.Close()
-	f, err := Client{BaseURL: srv.URL}.Lookup(t.Context(), []string{"v1", "v2"})
-	if err != nil || len(f) != 2 || f["v1"].Project.Title != "Pea" || f["v1"].Kind != content.Mod || f["v1"].Version.File.Name != "a.jar" {
+	f, err := Client{BaseURL: srv.URL}.Lookup(t.Context(), []string{"aa", "bb", "cc"})
+	if err != nil || len(f) != 2 || f["aa"].Project.Title != "Pea" || f["aa"].Kind != content.Mod || f["aa"].Version.File.Name != "a.jar" {
 		t.Fatalf("got %+v, %v", f, err)
 	}
 }

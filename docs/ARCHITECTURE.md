@@ -146,7 +146,7 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 | Search | `GET /search` with `facets`, an AND of ORs | Built |
 | Versions of a project | `GET /project/{id}/version` filtered by `loaders` and `game_versions` | Built |
 | One project | `GET /project/{id}`, for the names of dependencies | Built |
-| Titles for the files of a modpack | `GET /versions` and `GET /projects` with many IDs | Built |
+| Titles for the files of a modpack | `POST /version_files` with SHA-1 hashes, then `GET /projects` with many IDs | Built |
 | Identify files on disk | `POST /version_files` with SHA-512 hashes | Designed |
 | Find updates in bulk | `POST /version_files/update` | Designed |
 

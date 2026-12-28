@@ -19,6 +19,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/ftb"
+	"github.com/froyln/tequila-launcher/internal/modrinth"
 )
 
 // packSite serves files from memory and knows two versions.
@@ -108,7 +109,7 @@ func TestModrinthPack(t *testing.T) {
 	d, s := core.Dir(t.TempDir()), newPackSite(t)
 	s.files["/data/SOD/versions/v7/sodium.jar"] = []byte("sodium")
 	s.files["/any/tiny.jar"] = []byte("tiny")
-	s.found["v7"] = content.Found{Kind: content.Mod, Project: content.Project{ID: "SOD", Title: "Sodium"}, Version: content.Version{ID: "v7", Name: "Sodium 7"}}
+	s.found[hashOf("sodium")] = content.Found{Kind: content.Mod, Project: content.Project{ID: "SOD", Title: "Sodium"}, Version: content.Version{ID: "v7", Name: "Sodium 7"}}
 	entry := func(path, address, body, client string) string {
 		return fmt.Sprintf(`{"path":%q,"hashes":{"sha1":%q},"env":{"client":%q},"downloads":["https://evil.example/x",%q],"fileSize":%d}`, path, hashOf(body), client, s.url+address, len(body))
 	}
@@ -263,6 +264,19 @@ func TestListedPack(t *testing.T) {
 	entries, _ := os.ReadDir(d.Instances())
 	if len(entries) != 1 {
 		t.Errorf("left %v", entries)
+	}
+}
+
+// TestLiveLookup asks for files of a real pack, some with old addresses.
+func TestLiveLookup(t *testing.T) {
+	if os.Getenv("TEQUILA_LIVE") == "" {
+		t.Skip("set TEQUILA_LIVE=1 to use the network")
+	}
+	// Iris, Better Grassify and one that does not exist
+	keys := []string{"6776c0340845887477bfa463acc736ce7fcb6de5", "f006203d16fe3d516dbc822b5616427f834725db", strings.Repeat("0", 40)}
+	found, err := modrinth.Client{}.Lookup(t.Context(), keys)
+	if err != nil || len(found) != 2 || found[keys[0]].Project.Title != "Iris Shaders" || found[keys[1]].Kind != content.Mod {
+		t.Fatalf("got %+v, %v", found, err)
 	}
 }
 

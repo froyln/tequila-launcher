@@ -220,17 +220,23 @@ func (v version) content() content.Version {
 	return out
 }
 
-// Lookup describes many versions at once. Those that are gone are left out.
-func (c Client) Lookup(ctx context.Context, ids []string) (map[string]content.Found, error) {
+// Lookup describes many files at once, by their SHA-1. Those that the site does
+// not know are left out. Addresses of files are no help, as old ones have the
+// number of the version instead of its ID.
+func (c Client) Lookup(ctx context.Context, hashes []string) (map[string]content.Found, error) {
 	found, projects := map[string]content.Found{}, map[string]project{}
-	for part := range slices.Chunk(ids, 100) { // so that the address does not get too long
-		var versions []version
-		if err := c.get(ctx, "/versions", url.Values{"ids": {jsonText(part)}, "include_changelog": {"false"}}, &versions); err != nil {
+	question := struct {
+		Hashes    []string `json:"hashes"`
+		Algorithm string   `json:"algorithm"`
+	}{Algorithm: "sha1"}
+	for question.Hashes = range slices.Chunk(hashes, 100) { // so that the address below does not get too long
+		var versions map[string]version
+		if err := web.Ask(ctx, cmp.Or(c.BaseURL, root)+"/version_files", nil, question, &versions); err != nil {
 			return nil, err
 		}
 		var need []string
 		for _, v := range versions {
-			if _, ok := projects[v.Project]; !ok {
+			if _, ok := projects[v.Project]; !ok && !slices.Contains(need, v.Project) {
 				need = append(need, v.Project)
 			}
 		}
@@ -243,9 +249,9 @@ func (c Client) Lookup(ctx context.Context, ids []string) (map[string]content.Fo
 				projects[p.ID] = p
 			}
 		}
-		for _, v := range versions {
+		for hash, v := range versions {
 			if p, ok := projects[v.Project]; ok {
-				found[v.ID] = content.Found{Kind: content.Kind(p.Type), Project: p.content(), Version: v.content()}
+				found[hash] = content.Found{Kind: content.Kind(p.Type), Project: p.content(), Version: v.content()}
 			}
 		}
 	}
@@ -266,8 +272,10 @@ func primary(files []file) file {
 	return file{}
 }
 
+const root = "https://api.modrinth.com/v2"
+
 func (c Client) get(ctx context.Context, path string, p url.Values, v any) error {
-	return web.JSON(ctx, cmp.Or(c.BaseURL, "https://api.modrinth.com/v2")+path+"?"+p.Encode(), v)
+	return web.JSON(ctx, cmp.Or(c.BaseURL, root)+path+"?"+p.Encode(), v)
 }
 
 func jsonText(v any) string {

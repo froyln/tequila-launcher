@@ -58,11 +58,12 @@ func StillMissing(d core.Dir, id string) []Missing {
 	})
 }
 
-// Sites that can describe many versions at once, and those whose packs are a
+// Sites that can describe many files at once, and those whose packs are a
 // list instead of an archive.
 type (
 	describer interface {
-		Lookup(ctx context.Context, versions []string) (map[string]content.Found, error)
+		// The keys are what the packs of the site name: hashes or file IDs.
+		Lookup(ctx context.Context, keys []string) (map[string]content.Found, error)
 	}
 	lister interface {
 		Pack(ctx context.Context, project, version string) (content.Pack, error)
@@ -301,21 +302,15 @@ func readModrinth(ctx context.Context, r io.Reader, d describer) (content.Pack, 
 			p.Loader, p.LoaderVersion = string(loader), v
 		}
 	}
-	var ids []string
-	at := map[string]int{} // of the file, by its version
+	var hashes []string
 	for _, f := range index.Files {
 		if f.Env["client"] == "unsupported" {
 			continue
 		}
-		file := content.PackFile{Path: f.Path, File: content.File{Name: path.Base(f.Path), Size: f.Size, SHA1: f.Hashes.SHA1}}
+		file := content.PackFile{Path: f.Path, File: content.File{Name: path.Base(f.Path), Size: f.Size, SHA1: strings.ToLower(f.Hashes.SHA1)}}
 		for _, address := range f.Downloads {
 			if u, err := url.Parse(address); err == nil && slices.Contains(packHosts, u.Host) {
 				file.File.URL = address
-				// The address names the project and the version.
-				if parts := strings.Split(u.Path, "/"); len(parts) == 6 && parts[1] == "data" && parts[3] == "versions" {
-					ids = append(ids, parts[4])
-					at[parts[4]] = len(p.Files)
-				}
 				break
 			}
 		}
@@ -323,15 +318,18 @@ func readModrinth(ctx context.Context, r io.Reader, d describer) (content.Pack, 
 			return p, fmt.Errorf("%s has no address that is allowed", path.Base(f.Path))
 		}
 		p.Files = append(p.Files, file)
+		hashes = append(hashes, file.File.SHA1)
 	}
-	if d != nil && len(ids) > 0 {
-		found, err := d.Lookup(ctx, ids)
+	if d != nil && len(hashes) > 0 {
+		found, err := d.Lookup(ctx, hashes)
 		if ctx.Err() != nil {
 			return p, ctx.Err()
 		}
 		if err == nil { // it is only about titles and pictures
-			for id, f := range found {
-				p.Files[at[id]].From = &f
+			for i, hash := range hashes {
+				if f, ok := found[hash]; ok {
+					p.Files[i].From = &f
+				}
 			}
 		}
 	}
