@@ -25,6 +25,7 @@ type view int
 
 const (
 	viewLibrary view = iota
+	viewDiscover
 	viewSettings
 	viewCount
 )
@@ -36,9 +37,11 @@ type App struct {
 	theme    *theme
 	view     view
 	nav      [viewCount]clickable
+	icons    iconCache
 
-	library library
-	prefs   prefs
+	library  library
+	discover discover
+	prefs    prefs
 
 	// modal, when set, is drawn above everything and takes all input.
 	modal     layout.Widget
@@ -59,6 +62,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 		return nil, err
 	}
 	a := &App{dir: dir, theme: th, invalidate: invalidate}
+	a.icons.app = a
 	s, err := dir.LoadSettings()
 	a.settings = s
 	if err != nil {
@@ -138,6 +142,7 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	for _, f := range queue {
 		f()
 	}
+	a.icons.nextFrame()
 
 	fill(gtx, agave, gtx.Constraints.Max, 0)
 	base := gtx
@@ -150,6 +155,8 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 			return column(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					switch a.view {
+					case viewDiscover:
+						return a.discover.layout(gtx, a)
 					case viewSettings:
 						return a.prefs.layout(gtx, a)
 					}
@@ -167,8 +174,8 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 
 func (a *App) sidebar(gtx layout.Context) layout.Dimensions {
 	t := a.theme
-	names := [viewCount]string{"Library", "Settings"}
-	icons := [viewCount]*icon{&iconLibrary, &iconSettings}
+	names := [viewCount]string{"Library", "Discover", "Settings"}
+	icons := [viewCount]*icon{&iconLibrary, &iconSearch, &iconSettings}
 	for i := range a.nav {
 		if a.nav[i].Clicked(gtx) {
 			a.view = view(i)
