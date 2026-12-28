@@ -69,7 +69,7 @@ Three things keep memory low beyond that:
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
-| `internal/mods` | Built | Installing modpacks, and mods, resource packs and shaders with what they need. The list of them, updates |
+| `internal/mods` | Built | Installing modpacks, and mods, resource packs, shaders and data packs with what they need. The list of them, updates |
 | `internal/store` | Designed | Mod files shared between instances |
 
 A package is added when its first feature is. There are no empty placeholders in the tree.
@@ -161,9 +161,11 @@ REST API at `https://api.curseforge.com/v1`, Minecraft is game `432`. Difference
 
 ### Installing
 
-**Built** in `internal/mods`. `Install` first plans every file, then downloads all of them into a hidden folder inside the instance, checks their hashes, and only then renames them into `mods`, `resourcepacks` or `shaderpacks`. If a file is missing or damaged, the instance stays as it was. File names from a site must be plain names with the right ending, and addresses must be HTTPS.
+**Built** in `internal/mods`. `Install` first plans every file, then downloads all of them into a hidden folder inside the instance, checks their hashes, and only then renames them into `mods`, `resourcepacks`, `shaderpacks` or the `datapacks` folder of a world. If a file is missing or damaged, the instance stays as it was. File names from a site must be plain names with the right ending, and addresses must be HTTPS.
 
 The folders say what is installed, and `content.json` only adds where each file came from. A file the user deletes is gone from the list, and one they add is listed without a source. A replaced file is deleted if a site has it, and goes to the trash if the user added it.
+
+A data pack belongs to one world, so its entry also has the folder of that world, and the same project can be in several worlds. A project can be a mod and a data pack at once, and the two never replace each other. What a data pack needs is taken as a data pack for the same world if there is one, and else as a mod. The names of worlds come from `level.dat`, of which only that one tag is read.
 
 A mod that is off has `.disabled` after its name, as in other launchers, and stays off when it is updated. Installing something that needs it turns it on again. Nothing changes in an instance while its game runs, and the game does not start while something is being installed.
 

@@ -4,7 +4,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ![The launcher showing all instances, with the selected one on the right](docs/images/play.jpg)
 
-> **Early development.** You can create and organise instances, install modpacks, mods, resource packs and shaders, and start the game. Signing in waits for approval by Microsoft and Mojang, so for now the game starts as its demo. Wearing a skin or cape in the game and installing data packs are not available yet.
+> **Early development.** You can create and organise instances, install modpacks, mods, resource packs, shaders and data packs, and start the game. Signing in waits for approval by Microsoft and Mojang, so for now the game starts as its demo. Wearing a skin or cape in the game is not available yet.
 
 ## Features
 
@@ -18,7 +18,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Your layout.** Put the side bar and the tabs on the side you like or turn the side bar off, choose what it shows, pick one of five instance sizes, and set the colour, background and size of the interface.
 - **Any version.** Pick from every Minecraft release and snapshot, with Fabric, Quilt, Forge, NeoForge or no mod loader.
 - **Modrinth, CurseForge and FTB.** Search mods, modpacks, resource packs, shaders and data packs. Filter by category, Minecraft version and mod loader, or by what fits one of your instances.
-- **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs and shaders off and on, remove them, or update them all at once.
+- **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs, shaders and data packs off and on, remove them, or update them all at once. Data packs go into the world you choose.
 - **Modpacks.** Install a pack from Modrinth, CurseForge or FTB and get an instance that is ready to play. Update it later without losing the settings you changed.
 - **Safe removal.** Deleted instances go to a trash folder, so a misclick does not cost you a world.
 - **Portable if you want it.** Keep all launcher data in any folder you choose.
@@ -26,7 +26,6 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 ## Planned
 
 - Playing with your Microsoft account
-- Data pack installation
 - Shared mod files between instances to save disk space
 
 ## Install
