@@ -213,6 +213,8 @@ Packs name Forge versions without the Minecraft version in front, so `fullNumber
 
 Safety rules for all: reject any path that is absolute, contains `..`, or uses a backslash or drive letter; accept only HTTPS URLs; for `.mrpack`, only the hosts Modrinth allows; verify hashes before a file reaches the instance; cap the unpacked size at 4 GB.
 
+A pack can also come from a file on the computer (**Built** in `packfile.go`). The index inside tells whether it is a Modrinth or a CurseForge pack, and that is read without the network to ask the user first. From then on the same rules apply as for a download. Modrinth is asked for the file's SHA-1: if it knows the pack, the instance can be updated later. An instance exported by Prism Launcher or MultiMC in their own format is recognised, but not accepted.
+
 ### Updating a modpack without losing settings
 
 Prism compares the old and new index, downloads only what changed, and removes files that the old version supplied. Overrides from the old pack are deleted and the new ones always win, so a config edited by the player is lost. Its source carries a TODO about this.
