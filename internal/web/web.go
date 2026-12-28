@@ -1,0 +1,113 @@
+// Package web is the launcher's only route to the network. It fetches JSON and
+// small files with a shared connection pool, size limits and retries.
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// UserAgent identifies the launcher. Modrinth rejects generic ones.
+const UserAgent = "tequila-launcher/0.1.0"
+
+const (
+	attempts = 3
+	maxWait  = 10 * time.Second
+	maxJSON  = 32 << 20
+)
+
+var client = &http.Client{Timeout: 30 * time.Second}
+
+// StatusError is a response other than 200 OK.
+type StatusError struct {
+	Host string
+	Code int
+}
+
+func (e *StatusError) Error() string {
+	switch {
+	case e.Code == http.StatusTooManyRequests:
+		return e.Host + " is receiving too many requests. Try again in a minute."
+	case e.Code >= 500:
+		return fmt.Sprintf("%s is having problems (error %d). Try again later.", e.Host, e.Code)
+	}
+	return fmt.Sprintf("%s refused the request (error %d).", e.Host, e.Code)
+}
+
+// JSON fetches url and decodes the response into v.
+func JSON(ctx context.Context, url string, v any) error {
+	data, err := Get(ctx, url, maxJSON)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("unexpected response from the server: %w", err)
+	}
+	return nil
+}
+
+// Get fetches url into memory, failing if the body is larger than limit bytes.
+// Network failures, rate limits and server errors are retried.
+func Get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	for n := 1; ; n++ {
+		data, wait, err := get(ctx, url, limit)
+		if err == nil || wait < 0 || n == attempts || ctx.Err() != nil {
+			return data, err
+		}
+		if wait == 0 {
+			wait = time.Duration(n) * 500 * time.Millisecond
+		}
+		if wait > maxWait {
+			return nil, err // better to tell the user than to appear stuck
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// get makes one attempt. A negative wait means retrying cannot help, and zero
+// means the server did not say how long to wait.
+func get(ctx context.Context, url string, limit int64) (data []byte, wait time.Duration, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, -1, err
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	res, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, -1, ctx.Err()
+		}
+		return nil, 0, fmt.Errorf("cannot reach %s. Check your connection: %w", req.URL.Host, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		err := &StatusError{Host: req.URL.Host, Code: res.StatusCode}
+		if res.StatusCode != http.StatusTooManyRequests && res.StatusCode < 500 {
+			return nil, -1, err
+		}
+		for _, h := range []string{"Retry-After", "X-Ratelimit-Reset"} {
+			if s, e := strconv.Atoi(res.Header.Get(h)); e == nil && s > 0 {
+				return nil, time.Duration(s) * time.Second, err
+			}
+		}
+		return nil, 0, err
+	}
+	data, err = io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if int64(len(data)) > limit {
+		return nil, -1, errors.New("the response from " + req.URL.Host + " is too large")
+	}
+	return data, 0, nil
+}
