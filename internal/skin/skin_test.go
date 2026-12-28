@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"testing"
 )
 
@@ -92,5 +93,33 @@ func BenchmarkRender(b *testing.B) {
 	}
 	for b.Loop() {
 		s.Render(0.5, 240, 440, false)
+	}
+}
+
+func TestCape(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 32))
+	red, blue := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 0, 255, 255}
+	draw.Draw(img, image.Rect(1, 1, 6, 17), image.NewUniform(red), image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(6, 1, 11, 17), image.NewUniform(blue), image.Point{}, draw.Src)
+	c, err := DecodeCape(encode(t, img))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Picture(3); p.Rect.Dx() != 30 || p.NRGBAAt(0, 0) != red || p.NRGBAAt(29, 47) != blue {
+		t.Error("the picture does not show the outer side")
+	}
+	s := Blank()
+	s.Cape = c
+	const w, h = 100, 180
+	back := s.Render(math.Pi, w, h, false)
+	// Seen from behind, the left half of the texture is on the left.
+	if l, r := back.RGBAAt(w/2-8, h/2), back.RGBAAt(w/2+8, h/2); l.R < 200 || l.B != 0 || r.B < 200 || r.R != 0 {
+		t.Errorf("from behind the cape is %v and %v", l, r)
+	}
+	if f := s.Render(0, w, h, false).RGBAAt(w/2, h/2); f.R == 0 || f.B == 0 {
+		t.Errorf("the cape covers the front: %v", f)
+	}
+	if _, err := DecodeCape(encode(t, image.NewNRGBA(image.Rect(0, 0, 64, 64)))); err == nil {
+		t.Error("accepted a skin as a cape")
 	}
 }

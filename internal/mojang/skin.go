@@ -14,9 +14,12 @@ import (
 
 var playerName = regexp.MustCompile(`^[A-Za-z0-9_]{1,16}$`)
 
+// ValidName reports whether a player could have this name.
+func ValidName(s string) bool { return playerName.MatchString(s) }
+
 // FetchSkin downloads the skin that a player is wearing now.
 func FetchSkin(ctx context.Context, player string) ([]byte, error) {
-	if !playerName.MatchString(player) {
+	if !ValidName(player) {
 		return nil, errors.New("a player name has up to 16 letters, digits and underscores")
 	}
 	var id struct {

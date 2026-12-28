@@ -18,6 +18,8 @@ import (
 type Skin struct {
 	// Slim skins have arms three pixels wide instead of four.
 	Slim bool
+	// Cape is worn on the back, unless it is nil.
+	Cape *Cape
 	tex  *image.NRGBA
 }
 
@@ -49,6 +51,55 @@ func Decode(data []byte) (*Skin, error) {
 		return &Skin{tex: tex}, nil
 	}
 	return &Skin{tex: tex, Slim: tex.NRGBAAt(54, 20).A == 0}, nil
+}
+
+// Cape is a decoded cape.
+type Cape struct{ tex *image.NRGBA }
+
+// DecodeCape reads a cape file. Some are drawn with more pixels than usual.
+func DecodeCape(data []byte) (*Cape, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, errors.New("this is not a PNG picture")
+	}
+	if cfg.Width != 2*cfg.Height || cfg.Width%64 != 0 || cfg.Width > 1024 {
+		return nil, errors.New("a cape must be 64 by 32 pixels")
+	}
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	tex := image.NewNRGBA(image.Rectangle{Max: src.Bounds().Size()})
+	draw.Draw(tex, tex.Bounds(), src, src.Bounds().Min, draw.Src)
+	return &Cape{tex}, nil
+}
+
+// Picture shows the side of the cape that others see, with every pixel
+// enlarged n times.
+func (c *Cape) Picture(n int) *image.NRGBA {
+	k := c.tex.Rect.Dx() / 64
+	img := image.NewNRGBA(image.Rect(0, 0, 10*k*n, 16*k*n))
+	for y := range img.Rect.Dy() {
+		for x := range img.Rect.Dx() {
+			img.SetNRGBA(x, y, c.tex.NRGBAAt(k+x/n, k+y/n))
+		}
+	}
+	return img
+}
+
+// Blank is a plain grey player, to show capes on.
+func Blank() *Skin {
+	tex := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	paint := func(r image.Rectangle, v uint8) {
+		draw.Draw(tex, r, image.NewUniform(color.NRGBA{v, v, v + 8, 255}), image.Point{}, draw.Src)
+	}
+	paint(image.Rect(0, 0, 32, 16), 176)
+	paint(image.Rect(16, 16, 40, 32), 120)
+	paint(image.Rect(40, 16, 56, 32), 150)
+	paint(image.Rect(32, 48, 48, 64), 150)
+	paint(image.Rect(0, 16, 16, 32), 92)
+	paint(image.Rect(16, 48, 32, 64), 92)
+	return &Skin{tex: tex}
 }
 
 func solid(tex *image.NRGBA, r image.Rectangle) bool {
@@ -87,6 +138,7 @@ type part struct {
 	size     [3]int
 	uv       image.Point
 	outer    bool // the second layer, which may have holes
+	cape     bool // faces backwards and has a texture of its own
 }
 
 func (s *Skin) parts() []part {
@@ -110,6 +162,9 @@ func (s *Skin) parts() []part {
 	add(4, 12, -2, arm, 12, 4, 0.25, image.Pt(32, 48), image.Pt(48, 48))
 	add(-4, 0, -2, 4, 12, 4, 0.25, image.Pt(0, 16), image.Pt(0, 32))
 	add(0, 0, -2, 4, 12, 4, 0.25, image.Pt(16, 48), image.Pt(0, 48))
+	if s.Cape != nil {
+		out = append(out, part{min: vec{-5, 8, -3.6}, max: vec{5, 24, -2.6}, size: [3]int{10, 16, 1}, outer: true, cape: true})
+	}
 	return out
 }
 
@@ -118,10 +173,13 @@ func (s *Skin) parts() []part {
 func (s *Skin) texel(p *part, hit vec, axis int, positive bool) color.NRGBA {
 	at := func(i int, flip bool) int { // position along an axis in texture pixels
 		f := (hit[i] - p.min[i]) / (p.max[i] - p.min[i])
-		if flip {
+		if flip != (p.cape && i != 1) {
 			f = 1 - f
 		}
 		return min(max(int(f*float64(p.size[i])), 0), p.size[i]-1)
+	}
+	if p.cape && axis != 1 {
+		positive = !positive
 	}
 	w, d := p.size[0], p.size[2]
 	var u, v int
@@ -138,6 +196,10 @@ func (s *Skin) texel(p *part, hit vec, axis int, positive bool) color.NRGBA {
 		u, v = d+at(0, false), d+at(1, true)
 	default:
 		u, v = 2*d+w+at(0, true), d+at(1, true)
+	}
+	if p.cape {
+		k := s.Cape.tex.Rect.Dx() / 64
+		return s.Cape.tex.NRGBAAt(u*k+k/2, v*k+k/2)
 	}
 	return s.tex.NRGBAAt(p.uv.X+u, p.uv.Y+v)
 }
