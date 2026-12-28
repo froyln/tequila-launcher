@@ -186,15 +186,21 @@ func packKey(site, project string) string { return " pack " + site + " " + proje
 
 // installPack makes an instance from a modpack.
 func (a *App) installPack(src content.Source, p content.Project, v content.Version) {
-	key := packKey(src.Name(), p.ID)
+	mb := a.settings.MemoryMB
+	a.makePack(packKey(src.Name(), p.ID), p.Title, func(ctx context.Context, j *mods.Job) (core.Instance, []mods.Missing, error) {
+		return a.getPack(ctx, a.dir, src, p, v, mb, j)
+	})
+}
+
+// makePack runs the installation of a modpack and tells how it ended.
+func (a *App) makePack(key, title string, do func(context.Context, *mods.Job) (core.Instance, []mods.Missing, error)) {
 	if a.jobs[key] != nil {
 		return
 	}
-	mb := a.settings.MemoryMB
-	ctx, j := a.begin(key, p.Title)
+	ctx, j := a.begin(key, title)
 	a.async(func() func() {
 		defer j.cancel()
-		in, missing, err := a.getPack(ctx, a.dir, src, p, v, mb, &j.Job)
+		in, missing, err := do(ctx, &j.Job)
 		return func() {
 			delete(a.jobs, key)
 			var page *mods.WebOnly

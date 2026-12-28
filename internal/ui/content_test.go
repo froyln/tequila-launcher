@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +13,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -361,5 +365,71 @@ func TestDataPacks(t *testing.T) {
 	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
 		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
 		s.save(out, "datapacks")
+	}
+}
+
+func TestPackFile(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	file := filepath.Join(t.TempDir(), "pack.zip")
+	choose := func(name, body string) {
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		w, _ := z.Create(name)
+		w.Write([]byte(body))
+		if err := errors.Join(z.Close(), os.WriteFile(file, b.Bytes(), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		a.toast = toast{}
+		openForm(a, nil)
+		s.frame()
+		s.click("From a modpack file")
+	}
+	a.pick = func(...string) (io.ReadCloser, error) { return os.Open(file) }
+	proceed := make(chan struct{})
+	a.getPackFile = func(ctx context.Context, d core.Dir, _ []content.Source, p mods.PackFile, mb int, _ *mods.Job) (core.Instance, []mods.Missing, error) {
+		<-proceed
+		in, err := d.CreateInstance(core.Instance{Name: p.Title, GameVersion: p.Pack.GameVersion, Loader: core.Fabric, MemoryMB: mb})
+		return in, nil, err
+	}
+
+	choose("readme.txt", "x")
+	s.waitFor("an explanation", func() bool { return a.toast.bad })
+	choose("manifest.json", `{"name":"Hers","minecraft":{"version":"1.20.1"}}`)
+	s.waitFor("the need for a key", func() bool { return a.modal != nil && s.has("Open Settings") })
+	s.click("Not now")
+
+	choose("modrinth.index.json", `{"formatVersion":1,"game":"minecraft","name":"Bob's pack","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.18.5"}}`)
+	s.waitFor("the question", func() bool { return a.modal != nil && s.has("Install") })
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "packfile-ask")
+	}
+	s.click("Not now")
+	if len(a.jobs) > 0 {
+		t.Fatal("installed without a yes")
+	}
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.save(out, "packfile-form")
+	}
+	s.click("From a modpack file")
+	s.waitFor("the question", func() bool { return a.modal != nil && s.has("Install") })
+	s.click("Install")
+	if a.page != pageLibrary || len(a.jobs) != 1 {
+		t.Fatal("nothing shows that it is being installed")
+	}
+	proceed <- struct{}{}
+	s.waitFor("the instance", func() bool {
+		return len(a.jobs) == 0 && len(a.library.items) == 1 && a.library.items[0].Name == "Bob's pack"
+	})
+
+	a.pick = func(...string) (io.ReadCloser, error) { return nil, explorer.ErrUserDecline }
+	a.toast = toast{}
+	openForm(a, nil)
+	s.frame()
+	s.click("From a modpack file")
+	s.waitFor("the end", func() bool { return !a.picking })
+	if a.toast.bad || a.modal != nil {
+		t.Error("choosing nothing is treated as a mistake")
 	}
 }

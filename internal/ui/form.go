@@ -39,6 +39,7 @@ type instanceForm struct {
 	seed      uint32
 	shuffle   clickable
 	own       clickable
+	fromPack  clickable
 	picture   string // the user's own, instead of a world
 	snapshots clickable
 	list      widget.List
@@ -193,6 +194,9 @@ func (f *instanceForm) update(gtx layout.Context) {
 	if f.shuffle.Clicked(gtx) {
 		f.seed, f.picture = rand.Uint32(), ""
 	}
+	if f.fromPack.Clicked(gtx) {
+		a.pickPack()
+	}
 	if f.own.Clicked(gtx) {
 		a.pickPicture(func(file string) { f.picture = file })
 	}
@@ -266,7 +270,15 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 	layout.Inset{Top: 8, Left: left, Bottom: 24}.Layout(gtx, width(560, func(gtx layout.Context) layout.Dimensions {
 		return panel(gtx, pad(18, 22, func(gtx layout.Context) layout.Dimensions {
 			return column(gtx,
-				layout.Rigid(t.strong(title, white, head)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Flexed(1, t.strong(title, white, head)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if f.old != nil {
+								return layout.Dimensions{}
+							}
+							return t.button(gtx, &f.fromPack, stone, &iconFolder, "From a modpack file")
+						}))
+				}),
 				gap(10),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					hint := "Name"
