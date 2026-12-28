@@ -226,7 +226,7 @@ Prism keeps its tokens in `accounts.json` in the data folder, readable by any pr
 
 ## Network
 
-**Built.** `internal/web` is the only package that makes requests. It sets the `User-Agent`, limits response size, and retries twice on 429 and 5xx, waiting for `Retry-After` or `X-Ratelimit-Reset` when given. Every call takes a context, so leaving a view or typing another search cancels work in flight.
+**Built.** `internal/web` is the only package that makes requests. It sets the `User-Agent`, limits response size, and retries twice on 429 and 5xx, waiting as long as `Retry-After` or `X-Ratelimit-Reset` asks. If that is more than ten seconds it reports the error instead of appearing stuck. Every call takes a context, so leaving a view or typing another search cancels work in flight.
 
 The Minecraft version list is cached on disk. It is shown at once from the cache and refreshed in the background, so creating an instance works offline.
 
