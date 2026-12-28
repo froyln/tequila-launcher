@@ -1,0 +1,207 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"image"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+
+	"gioui.org/op/paint"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
+
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/scene"
+	"github.com/froyln/tequila-launcher/internal/web"
+)
+
+// pictures loads images in the background and keeps the most recently used
+// ones, up to a number of bytes.
+type pictures struct {
+	app     *App
+	workers int // how many may load at once
+	budget  int
+
+	items   map[string]*picture
+	bytes   int
+	frame   int
+	loading int
+}
+
+type picture struct {
+	img   paint.ImageOp
+	mini  paint.ImageOp // a few large pixels, used as a backdrop
+	ready bool
+	bytes int
+	used  int // last frame that asked for it
+}
+
+func (c *pictures) nextFrame() { c.frame++ }
+
+// get returns the picture called name, starting load if there is none yet.
+// It returns nil until the picture is ready.
+func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
+	if p := c.items[name]; p != nil {
+		p.used = c.frame
+		if p.ready {
+			return p
+		}
+		return nil
+	}
+	if c.loading >= c.workers {
+		return nil // asked again in the frame after a load finishes
+	}
+	if c.items == nil {
+		c.items = map[string]*picture{}
+	}
+	p := &picture{used: c.frame}
+	c.items[name] = p
+	c.loading++
+	c.app.async(func() func() {
+		img, err := load()
+		return func() {
+			c.loading--
+			if err != nil {
+				return // stays in the map, so it is not requested over and over
+			}
+			small := image.NewRGBA(image.Rect(0, 0, 12, 6))
+			b := img.Bounds()
+			mid := image.Rect(b.Min.X, b.Min.Y+b.Dy()/4, b.Max.X, b.Max.Y-b.Dy()/4)
+			draw.ApproxBiLinear.Scale(small, small.Bounds(), img, mid, draw.Src, nil)
+			p.img, p.mini, p.ready = paint.NewImageOp(img), paint.NewImageOp(small), true
+			p.mini.Filter = paint.FilterNearest
+			p.bytes = b.Dx() * b.Dy() * 4
+			c.bytes += p.bytes
+			c.trim()
+		}
+	})
+	return nil
+}
+
+// trim drops the oldest pictures that are no longer on screen.
+func (c *pictures) trim() {
+	for c.bytes > c.budget {
+		oldest := ""
+		for name, p := range c.items {
+			if p.ready && p.used < c.frame-1 && (oldest == "" || p.used < c.items[oldest].used) {
+				oldest = name
+			}
+		}
+		if oldest == "" {
+			return
+		}
+		c.bytes -= c.items[oldest].bytes
+		delete(c.items, oldest)
+	}
+}
+
+// remote returns a picture from the web, cropped to fill size.
+func (a *App) remote(url string, size image.Point) *picture {
+	if url == "" {
+		return nil
+	}
+	return a.web.get(url, func() (image.Image, error) { return download(url, size) })
+}
+
+const (
+	maxPictureBytes = 3 << 20
+	maxPictureSide  = 2600
+)
+
+func download(url string, size image.Point) (image.Image, error) {
+	data, err := web.Get(context.Background(), url, maxPictureBytes)
+	if err != nil {
+		return nil, err
+	}
+	// Check the size first: a small file can claim to be an enormous picture.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxPictureSide || cfg.Height > maxPictureSide {
+		return nil, errors.New("the picture has an unreasonable size")
+	}
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w*size.Y > h*size.X {
+		w = max(h*size.X/size.Y, 1)
+	} else {
+		h = max(w*size.Y/size.X, 1)
+	}
+	crop := image.Rect(0, 0, w, h).Add(b.Min).Add(image.Pt((b.Dx()-w)/2, (b.Dy()-h)/2))
+	dst := image.NewRGBA(image.Rectangle{Max: size})
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, crop, draw.Src, nil)
+	return dst, nil
+}
+
+// world names the block world that pictures an instance.
+type world struct {
+	scene string
+	seed  uint32
+}
+
+// worldOf returns an instance's world. One made without a choice gets a world
+// based on its ID, so it never changes.
+func worldOf(in core.Instance) world {
+	if in.Scene != "" {
+		return world{in.Scene, in.Seed}
+	}
+	h := fnv.New32a()
+	h.Write([]byte(in.ID))
+	n := h.Sum32()
+	return world{scene.All[n%uint32(len(scene.All))].ID, n}
+}
+
+// view returns the large picture of a world, or its small one until the large
+// one is ready. When keep is set the pictures are also stored on disk, since
+// painting a large one takes a second or two.
+func (a *App) view(w world, keep bool) *picture {
+	quick := a.thumb(w, keep)
+	if p := a.paint(w, a.viewSize, 3, keep); p != nil {
+		return p
+	}
+	return quick
+}
+
+func (a *App) thumb(w world, keep bool) *picture {
+	return a.paint(w, image.Pt(320, 180), 3, keep)
+}
+
+func (a *App) paint(w world, size image.Point, samples int, keep bool) *picture {
+	name := fmt.Sprintf("%s-%08x-%d.jpg", scene.Get(w.scene).ID, w.seed, size.X)
+	return a.worlds.get(name, func() (image.Image, error) {
+		path := filepath.Join(a.dir.Cache(), "worlds", name)
+		if keep {
+			if f, err := os.Open(path); err == nil {
+				defer f.Close()
+				if img, err := jpeg.Decode(f); err == nil {
+					return img, nil
+				}
+			}
+		}
+		img := scene.Render(scene.Get(w.scene), uint64(w.seed), size.X, size.Y, samples)
+		if size == a.viewSize {
+			debug.FreeOSMemory() // painting needs far more memory than the result
+		}
+		if keep {
+			var buf bytes.Buffer
+			if jpeg.Encode(&buf, img, &jpeg.Options{Quality: 92}) == nil {
+				// Only a cache: if this fails it is painted again next time.
+				_ = core.WriteFile(path, buf.Bytes())
+			}
+		}
+		return img, nil
+	})
+}

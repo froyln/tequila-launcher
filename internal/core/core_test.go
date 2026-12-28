@@ -87,11 +87,11 @@ func TestSettings(t *testing.T) {
 	if err != nil || s.MemoryMB != 4096 {
 		t.Fatalf("defaults: %+v, %v", s, err)
 	}
-	s.ListView, s.MemoryMB = true, 1
+	s.Hotbar[2], s.MemoryMB = "sky-pack", 1
 	if err := d.SaveSettings(s); err != nil {
 		t.Fatal(err)
 	}
-	if s, err = d.LoadSettings(); err != nil || !s.ListView || s.MemoryMB != MinMemory {
+	if s, err = d.LoadSettings(); err != nil || s.Hotbar[2] != "sky-pack" || s.MemoryMB != MinMemory {
 		t.Fatalf("got %+v, %v", s, err)
 	}
 	if err := os.WriteFile(d.settings(), []byte("{"), 0o644); err != nil {

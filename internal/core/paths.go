@@ -45,13 +45,18 @@ func DefaultDir() (Dir, error) {
 	return Dir(filepath.Join(base, "tequila-launcher")), nil
 }
 
-// WriteJSON replaces path with the JSON encoding of v. The file is flushed and
-// renamed into place, so a crash cannot leave it half written.
+// WriteJSON replaces path with the JSON encoding of v.
 func WriteJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
+	return WriteFile(path, append(data, '\n'))
+}
+
+// WriteFile replaces path with data. The file is flushed and renamed into
+// place, so a crash cannot leave it half written.
+func WriteFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -60,7 +65,7 @@ func WriteJSON(path string, v any) error {
 		return err
 	}
 	defer os.Remove(f.Name()) // no effect once renamed
-	_, err = f.Write(append(data, '\n'))
+	_, err = f.Write(data)
 	err = errors.Join(err, f.Sync(), f.Close())
 	if err != nil {
 		return err

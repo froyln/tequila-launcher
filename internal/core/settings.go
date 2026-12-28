@@ -13,8 +13,10 @@ const (
 
 // Settings are the user's launcher-wide preferences.
 type Settings struct {
-	// ListView shows the library as rows instead of cards.
-	ListView bool `json:"listView"`
+	// Hotbar holds instance IDs. An empty string is a free slot.
+	Hotbar [9]string `json:"hotbar"`
+	// Selected is the instance shown when the launcher opens.
+	Selected string `json:"selected"`
 	// Snapshots includes snapshots when choosing a Minecraft version.
 	Snapshots bool `json:"snapshots"`
 	// MemoryMB is given to newly created instances.

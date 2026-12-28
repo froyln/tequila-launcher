@@ -2,23 +2,33 @@ package ui
 
 import (
 	"context"
+	"image"
+	"math/rand/v2"
 	"path/filepath"
 	"strings"
 
 	"gioui.org/io/key"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/mojang"
+	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
-// createForm is the dialog for making a new instance.
+// createForm is the page for making a new instance. The world being chosen
+// fills the window behind it.
 type createForm struct {
 	app       *App
 	name      widget.Editor
 	filter    widget.Editor
 	loader    choice
+	scenes    []clickable
+	scene     int
+	seed      uint32
+	shuffle   clickable
 	snapshots clickable
 	list      widget.List
 
@@ -39,12 +49,15 @@ type versionItem struct {
 }
 
 func openCreate(a *App) {
-	f := &createForm{app: a}
+	n := rand.Uint32()
+	f := &createForm{app: a, seed: n, scene: int(n % uint32(len(scene.All))), scenes: make([]clickable, len(scene.All))}
 	f.name.SingleLine, f.name.MaxLen = true, 80
 	f.filter.SingleLine = true
 	f.load()
-	a.modal = f.layout
+	a.create, a.page = f, pageCreate
 }
+
+func (f *createForm) world() world { return world{scene.All[f.scene].ID, f.seed} }
 
 // load shows the cached version list at once, then the current one.
 func (f *createForm) load() {
@@ -121,8 +134,17 @@ func (f *createForm) update(gtx layout.Context) {
 	if f.retry.Clicked(gtx) {
 		f.load()
 	}
-	if f.cancel.Clicked(gtx) {
-		a.modal = nil
+	for i := range f.scenes {
+		if f.scenes[i].Clicked(gtx) {
+			f.scene = i
+		}
+	}
+	if f.shuffle.Clicked(gtx) {
+		f.seed = rand.Uint32()
+	}
+	if f.cancel.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
+		a.goTo(pagePlay)
+		gtx.Execute(op.InvalidateCmd{})
 	}
 	if f.submit.Clicked(gtx) && f.ready() {
 		f.saving = true
@@ -131,14 +153,19 @@ func (f *createForm) update(gtx layout.Context) {
 			GameVersion: f.version,
 			Loader:      core.Loaders[f.loader.index],
 			MemoryMB:    a.settings.MemoryMB,
+			Scene:       scene.All[f.scene].ID,
+			Seed:        f.seed,
 		}
 		a.async(func() func() {
 			in, err := a.dir.CreateInstance(in)
 			return func() {
-				a.modal = nil
+				f.saving = false
 				if err != nil {
 					a.fail("Could not create " + in.Name + ". " + err.Error())
 					return
+				}
+				if a.create == f { // the user may have gone elsewhere
+					a.goTo(pagePlay)
 				}
 				a.library.selected = in.ID
 				a.library.reload(a)
@@ -160,61 +187,100 @@ func (f *createForm) instanceName() string {
 func (f *createForm) layout(gtx layout.Context) layout.Dimensions {
 	f.update(gtx)
 	t := f.app.theme
-	field := func(name string, w layout.Widget) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return column(gtx, layout.Rigid(t.text(body, medium, salt, name)), gap(6), layout.Rigid(w), gap(16))
-		})
-	}
-	labels := make([]string, len(core.Loaders))
+	names := make([]string, len(core.Loaders))
 	for i, l := range core.Loaders {
-		labels[i] = l.String()
+		names[i] = l.String()
 	}
-	gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(600))
-	return width(480, func(gtx layout.Context) layout.Dimensions {
-		return column(gtx,
-			layout.Rigid(t.text(heading, semibold, salt, "New instance")),
-			gap(16),
-			field("Name", func(gtx layout.Context) layout.Dimensions {
-				hint := "Name"
-				if f.version != "" {
-					hint = f.instanceName()
-				}
-				return t.input(gtx, &f.name, nil, hint)
-			}),
-			field("Mod loader", func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = 0
-				return f.loader.layout(gtx, t, labels...)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return row(gtx,
-					layout.Flexed(1, t.text(body, medium, salt, "Minecraft version")),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
-					}))
-			}),
-			gap(6),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.input(gtx, &f.filter, &iconSearch, "Find a version")
-			}),
-			gap(8),
-			layout.Flexed(1, f.versions),
-			gap(16),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	caption := func(name string) layout.FlexChild { return layout.Rigid(t.pixel(label, white, name)) }
+	size := gtx.Constraints.Max
+	layout.Inset{Top: 8, Left: 24, Bottom: 24}.Layout(gtx, width(500, func(gtx layout.Context) layout.Dimensions {
+		return panel(gtx, pad(18, 22, func(gtx layout.Context) layout.Dimensions {
+			return column(gtx,
+				layout.Rigid(t.pixel(title, white, "New instance")),
+				gap(10),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					hint := "Name"
+					if f.version != "" {
+						hint = f.instanceName()
+					}
+					return t.input(gtx, &f.name, nil, hint)
+				}),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Flexed(1, t.pixel(label, white, scene.All[f.scene].Name)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &f.shuffle, stone, &iconDice, "Shuffle")
+						}))
+				}),
+				gap(6),
+				layout.Rigid(f.worlds),
+				gap(14),
+				caption("Mod loader"),
+				gap(6),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = 0
+					return f.loader.layout(gtx, t, names...)
+				}),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx,
+						layout.Flexed(1, t.pixel(label, white, "Minecraft version")),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
+						}))
+				}),
+				gap(6),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.input(gtx, &f.filter, &iconSearch, "Find a version")
+				}),
+				gap(6),
+				layout.Flexed(1, f.versions),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &f.cancel, plain, nil, "Cancel")
+							return t.button(gtx, &f.cancel, stone, nil, "Cancel")
 						}), gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							if !f.ready() {
 								gtx = gtx.Disabled()
 							}
-							return t.button(gtx, &f.submit, primary, nil, "Create instance")
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							return t.button(gtx, &f.submit, gold, nil, "Create instance")
 						}))
-				})
-			}),
-		)
-	})(gtx)
+				}),
+			)
+		}))
+	}))
+	return layout.Dimensions{Size: size}
+}
+
+// worlds draws one small picture per scene, all grown from the same seed.
+func (f *createForm) worlds(gtx layout.Context) layout.Dimensions {
+	space, n := gtx.Dp(6), len(f.scenes)
+	side := (gtx.Constraints.Max.X - space*(n-1)) / n
+	children := make([]layout.FlexChild, n)
+	for i := range f.scenes {
+		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			c, size := &f.scenes[i], image.Pt(side, side)
+			return c.layout(gtx, scene.All[i].Name, func(gtx layout.Context) layout.Dimensions {
+				semantic.SelectedOp(i == f.scene).Add(gtx.Ops)
+				fill(gtx, hollow, image.Rectangle{Max: size})
+				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
+					cover(gtx, p.img, size)
+				}
+				edge, w := hollow, gtx.Dp(px)
+				if i == f.scene {
+					edge, w = gold, 2*w
+				} else if c.Hovered() {
+					edge = white
+				}
+				frame(gtx, edge, image.Rectangle{Max: size}, w)
+				return layout.Dimensions{Size: size}
+			})
+		})
+	}
+	return layout.Flex{Gap: space}.Layout(gtx, children...)
 }
 
 func (f *createForm) versions(gtx layout.Context) layout.Dimensions {
@@ -223,7 +289,7 @@ func (f *createForm) versions(gtx layout.Context) layout.Dimensions {
 	switch {
 	case len(f.manifest.Versions) == 0 && f.err != nil:
 		return t.message(gtx, "The version list did not load", f.err.Error(), func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &f.retry, plain, nil, "Try again")
+			return t.button(gtx, &f.retry, stone, nil, "Try again")
 		})
 	case len(f.manifest.Versions) == 0:
 		return t.message(gtx, "Loading versions", "Asking Mojang for the current list.", nil)
@@ -232,10 +298,22 @@ func (f *createForm) versions(gtx layout.Context) layout.Dimensions {
 	}
 	return t.list(gtx, &f.list, len(f.shown), func(gtx layout.Context, i int) layout.Dimensions {
 		v := f.shown[i]
-		return t.listRow(gtx, &v.click, v.ID, v.ID == f.version, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx,
-				layout.Flexed(1, t.text(body, medium, salt, v.ID)),
-				layout.Rigid(t.text(small, regular, ash, v.ReleaseTime.Format("2 Jan 2006"))))
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return v.click.layout(gtx, v.ID, func(gtx layout.Context) layout.Dimensions {
+			return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				r := image.Rectangle{Max: gtx.Constraints.Min}
+				if v.ID == f.version {
+					fill(gtx, stone, r)
+					fill(gtx, gold, image.Rect(0, 0, gtx.Dp(2*px), r.Max.Y))
+				} else if v.click.Hovered() {
+					fill(gtx, pebble, r)
+				}
+				return layout.Dimensions{Size: r.Max}
+			}, pad(6, 14, func(gtx layout.Context) layout.Dimensions {
+				return row(gtx,
+					layout.Flexed(1, t.text(body, medium, white, v.ID)),
+					layout.Rigid(t.text(small, regular, mist, v.ReleaseTime.Format("2 Jan 2006"))))
+			}))
 		})
 	})
 }

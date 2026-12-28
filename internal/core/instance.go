@@ -55,6 +55,10 @@ type Instance struct {
 	Loader      Loader    `json:"loader"`
 	MemoryMB    int       `json:"memoryMB"`
 	Created     time.Time `json:"created"`
+
+	// Scene and Seed choose the block world used as the instance's picture.
+	Scene string `json:"scene"`
+	Seed  uint32 `json:"seed"`
 }
 
 // InstanceDir returns the folder of an instance.
