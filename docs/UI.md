@@ -89,7 +89,7 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 | Choosing a skin | The player turns to face the front |
 | Showing a GIF the user chose | It plays. This is the one thing that does not stop by itself |
 
-All of it is in `motion.go` and in `clickable`, so new controls get it for free. Three rules keep it cheap: it lasts less than half a second, it only transforms what is drawn anyway, and it asks for the next frame only while something moves. `TestLibrary` fails if frames are still requested at rest. The user can turn animations off, which `calm` reports.
+All of it is in `motion.go` and in `clickable`, so new controls get it for free. Three rules keep it cheap: it lasts less than half a second, it only transforms what is drawn anyway, and it asks for the next frame only while something moves. `again` asks for it 12 ms later, so screens faster than 60 Hz do not multiply the work. `TestLibrary` fails if frames are still requested at rest. The user can turn animations off, which `calm` reports.
 
 The picture in the panel never moves by itself or with the mouse. Mouse movement over it does not even draw a frame.
 
@@ -133,6 +133,8 @@ On a plain background `lift` makes these surfaces lighter, because no picture se
 ## Pictures and memory
 
 `App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. Only the form shows a world in full size, so no other page paints or keeps a large one. `App.see` loads the picture and falls back to the world if a file is gone.
+
+The user's pictures and screenshots are kept at the width of the place they are shown in: a tile, the panel or the whole window. Only those that can be a backdrop also get a version out of focus.
 
 `pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon out of focus.
 

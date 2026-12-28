@@ -43,6 +43,12 @@ The window goroutine owns all interface state, so views need no locks. Blocking 
 
 Gio only draws when something changes, so an idle launcher uses no CPU.
 
+Three things keep memory low beyond that:
+
+- Two seconds after the last frame, `rest.go` gives unused memory back to the system.
+- The fonts of the system are only searched once there is text that Barlow has no letters for (`theme.need`).
+- On Linux, `driver_linux.go` loads only the NVIDIA driver when that is the only graphics card. EGL would otherwise load Mesa and LLVM too.
+
 ## Packages
 
 | Package | Status | Responsibility |
