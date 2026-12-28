@@ -306,3 +306,60 @@ func TestPacks(t *testing.T) {
 	proceed <- struct{}{}
 	s.waitFor("the old version", func() bool { return a.toast.text == "Sodium now has sodium 1." })
 }
+
+func TestDataPacks(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.sites = []content.Source{fakeSite{}}
+	var got []mods.Want
+	a.getMods = func(_ context.Context, d core.Dir, _ content.Source, in core.Instance, wants []mods.Want, _ *mods.Job) ([]mods.Item, error) {
+		got = wants
+		w := wants[0]
+		it := mods.Item{Kind: w.Kind, World: w.World, WorldName: w.World, File: w.Project.ID + ".zip", Site: "Test", Project: w.Project.ID, Title: w.Project.Title, Color: w.Project.Color, Version: "1", VersionName: "sodium 1"}
+		file := filepath.Join(d.GameDir(in.ID), "saves", w.World, "datapacks", it.File)
+		have, err := mods.List(d, in.ID)
+		return []mods.Item{it}, errors.Join(err, core.WriteFile(file, []byte("x")), core.WriteJSON(d.ContentFile(in.ID), append(have, it)))
+	}
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Vanilla, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := func(name string) {
+		if err := core.WriteFile(filepath.Join(a.dir.GameDir(in.ID), "saves", name, "level.dat"), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	a.openContents(a.library.items[0])
+	s.waitFor("the page", func() bool { return a.contents.loaded })
+	s.click("Data packs")
+	s.click("Add data packs")
+	s.waitFor("results", func() bool { return len(a.discover.hits) == 2 })
+	s.click("Sodium")
+	s.waitFor("versions", func() bool { return len(a.discover.versions) == 2 })
+	s.click("Install")
+	s.waitFor("the advice", func() bool { return strings.Contains(a.toast.text, "no worlds yet") })
+
+	world("Farm") // the only one, so there is nothing to ask
+	s.click("Install")
+	s.waitFor("the installation", func() bool { return a.toast.text == "Installed Sodium in Farm." })
+	world("Castle")
+	s.click("Install") // it is in one world, and can go into the other as well
+	s.waitFor("the question", func() bool { return a.modal != nil })
+	s.click("Castle")
+	s.waitFor("the installation", func() bool { return a.toast.text == "Installed Sodium in Castle." })
+	if len(got) != 1 || got[0].Kind != content.DataPack || got[0].World != "Castle" {
+		t.Errorf("asked for %+v", got)
+	}
+
+	a.toast = toast{}
+	a.openContents(a.library.items[0])
+	s.waitFor("the page", func() bool { return a.contents.loaded })
+	s.click("Data packs (2)")
+	s.waitFor("the list", func() bool { return s.has("sodium 1, in Farm") && s.has("sodium 1, in Castle") })
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "datapacks")
+	}
+}

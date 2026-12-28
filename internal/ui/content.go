@@ -152,7 +152,11 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 				for _, i := range added {
 					names = append(names, i.Name())
 				}
-				a.say("Installed " + listed(names) + " in " + in.Name + ".")
+				where := in.Name
+				if n := len(added); n > 0 && added[0].World != "" && added[0].World == added[n-1].World {
+					where = added[0].WorldName
+				}
+				a.say("Installed " + listed(names) + " in " + where + ".")
 				if done != nil {
 					done()
 				}
@@ -323,6 +327,11 @@ func listed(names []string) string {
 
 func jobKey(instance, site, project string) string { return instance + " " + site + " " + project }
 
+// itemKey is what the update of an item is known by.
+func (c *contents) itemKey(it mods.Item) string {
+	return strings.TrimSpace(jobKey(c.id, it.Site, it.Project+" "+it.World))
+}
+
 // progress names a job that is under way, and keeps the window up to date.
 func (a *App) progress(gtx layout.Context, key, verb string) (string, bool) {
 	j := a.jobs[key]
@@ -338,20 +347,20 @@ func (c *contents) kindNow() content.Kind { return mods.Kinds[c.kind.index] }
 // newer returns the update for an item, if one was found.
 func (c *contents) newer(it mods.Item) *mods.Want {
 	for i, w := range c.updates[it.Site] {
-		if it.Same(it.Site, w.Project.ID) {
+		if w.For(it) {
 			return &c.updates[it.Site][i]
 		}
 	}
 	return nil
 }
 
-// updated forgets the update of a project, or all of a site. By then the page
+// updated forgets the update of an item, or all of a site. By then the page
 // may show another instance.
-func (c *contents) updated(instance, site, project string) {
+func (c *contents) updated(instance, site string, it *mods.Item) {
 	if c.id != instance || c.updates == nil {
 		return
 	}
-	c.updates[site] = slices.DeleteFunc(c.updates[site], func(w mods.Want) bool { return project == "" || w.Project.ID == project })
+	c.updates[site] = slices.DeleteFunc(c.updates[site], func(w mods.Want) bool { return it == nil || w.For(*it) })
 }
 
 // updatable reports whether anything came from a site.
@@ -362,7 +371,7 @@ func (c *contents) updatable() bool {
 func (c *contents) shown() (list []mods.Item) {
 	text := strings.ToLower(strings.TrimSpace(c.search.Text()))
 	for _, it := range c.items {
-		if it.Kind == c.kindNow() && strings.Contains(strings.ToLower(it.Name()), text) {
+		if it.Kind == c.kindNow() && strings.Contains(strings.ToLower(it.Name()+"\n"+it.WorldName), text) {
 			list = append(list, it)
 		}
 	}
@@ -370,7 +379,7 @@ func (c *contents) shown() (list []mods.Item) {
 }
 
 func (c *contents) row(it mods.Item) *contentRow {
-	name := string(it.Kind) + " " + it.File
+	name := string(it.Kind) + " " + it.World + "/" + it.File
 	if c.rows[name] == nil {
 		c.rows[name] = new(contentRow)
 	}
@@ -448,7 +457,7 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 	if c.all.Clicked(gtx) {
 		for _, src := range a.sources() {
 			if wants := c.updates[src.Name()]; len(wants) > 0 {
-				a.install(it, src, jobKey(it.ID, src.Name(), "updates"), wants, func() { c.updated(it.ID, src.Name(), "") })
+				a.install(it, src, jobKey(it.ID, src.Name(), "updates"), wants, func() { c.updated(it.ID, src.Name(), nil) })
 			}
 		}
 	}
@@ -456,7 +465,11 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 		r := c.row(m)
 		if r.on.Clicked(gtx) {
 			if by := m.NeededBy(c.items); !m.Off && len(by) > 0 {
-				a.offer("Turn off "+m.Name()+"?", "The game will probably not start, as "+listed(by)+" cannot do without it.", "Keep it on", nil,
+				effect := "The game will probably not start"
+				if m.World != "" {
+					effect = m.WorldName + " may not work"
+				}
+				a.offer("Turn off "+m.Name()+"?", effect+", as "+listed(by)+" cannot do without it.", "Keep it on", nil,
 					"Turn off", func() { a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, false) }) })
 				continue
 			}
@@ -468,12 +481,14 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 		if r.update.Clicked(gtx) {
 			if w := c.newer(m); w != nil {
 				src := a.sources()[slices.IndexFunc(a.sources(), func(s content.Source) bool { return s.Name() == m.Site })]
-				a.install(it, src, jobKey(it.ID, m.Site, m.Project), []mods.Want{*w}, func() { c.updated(it.ID, m.Site, m.Project) })
+				a.install(it, src, c.itemKey(m), []mods.Want{*w}, func() { c.updated(it.ID, m.Site, &m) })
 			}
 		}
 		if r.remove.Clicked(gtx) {
 			detail := "You can still get it back from the trash folder in the launcher's data folder."
-			if by := m.NeededBy(c.items); len(by) > 0 {
+			if m.World != "" {
+				detail = "What it has already done to " + m.WorldName + " stays. " + detail
+			} else if by := m.NeededBy(c.items); len(by) > 0 {
 				detail = "The game will probably not start, as " + listed(by) + " cannot do without it."
 			}
 			a.ask("Move "+m.Name()+" to the trash?", detail, "Keep it", "Move to trash", func() {
@@ -565,6 +580,8 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 					return t.message(gtx, "Nothing found", "No "+what+" with that name are installed.", nil)
 				case len(list) == 0 && c.kindNow() == content.Mod && it.Loader == core.Vanilla:
 					return t.message(gtx, "Mods need a mod loader", "Edit "+it.Name+" and choose one, such as Fabric. Resource packs work without one.", nil)
+				case len(list) == 0 && c.kindNow() == content.DataPack:
+					return t.message(gtx, "No data packs yet", "Each belongs to one world. Add some from Discover, and choose the world there.", nil)
 				case len(list) == 0:
 					return t.message(gtx, "No "+what+" yet", "Add some from Discover, or put files into the folder.", nil)
 				}
@@ -645,6 +662,9 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 	case m.Project == "":
 		detail = "Added by you"
 	}
+	if m.World != "" {
+		detail += ", in " + m.WorldName
+	}
 	if m.Off {
 		detail += ", off"
 	}
@@ -660,7 +680,7 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 				return column(gtx, layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail)))
 			}), gap(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if text, busy := a.progress(gtx, jobKey(c.id, m.Site, m.Project), "Updating"); busy {
+				if text, busy := a.progress(gtx, c.itemKey(m), "Updating"); busy {
 					return t.button(gtx.Disabled(), &r.update, stone, nil, text)
 				}
 				if c.newer(m) == nil {

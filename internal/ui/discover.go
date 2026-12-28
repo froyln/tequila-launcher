@@ -174,8 +174,11 @@ func (d *discover) show(a *App, p *projectItem) {
 	d.project, d.versions, d.versionsErr, d.versionsBusy = p, nil, nil, true
 	d.versionList.Position = layout.Position{}
 	src, version, loader := d.source(a), d.version, ""
-	if usesLoader(d.kindNow(a)) {
+	switch kind := d.kindNow(a); {
+	case usesLoader(kind):
 		loader = d.loader
+	case kind == content.DataPack:
+		loader = string(kind) // or a project that is a mod as well shows those versions
 	}
 	a.async(func() func() {
 		v, err := src.Versions(ctx, p.ID, version, loader)
@@ -412,18 +415,27 @@ func (d *discover) recall(a *App) {
 			}
 			d.have = map[string]string{}
 			for _, i := range list {
-				d.have[i.Site+" "+i.Project] = i.Version
+				d.have[haveKey(i.Kind, i.Site, i.Project)] = i.Version
 			}
 		}
 	})
 }
 
-// installed returns which version of a project the chosen instance has.
+// haveKey tells data packs from mods, as a project can be both.
+func haveKey(k content.Kind, site, project string) string {
+	if k == content.DataPack {
+		project += " " + string(k)
+	}
+	return site + " " + project
+}
+
+// installed returns which version of a project the chosen instance has. Of a
+// data pack it may have several, one for each world.
 func (d *discover) installed(a *App, p *projectItem) string {
 	if d.chosen(a) == nil {
 		return ""
 	}
-	return d.have[d.source(a).Name()+" "+p.ID]
+	return d.have[haveKey(d.kindNow(a), d.source(a).Name(), p.ID)]
 }
 
 func (d *discover) installable(a *App) bool {
@@ -442,8 +454,15 @@ func (d *discover) installInto(a *App, v *content.Version) {
 		a.installPack(src, p, *v)
 		return
 	}
+	into := func(it *instanceItem, world string) {
+		a.install(it, src, jobKey(it.ID, src.Name(), p.ID), []mods.Want{{Kind: kind, World: world, Project: p, Version: v}}, nil)
+	}
 	do := func(it *instanceItem) {
-		a.install(it, src, jobKey(it.ID, src.Name(), p.ID), []mods.Want{{Kind: kind, Project: p, Version: v}}, nil)
+		if kind == content.DataPack {
+			a.pickWorld(it, func(world string) { into(it, world) })
+			return
+		}
+		into(it, "")
 	}
 	if it := d.chosen(a); it != nil && (v == nil || mods.Fits(*v, kind, it.Instance)) {
 		do(it)
@@ -468,6 +487,32 @@ func (d *discover) installInto(a *App, v *content.Version) {
 	})
 }
 
+// pickWorld asks for a world of an instance, if there is more than one.
+func (a *App) pickWorld(it *instanceItem, do func(folder string)) {
+	a.async(func() func() {
+		worlds, err := mods.Worlds(a.dir, it.ID)
+		return func() {
+			switch {
+			case err != nil:
+				a.fail(sentence(err))
+			case len(worlds) == 0:
+				a.say(it.Name + " has no worlds yet. Data packs belong to one, so create it in the game first.")
+			case len(worlds) == 1:
+				do(worlds[0].Folder)
+			default:
+				names := make([]string, len(worlds))
+				for i, w := range worlds {
+					names[i] = w.Name
+					if slices.ContainsFunc(worlds, func(o mods.World) bool { return o.Name == w.Name && o.Folder != w.Folder }) {
+						names[i] += " (" + w.Folder + ")"
+					}
+				}
+				a.pickFrom(names, -1, func(i int) { do(worlds[i].Folder) })
+			}
+		}
+	})
+}
+
 // jobKey is what the installation of the selected project is known by.
 func (d *discover) jobKey(a *App) string {
 	if d.kindNow(a) == content.Modpack {
@@ -485,7 +530,7 @@ func (d *discover) installButton(gtx layout.Context, a *App) layout.Dimensions {
 	if d.kindNow(a) == content.Modpack && len(d.versions) == 0 {
 		return t.button(gtx.Disabled(), &d.get, stone, &iconGet, "Install") // until they are there
 	}
-	if d.installed(a, d.project) != "" {
+	if d.kindNow(a) != content.DataPack && d.installed(a, d.project) != "" {
 		return t.button(gtx.Disabled(), &d.get, stone, &iconCheck, "Installed")
 	}
 	return t.button(gtx, &d.get, gold, &iconGet, "Install")
@@ -897,7 +942,7 @@ func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
 					switch {
 					case !d.installable(a):
 						return layout.Dimensions{}
-					case d.installed(a, d.project) == v.ID:
+					case d.kindNow(a) != content.DataPack && d.installed(a, d.project) == v.ID:
 						return pad(9, 9, iconCheck.layout(18, gold))(gtx)
 					}
 					return t.iconButton(gtx, d.getVersion(v.ID), &iconGet, "Install "+v.Name)
