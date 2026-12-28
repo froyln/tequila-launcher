@@ -1,12 +1,16 @@
 package ui
 
 import (
+	"bytes"
 	"cmp"
 	"image"
+	"image/draw"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -15,11 +19,13 @@ import (
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
 // screen drives an App without a window, using real input events.
@@ -73,21 +79,26 @@ func (s *screen) point(label string, kinds ...pointer.Kind) {
 		}
 		b := n.Desc.Bounds
 		at := f32.Pt(float32(b.Min.X+b.Max.X)/2, float32(b.Min.Y+b.Max.Y)/2)
-		for _, k := range kinds {
-			var buttons pointer.Buttons
-			if k == pointer.Press {
-				buttons = pointer.ButtonPrimary
-				if s.button != 0 {
-					buttons = s.button
-				}
-			}
-			s.router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: buttons, Position: at})
-		}
-		s.frame()
-		s.frame()
+		s.at(at, kinds...)
 		return
 	}
 	s.t.Fatalf("nothing is labelled %q", label)
+}
+
+// at sends mouse events to a point of the window.
+func (s *screen) at(at f32.Point, kinds ...pointer.Kind) {
+	for _, k := range kinds {
+		var buttons pointer.Buttons
+		if k == pointer.Press {
+			buttons = pointer.ButtonPrimary
+			if s.button != 0 {
+				buttons = s.button
+			}
+		}
+		s.router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: buttons, Position: at})
+	}
+	s.frame()
+	s.frame()
 }
 
 func (s *screen) click(label string) {
@@ -124,6 +135,12 @@ func (s *screen) save(dir, name string) {
 	if err := png.Encode(f, img); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// saveDuring saves a picture shortly after the last input, mid-animation.
+func (s *screen) saveDuring(dir, name string) {
+	time.Sleep(90 * time.Millisecond)
+	s.save(dir, name)
 }
 
 func newScreen(t *testing.T, scale float32) *screen {
@@ -224,7 +241,7 @@ func TestLibrary(t *testing.T) {
 	if a.modal == nil || l.current().Name != "Beans copy" {
 		t.Fatal("a right click did not open the menu")
 	}
-	l.menu[3].Click() // the panel has a button with the same name
+	l.menu[5].Click() // the panel has a button with the same name
 	s.frame()
 	s.frame()
 	if a.modal == nil || a.modalAt != nil {
@@ -235,8 +252,138 @@ func TestLibrary(t *testing.T) {
 		t.Fatal("Escape did not cancel")
 	}
 	s.press(key.NameDeleteForward)
-	l.confirm.Click()
-	s.waitFor("the copy to go", func() bool { return a.modal == nil && len(l.items) == 1 && l.current() != nil })
+	a.yes.Click()
+	s.waitFor("the copy to go", func() bool { return a.modal == nil && len(l.items) == 1 })
+	if s.has("Edit") {
+		t.Fatal("the panel is still there with nothing selected")
+	}
+
+	// The panel opens for a selection, and a click beside the tiles closes it.
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return s.has("Edit") })
+	s.at(f32.Pt(400, 600), pointer.Press, pointer.Release)
+	if l.current() != nil || s.has("Edit") {
+		t.Fatal("clicking beside the instances did not deselect")
+	}
+	s.quiet()
+}
+
+// quiet fails if the interface keeps asking for frames with nothing going on.
+func (s *screen) quiet() {
+	s.t.Helper()
+	s.app.toast = toast{}
+	s.waitFor("everything to come to rest", func() bool {
+		_, busy := s.router.WakeupTime()
+		return !busy
+	})
+}
+
+// TestLayouts looks at every arrangement the settings allow.
+func TestLayouts(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.library.selected = in.ID
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return a.library.current() != nil })
+	left := func(label string) int {
+		s.frame()
+		for _, n := range s.router.AppendSemantics(nil) {
+			if n.Desc.Label == label && n.Desc.Class == semantic.Button {
+				return n.Desc.Bounds.Min.X
+			}
+		}
+		t.Fatalf("nothing is labelled %q", label)
+		return 0
+	}
+	if left("Edit") < left("Beans") {
+		t.Fatal("the panel should start on the right")
+	}
+	s.click("Move the panel to the other side")
+	if left("Edit") > left("Beans") {
+		t.Fatal("the panel did not move to the left")
+	}
+	s.click("Settings")
+	for _, name := range []string{"Hidden", "Small"} {
+		s.click(name)
+	}
+	a.prefs.tabs.clicks[0].Click() // "Left" is used twice
+	s.frame()
+	s.click("Instances")
+	if s.has("Edit") || left("Settings") > left("Beans") {
+		t.Fatal("the panel is not hidden or the tabs did not move")
+	}
+	if got, err := a.dir.LoadSettings(); err != nil || got.Panel != "hidden" || got.Tabs != "left" || got.Tiles != "small" {
+		t.Fatalf("saved %+v, %v", got, err)
+	}
+	s.click("Settings")
+	s.click("Animate")
+	s.click("Instances")
+	s.router.WakeupTime() // forget requests from before
+	s.frame()
+	if _, busy := s.router.WakeupTime(); busy {
+		t.Fatal("something moves although animations are off")
+	}
+}
+
+func TestSkinsAndShots(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(img, img.Bounds(), image.NewUniform(gold), image.Point{}, draw.Src)
+	var file bytes.Buffer
+	if err := png.Encode(&file, img); err != nil {
+		t.Fatal(err)
+	}
+	answer := []byte("not a skin")
+	a.pick = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(answer)), nil }
+	s.click("Skins")
+	s.click("Add a skin")
+	s.waitFor("the refusal", func() bool { return a.toast.bad })
+	answer = file.Bytes()
+	s.click("Add a skin")
+	s.waitFor("the skin", func() bool { return len(a.skins.items) == 1 && a.skins.model != nil })
+	s.click("Use this skin")
+	if a.settings.Skin != "skin.png" {
+		t.Fatalf("the skin in use is %q", a.settings.Skin)
+	}
+	s.quiet()
+	drawn := a.skins.drawn
+	s.frame()
+	if a.skins.drawn != drawn || !drawn.smooth {
+		t.Fatal("the player at rest should be smooth and painted once")
+	}
+
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.png", "b.png"} {
+		if err := core.WriteFile(filepath.Join(a.dir.GameDir(in.ID), "screenshots", name), file.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.click("Screenshots")
+	s.waitFor("the screenshots", func() bool { return len(a.shots.shown) == 2 })
+	s.frame()
+	a.shots.shown[0].click.Click()
+	s.frame()
+	first := a.shots.open
+	s.frame()
+	s.press(key.NameRightArrow)
+	if first == "" || a.shots.open == first {
+		t.Fatal("the right arrow did not show the next screenshot")
+	}
+	s.press(key.NameDeleteForward)
+	a.yes.Click()
+	s.waitFor("one to go", func() bool { return len(a.shots.items) == 1 && a.shots.open == first })
+	s.press(key.NameEscape)
+	if a.shots.open != "" {
+		t.Fatal("Escape did not close the screenshot")
+	}
 }
 
 func (s *screen) rightClick(label string) {
@@ -279,7 +426,7 @@ func TestSnapshot(t *testing.T) {
 	// Wait for pictures and for the blend between worlds.
 	settle := func() {
 		s.waitFor("pictures", func() bool {
-			return a.worlds.loading == 0 && a.web.loading == 0 && time.Since(a.backdrop.changed) > blend+300*time.Millisecond
+			return a.worlds.loading == 0 && a.web.loading == 0 && a.local.loading == 0 && time.Since(a.backdrop.changed) > blend+300*time.Millisecond
 		})
 	}
 	settle()
@@ -318,8 +465,9 @@ func TestSnapshot(t *testing.T) {
 		}
 	}
 	a.library.reload(a)
+	s.waitFor("counts", func() bool { return len(a.library.items) == 7 })
 	settle()
-	s.save(out, "3-no-groups")
+	s.save(out, "3-nothing-selected")
 	for id, group := range map[string]string{
 		"cobblemon-with-friends": "With friends", "better-mc": "With friends", "rlcraft": "Hard ones", "skyblock": "Hard ones",
 	} {
@@ -335,11 +483,12 @@ func TestSnapshot(t *testing.T) {
 	a.library.reload(a)
 	for i, name := range []string{"Vanilla", "Cobblemon with friends", "Create: Above and Beyond, my long winter world"} {
 		s.click(name)
+		s.waitFor("the panel", func() bool { return s.has("Duplicate") })
 		s.point("Duplicate", pointer.Move)
 		settle()
 		s.save(out, "3-library-"+string(rune('a'+i)))
 	}
-	a.library.play.Click()
+	a.library.panel[0].Click()
 	s.frame()
 	settle()
 	s.save(out, "4-toast")
@@ -355,6 +504,41 @@ func TestSnapshot(t *testing.T) {
 	s.save(out, "5-edit")
 	s.click("Cancel")
 
+	// Painted worlds stand in for screenshots.
+	for i, id := range []string{"better-mc", "better-mc", "better-mc", "skyblock", "rlcraft", "rlcraft"} {
+		var file bytes.Buffer
+		if err := png.Encode(&file, scene.Render(&scene.All[i], 9, 960, 540, 1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := core.WriteFile(filepath.Join(a.dir.GameDir(id), "screenshots", strconv.Itoa(i)+".png"), file.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.click("Screenshots")
+	s.waitFor("screenshots", func() bool { return len(a.shots.shown) == 6 })
+	settle()
+	s.save(out, "5-shots")
+	a.shots.shown[1].click.Click()
+	s.frame()
+	s.frame()
+	settle()
+	s.save(out, "5-viewer")
+	s.press(key.NameEscape)
+
+	s.click("Skins")
+	settle()
+	s.save(out, "5-no-skins")
+	for _, player := range []string{"jeb_", "Notch", "Dinnerbone"} {
+		a.skins.player.SetText(player)
+		s.click("Copy")
+		s.waitFor("the skin of "+player, func() bool {
+			return !a.skins.busy && slices.ContainsFunc(a.skins.items, func(it *skinItem) bool { return it.file == a.skins.selected })
+		})
+	}
+	s.click("Use this skin")
+	settle()
+	s.save(out, "5-skins")
+
 	s.click("Discover")
 	s.waitFor("results", func() bool { return len(a.discover.hits) > 0 })
 	settle()
@@ -365,7 +549,15 @@ func TestSnapshot(t *testing.T) {
 	s.save(out, "7-details")
 
 	s.click("Settings")
+	settle()
 	s.save(out, "8-settings")
+	a.settings.Panel, a.settings.Tabs, a.settings.Tiles = "left", "left", "small"
+	s.click("Instances")
+	settle()
+	s.save(out, "8-moved")
+	a.settings.Panel, a.settings.Tabs, a.settings.Tiles = "right", "top", "medium"
+	s.click("Skyblock")
+	s.saveDuring(out, "8-click")
 
 	// The smallest window allowed.
 	s.size = image.Pt(960, 620)

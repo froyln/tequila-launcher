@@ -78,7 +78,8 @@ func openForm(a *App, old *core.Instance) {
 		f.scene = max(slices.IndexFunc(scene.All, func(s scene.Scene) bool { return s.ID == w.scene }), 0)
 	}
 	f.load()
-	a.form, a.page = f, pageForm
+	a.goTo(pageForm)
+	a.form = f
 }
 
 func (f *instanceForm) world() world { return world{scene.All[f.scene].ID, f.seed} }

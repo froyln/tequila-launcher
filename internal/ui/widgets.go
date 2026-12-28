@@ -22,6 +22,7 @@ import (
 type clickable struct {
 	widget.Clickable
 	byPointer bool
+	sink      glide // 100 while pressed, then back to 0
 }
 
 func (c *clickable) layout(gtx layout.Context, name string, w layout.Widget) layout.Dimensions {
@@ -30,7 +31,16 @@ func (c *clickable) layout(gtx layout.Context, name string, w layout.Widget) lay
 	return c.Clickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(name).Add(gtx.Ops)
+		m := op.Record(gtx.Ops)
 		d := w(gtx)
+		call := m.Stop()
+		if c.Pressed() {
+			c.sink.from(100)
+		}
+		// The same few pixels for a small button and a large card.
+		small := min(float32(gtx.Dp(7))/float32(max(d.Size.X, 1)), 0.08)
+		scaled(gtx, d.Size, 1-small*c.sink.to(gtx, 0, 13)/100, call)
+		burst(gtx, c.History())
 		if gtx.Enabled() {
 			defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
 			pointer.CursorPointer.Add(gtx.Ops)

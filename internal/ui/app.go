@@ -4,6 +4,8 @@ package ui
 
 import (
 	"image"
+	"image/color"
+	"io"
 	"os/exec"
 	"runtime"
 	"sync"
@@ -19,6 +21,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
 )
@@ -27,6 +30,8 @@ type page int
 
 const (
 	pageLibrary page = iota
+	pageSkins
+	pageShots
 	pageDiscover
 	pageSettings
 	pageCount // the pages above have a tab
@@ -43,20 +48,29 @@ type App struct {
 
 	worlds   pictures // painted here
 	web      pictures // downloaded
+	local    pictures // the user's own files
 	viewSize image.Point
 	backdrop backdrop
 
 	library  library
+	skins    skins
+	shots    shots
 	discover discover
 	prefs    prefs
 	form     *instanceForm
 
 	// modal, when set, is drawn above everything and takes all input.
 	modal     layout.Widget
+	pop       glide // makes a new dialog grow into place
+	no, yes   clickable
 	modalArea struct{ outside, inside int }
 	modalAt   *image.Point // set for a menu, which opens at the mouse
 
-	toast toast
+	toast  toast
+	enter  glide    // slides a page in
+	marks  [3]glide // position and size of the mark on the current tab
+	values map[string]any
+	pick   func() (io.ReadCloser, error) // asks the user for a PNG file
 
 	invalidate func()
 	mu         sync.Mutex
@@ -71,6 +85,8 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900)}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
+	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
+	a.values = map[string]any{}
 	s, err := dir.LoadSettings()
 	a.settings = s
 	a.library.selected = s.Selected
@@ -89,10 +105,14 @@ func Run(dir core.Dir) error {
 	if err != nil {
 		return err
 	}
+	files := explorer.NewExplorer(w)
+	a.pick = func() (io.ReadCloser, error) { return files.ChooseFile(".png") }
 	var ops op.Ops
 	focused := true
 	for {
-		switch e := w.Event().(type) {
+		ev := w.Event()
+		files.ListenEvents(ev)
+		switch e := ev.(type) {
 		case app.DestroyEvent:
 			if a.settings.Selected != a.library.selected {
 				a.settings.Selected = a.library.selected
@@ -102,7 +122,7 @@ func Run(dir core.Dir) error {
 		case app.ConfigEvent:
 			// The user may have changed files while in another program.
 			if e.Config.Focused && !focused {
-				a.library.reload(a)
+				a.refresh()
 			}
 			focused = e.Config.Focused
 		case app.FrameEvent:
@@ -110,6 +130,17 @@ func Run(dir core.Dir) error {
 			a.layout(gtx)
 			e.Frame(gtx.Ops)
 		}
+	}
+}
+
+// refresh reads again what the user may have changed outside the launcher.
+func (a *App) refresh() {
+	a.library.reload(a)
+	switch a.page {
+	case pageSkins:
+		a.skins.reload(a)
+	case pageShots:
+		a.shots.reload(a)
 	}
 }
 
@@ -156,6 +187,47 @@ func (a *App) open(target string) {
 	})
 }
 
+// panelWidth is the column beside a page that shows what is selected.
+const (
+	panelWidth = unit.Dp(340)
+	navWidth   = unit.Dp(190)
+)
+
+// arrange divides the window as the user has set it. The panel is empty when
+// nothing is selected, so the page gets its room.
+func (a *App) arrange(gtx layout.Context) (nav, rest, panel image.Rectangle) {
+	rest = image.Rectangle{Max: gtx.Constraints.Max}
+	switch n := gtx.Dp(navWidth); a.settings.Tabs {
+	case "left":
+		nav, rest.Min.X = image.Rect(0, 0, n, rest.Max.Y), n
+	case "right":
+		nav, rest.Max.X = image.Rect(rest.Max.X-n, 0, rest.Max.X, rest.Max.Y), rest.Max.X-n
+	}
+	show := false
+	switch a.page {
+	case pageLibrary:
+		show = a.settings.Panel != "hidden" && a.library.current() != nil && !gtx.Now.Before(a.library.openAt)
+	case pageSkins:
+		show = a.skins.selected != ""
+	}
+	if show {
+		panel = rest
+		if a.settings.Panel == "left" {
+			panel.Max.X = panel.Min.X + gtx.Dp(panelWidth)
+		} else {
+			panel.Min.X = panel.Max.X - gtx.Dp(panelWidth)
+		}
+	}
+	return nav, rest, panel
+}
+
+// within draws w in a part of the window.
+func within(gtx layout.Context, r image.Rectangle, w layout.Widget) {
+	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(r.Size())
+	w(gtx)
+}
+
 func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	a.mu.Lock()
 	queue := a.queue
@@ -166,6 +238,9 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	}
 	a.worlds.nextFrame()
 	a.web.nextFrame()
+	a.local.nextFrame()
+	a.values["calm"] = a.settings.Calm
+	gtx.Values = a.values
 
 	size := gtx.Constraints.Max
 	base := gtx
@@ -176,22 +251,38 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	// The whole window reports the pointer, for the backdrop's depth.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.backdrop.tag)
-	a.layoutBackdrop(gtx)
-	column(base,
-		layout.Rigid(a.topBar),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			switch a.page {
-			case pageDiscover:
-				return a.discover.layout(gtx, a)
-			case pageSettings:
-				return a.prefs.layout(gtx, a)
-			case pageForm:
-				return a.form.layout(gtx)
+	nav, rest, panel := a.arrange(gtx)
+	a.layoutBackdrop(gtx, panel)
+	if a.page == pageShots && a.shots.open != "" {
+		a.shots.layoutViewer(base, a)
+	} else {
+		if nav.Empty() {
+			within(base, rest, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.Y = 0
+				d := a.topBar(gtx)
+				rest.Min.Y += d.Size.Y
+				return d
+			})
+		} else {
+			within(base, nav, a.sideBar)
+		}
+		page := rest
+		if !panel.Empty() {
+			panel.Min.Y = rest.Min.Y
+			if panel.Min.X == rest.Min.X {
+				page.Min.X = panel.Max.X
+			} else {
+				page.Max.X = panel.Min.X
 			}
-			return a.library.layout(gtx, a)
-		}),
-	)
-	a.layoutToast(gtx)
+		}
+		slide := op.Offset(image.Pt(0, int(a.enter.to(gtx, 0, 16)))).Push(gtx.Ops)
+		within(base, page, a.layoutPage)
+		if !panel.Empty() {
+			within(base, panel, a.layoutPanel)
+		}
+		slide.Pop()
+	}
+	a.layoutToast(gtx, rest, panel)
 	if a.modal != nil {
 		a.theme.covered = false
 		a.layoutModal(gtx)
@@ -200,11 +291,35 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
+func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
+	switch a.page {
+	case pageSkins:
+		return a.skins.layout(gtx, a)
+	case pageShots:
+		return a.shots.layout(gtx, a)
+	case pageDiscover:
+		return a.discover.layout(gtx, a)
+	case pageSettings:
+		return a.prefs.layout(gtx, a)
+	case pageForm:
+		return a.form.layout(gtx)
+	}
+	return a.library.layout(gtx, a)
+}
+
+func (a *App) layoutPanel(gtx layout.Context) layout.Dimensions {
+	if a.page == pageSkins {
+		return a.skins.layoutPanel(gtx, a)
+	}
+	return a.library.layoutPanel(gtx, a)
+}
+
 // backdrop is the world that fills the window. Changing it blends the old
 // picture into the new one, and it shifts a little as the mouse moves.
 type backdrop struct {
 	now, old *picture
 	changed  time.Time
+	last     world
 	tag      struct{ _ byte } // event tag for the pointer
 	mouse    f32.Point
 	moved    bool // the mouse has been over the window
@@ -216,7 +331,7 @@ const (
 	depth = 0.018 // how far the world may shift, as a part of the window
 )
 
-func (a *App) layoutBackdrop(gtx layout.Context) {
+func (a *App) layoutBackdrop(gtx layout.Context, sharp image.Rectangle) {
 	size := gtx.Constraints.Max
 	b := &a.backdrop
 	for {
@@ -228,10 +343,14 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 			b.mouse, b.moved = e.Position, true
 		}
 	}
-	want, keep := world{scene: "agave", seed: 1}, true
+	// With nothing selected the last world stays.
+	want, keep := b.last, true
 	if it := a.library.current(); it != nil {
 		want = it.world
+	} else if want.scene == "" {
+		want = world{scene: "agave", seed: 1}
 	}
+	b.last = want
 	if a.page == pageForm {
 		want, keep = a.form.world(), false
 	}
@@ -240,14 +359,10 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 			b.old, b.now, b.changed = b.now, p, gtx.Now
 		}
 	}
-	// The page for an instance shows its world everywhere, the library only
-	// behind the selected one, and the others just hint at it.
+	// The form shows a world everywhere, other pages only in their panel. The
+	// rest of the window just hints at it.
 	all := image.Rectangle{Max: size}
-	sharp := image.Rectangle{}
-	switch a.page {
-	case pageLibrary:
-		sharp = image.Rect(size.X-gtx.Dp(posterWidth), 0, size.X, size.Y)
-	case pageForm:
+	if a.page == pageForm {
 		sharp = all
 	}
 	var move f32.Point
@@ -274,7 +389,7 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 		}
 	}
 	fill(gtx, obsidian, all)
-	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 {
+	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 && !calm(gtx) {
 		draw(b.old)
 		o := paint.PushOpacity(gtx.Ops, t)
 		draw(b.now)
@@ -284,55 +399,114 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 		b.old = nil
 		draw(b.now)
 	}
-	if a.page == pageLibrary { // dark behind the details
+	if !sharp.Empty() && sharp != all { // dark behind the details
 		fade(gtx, alpha(hollow, 0xf0), sharp, image.Pt(0, size.Y-gtx.Dp(250)), image.Pt(0, size.Y-gtx.Dp(480)))
-		fill(gtx, hollow, image.Rect(sharp.Min.X-gtx.Dp(px), 0, sharp.Min.X, size.Y))
+		w := gtx.Dp(px)
+		fill(gtx, hollow, image.Rect(sharp.Min.X-w, 0, sharp.Min.X, size.Y))
+		fill(gtx, hollow, image.Rect(sharp.Max.X, 0, sharp.Max.X+w, size.Y))
 	}
-	top := all
-	if a.page == pageLibrary {
-		top.Max.X = sharp.Min.X
+	if a.settings.Tabs == "top" {
+		fade(gtx, alpha(hollow, 0xf0), all, image.Point{}, image.Pt(0, gtx.Dp(110)))
 	}
-	fade(gtx, alpha(hollow, 0xf0), top, image.Point{}, image.Pt(0, gtx.Dp(130)))
 }
 
 func (a *App) goTo(p page) {
-	a.page = p
-	a.form = nil
+	if p != a.page {
+		a.enter.from(18)
+	}
+	a.page, a.form = p, nil
+	switch p {
+	case pageSkins:
+		a.skins.reload(a)
+	case pageShots:
+		a.shots.reload(a)
+	}
+}
+
+var tabs = [pageCount]struct {
+	name string
+	icon *icon
+}{
+	{"Instances", &iconCube}, {"Skins", &iconPlayer}, {"Screenshots", &iconPicture},
+	{"Discover", &iconSearch}, {"Settings", &iconGear},
+}
+
+// tab handles one entry of the navigation and returns its colour.
+func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, active bool) {
+	c = &a.tabs[i]
+	if c.Clicked(gtx) {
+		a.goTo(page(i))
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	active = a.page == page(i) || a.page == pageForm && page(i) == pageLibrary
+	fg = rgb(0xe6e0ef)
+	if active || c.Hovered() {
+		fg = white
+	}
+	return c, fg, active
 }
 
 func (a *App) topBar(gtx layout.Context) layout.Dimensions {
 	t := a.theme
-	names := [pageCount]string{"Instances", "Discover", "Settings"}
-	for i := range a.tabs {
-		if a.tabs[i].Clicked(gtx) {
-			a.goTo(page(i))
-		}
-	}
 	return layout.Inset{Top: 14, Left: 24, Right: 24, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		x := 0 // where the next child goes
+		put := func(w layout.Widget) layout.FlexChild {
+			return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				d := w(gtx)
+				x += d.Size.X
+				return d
+			})
+		}
+		space := func(d unit.Dp) layout.FlexChild { return put(layout.Spacer{Width: d}.Layout) }
+		var mark image.Rectangle
 		children := []layout.FlexChild{
-			layout.Rigid(iconAgave.layout(36, gold)), gap(10),
-			layout.Rigid(t.pixel(34, white, "Tequila")), gap(36),
+			put(iconAgave.layout(36, gold)), space(10), put(t.pixel(34, white, "Tequila")), space(24),
 		}
 		for i := range a.tabs {
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				c := &a.tabs[i]
-				active := a.page == page(i) || a.page == pageForm && page(i) == pageLibrary
-				fg := rgb(0xe6e0ef)
-				if active || c.Hovered() {
-					fg = white
+			children = append(children, put(func(gtx layout.Context) layout.Dimensions {
+				c, fg, active := a.tab(gtx, i)
+				d := c.layout(gtx, tabs[i].name, pad(10, 12, t.pixel(24, fg, tabs[i].name)))
+				if active {
+					in := gtx.Dp(12)
+					mark = image.Rect(x+in, d.Size.Y-gtx.Dp(2*px), x+d.Size.X-in, d.Size.Y)
 				}
-				return c.layout(gtx, names[i], func(gtx layout.Context) layout.Dimensions {
-					d := pad(10, 14, t.pixel(24, fg, names[i]))(gtx)
-					if active {
-						in, h := gtx.Dp(14), gtx.Dp(2*px)
-						fill(gtx, gold, image.Rect(in, d.Size.Y-h, d.Size.X-in, d.Size.Y))
-					}
-					return d
-				})
+				return d
 			}))
 		}
-		return row(gtx, children...)
+		d := row(gtx, children...)
+		left, right := a.marks[0].to(gtx, float32(mark.Min.X), 20), a.marks[1].to(gtx, float32(mark.Max.X), 20)
+		fill(gtx, gold, image.Rect(int(left), mark.Min.Y, int(right), mark.Max.Y))
+		return d
 	})
+}
+
+// sideBar is the navigation when the user puts it on the left or right.
+func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
+	t, size := a.theme, gtx.Constraints.Max
+	fill(gtx, alpha(obsidian, 0xe0), image.Rectangle{Max: size})
+	gtx.Constraints.Min.Y = 0
+	y := gtx.Dp(80)
+	head := gtx
+	defer op.Offset(image.Point{}).Push(gtx.Ops).Pop()
+	pad(18, 18, func(gtx layout.Context) layout.Dimensions {
+		return row(gtx, layout.Rigid(iconAgave.layout(36, gold)), gap(10), layout.Rigid(t.pixel(32, white, "Tequila")))
+	})(head)
+	mark := y
+	for i := range a.tabs {
+		c, fg, active := a.tab(gtx, i)
+		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		d := c.layout(gtx, tabs[i].name, pad(10, 20, func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Rigid(tabs[i].icon.layout(18, gold)), gap(14), layout.Flexed(1, t.pixel(24, fg, tabs[i].name)))
+		}))
+		off.Pop()
+		if active {
+			mark = y
+		}
+		y += d.Size.Y
+	}
+	at := int(a.marks[2].to(gtx, float32(mark), 20))
+	fill(gtx, gold, image.Rect(0, at, gtx.Dp(2*px), at+(y-gtx.Dp(80))/len(a.tabs)))
+	return layout.Dimensions{Size: size}
 }
 
 // toast is a message that slides in from below, clear of buttons.
@@ -346,7 +520,7 @@ type toast struct {
 
 const toastTime = 6 * time.Second
 
-func (a *App) layoutToast(gtx layout.Context) {
+func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	n, t := &a.toast, a.theme
 	if n.close.Clicked(gtx) {
 		n.text = ""
@@ -379,9 +553,9 @@ func (a *App) layoutToast(gtx layout.Context) {
 	}
 	w := gtx.Dp(360)
 	window := gtx.Constraints.Max
-	right := gtx.Dp(20)
-	if a.page == pageLibrary {
-		right += gtx.Dp(posterWidth)
+	right := rest.Max.X - gtx.Dp(20)
+	if panel.Max.X == rest.Max.X {
+		right = panel.Min.X - gtx.Dp(20)
 	}
 	gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, window.Y)}
 	m := op.Record(gtx.Ops)
@@ -395,17 +569,21 @@ func (a *App) layoutToast(gtx layout.Context) {
 		}))
 	})
 	call := m.Stop()
-	defer op.Offset(image.Pt(window.X-w-right, window.Y-d.Size.Y-gtx.Dp(20)+int(y))).Push(gtx.Ops).Pop()
+	defer op.Offset(image.Pt(right-w, window.Y-d.Size.Y-gtx.Dp(20)+int(y))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
 }
 
 // showModal opens a dialog in the middle of the window.
-func (a *App) showModal(w layout.Widget) { a.modal, a.modalAt = w, nil }
+func (a *App) showModal(w layout.Widget) {
+	a.modal, a.modalAt = w, nil
+	a.pop.from(100)
+}
 
 // showMenu opens a menu where the mouse is.
 func (a *App) showMenu(w layout.Widget) {
 	at := a.backdrop.mouse.Round()
 	a.modal, a.modalAt = w, &at
+	a.pop.from(60)
 }
 
 // layoutModal draws the dialog. Escape or a click outside closes it.
@@ -443,11 +621,28 @@ func (a *App) layoutModal(gtx layout.Context) {
 		at = image.Pt(min(a.modalAt.X, window.X-d.Size.X), min(a.modalAt.Y, window.Y-d.Size.Y))
 	}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
+	grown := op.Record(gtx.Ops)
 	bevel(gtx, obsidian, d.Size, false)
 	// The dialog has its own area so that clicks on it stay inside.
-	defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
+	inside := clip.Rect{Max: d.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.modalArea.inside)
 	call.Add(gtx.Ops)
+	inside.Pop()
+	scaled(gtx, d.Size, 1-a.pop.to(gtx, 0, 18)*0.001, grown.Stop())
+}
+
+// ask opens a question before something is removed.
+func (a *App) ask(head, detail, no, yes string, do func()) {
+	a.showModal(func(gtx layout.Context) layout.Dimensions {
+		if a.no.Clicked(gtx) {
+			a.modal = nil
+		}
+		if a.yes.Clicked(gtx) {
+			a.modal = nil
+			do()
+		}
+		return a.dialog(gtx, head, detail, &a.no, no, &a.yes, yes)
+	})
 }
 
 // dialog draws a question with two answers.

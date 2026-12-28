@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -21,15 +22,11 @@ import (
 	"github.com/froyln/tequila-launcher/internal/core"
 )
 
-// posterWidth is the column on the right of the library. It shows the world
-// of the selected instance and everything that can be done with it.
-const posterWidth = unit.Dp(340)
-
 // doubleClick is more patient than the toolkit's own 200 ms.
 const doubleClick = 450 * time.Millisecond
 
-// library is the main page: all instances on the left, the selected one on
-// the right.
+// library is the main page: all instances, and the selected one in the
+// panel beside them.
 type library struct {
 	items    []*instanceItem
 	selected string // instance ID
@@ -39,14 +36,15 @@ type library struct {
 	create clickable
 	first  clickable
 	list   widget.List
-	last   string // instance clicked last, to notice a double click
-	lastAt time.Time
+	lastAt time.Time // when and where a tile was clicked last
+	lastIn f32.Point
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	play          clickable
-	panel, menu   [4]clickable // the same actions beside the grid and on right-click
-	confirm, keep clickable
+	panel, menu [6]clickable // the same actions beside the grid and on right-click
+	swap        clickable
+	empty       struct{ _ byte } // event tag for the space around the tiles
+	openAt      time.Time        // the panel waits for a possible second click
 }
 
 type instanceItem struct {
@@ -86,9 +84,6 @@ func (l *library) reload(a *App) {
 				}
 			}
 			l.items, l.loaded = items, true
-			if l.current() == nil && len(items) > 0 {
-				l.selected = items[0].ID
-			}
 			if err != nil {
 				a.fail(err.Error())
 			}
@@ -190,13 +185,20 @@ type action struct {
 	do         func()
 }
 
-func (l *library) actions(a *App, it *instanceItem) [4]action {
-	return [4]action{
+func (l *library) actions(a *App, it *instanceItem) [6]action {
+	return [6]action{
+		{"Play", "Enter", &iconPlay, func() { l.launch(a) }},
 		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
 		{"Open folder", "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
+		{"Screenshots", "", &iconPicture, func() {
+			a.shots.search.SetText(it.Name)
+			a.goTo(pageShots)
+		}},
 		{"Duplicate", "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
 		{"Move to trash", "Delete", &iconTrash, func() {
-			a.showModal(func(gtx layout.Context) layout.Dimensions { return l.confirmTrash(gtx, a, it) })
+			a.ask("Move "+it.Name+" to the trash?",
+				"Its worlds, mods and settings go with it. You can still get them back from the trash folder in the launcher's data folder.",
+				"Keep it", "Move to trash", func() { l.remove(a, it) })
 		}},
 	}
 }
@@ -242,14 +244,18 @@ func (l *library) update(gtx layout.Context, a *App) {
 	}
 	for _, it := range l.items {
 		for it.click.Clicked(gtx) {
-			l.selected = it.ID
 			gtx.Execute(key.FocusCmd{}) // so that Enter means Play from here on
-			if l.last == it.ID && gtx.Now.Sub(l.lastAt) < doubleClick {
+			if l.selected == it.ID && gtx.Now.Sub(l.lastAt) < doubleClick && a.backdrop.mouse == l.lastIn {
 				l.launch(a)
-				l.last = "" // a third click starts over
-			} else {
-				l.last, l.lastAt = it.ID, gtx.Now
+				l.lastAt = time.Time{} // a third click starts over
+				continue
 			}
+			if l.current() == nil {
+				// Opening the panel moves the tiles, so a second click would miss.
+				l.openAt = gtx.Now.Add(doubleClick)
+				gtx.Execute(op.InvalidateCmd{At: l.openAt})
+			}
+			l.selected, l.lastAt, l.lastIn = it.ID, gtx.Now, a.backdrop.mouse
 		}
 		for {
 			ev, ok := gtx.Event(pointer.Filter{Target: &it.right, Kinds: pointer.Press})
@@ -260,6 +266,18 @@ func (l *library) update(gtx layout.Context, a *App) {
 				l.selected = it.ID
 				a.showMenu(func(gtx layout.Context) layout.Dimensions { return l.layoutMenu(gtx, a, it) })
 			}
+		}
+	}
+
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &l.empty, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		on := func(it *instanceItem) bool { return it.click.Hovered() }
+		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonPrimary && !slices.ContainsFunc(l.items, on) {
+			l.selected = ""
+			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
 
@@ -279,27 +297,30 @@ func (l *library) update(gtx layout.Context, a *App) {
 		gtx.Execute(key.FocusCmd{Tag: &l.search})
 	}
 	if pressed(gtx, key.NameEscape) != "" {
+		if l.search.Len() == 0 {
+			l.selected = ""
+		}
 		l.search.SetText("")
 		gtx.Execute(key.FocusCmd{})
 	}
 
 	it := l.current()
-	if it == nil {
-		return
-	}
-	do := l.actions(a, it)
-	for i := range do {
-		if l.panel[i].Clicked(gtx) {
-			do[i].do()
-			gtx.Execute(op.InvalidateCmd{})
+	if it != nil {
+		do := l.actions(a, it)
+		for i := range do {
+			if l.panel[i].Clicked(gtx) {
+				do[i].do()
+				gtx.Execute(op.InvalidateCmd{})
+			}
 		}
 	}
-	if l.play.Clicked(gtx) {
-		l.launch(a)
+	if l.swap.Clicked(gtx) {
+		a.swapPanel()
 	}
 	if gtx.Focused(&l.search) {
 		return // the keys below belong to the text
 	}
+	act := -1
 	switch pressed(gtx, key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow,
 		key.NameReturn, key.NameEnter, key.NameF2, key.NameDeleteForward) {
 	case key.NameLeftArrow:
@@ -311,18 +332,31 @@ func (l *library) update(gtx layout.Context, a *App) {
 	case key.NameDownArrow:
 		l.move(0, 1)
 	case key.NameReturn, key.NameEnter:
-		l.launch(a)
+		act = 0
 	case key.NameF2:
-		do[0].do()
+		act = 1
 	case key.NameDeleteForward:
-		do[3].do()
+		act = 5
 	}
 	if chord(gtx, "O") {
-		do[1].do()
+		act = 2
 	}
 	if chord(gtx, "D") {
-		do[2].do()
+		act = 4
 	}
+	if act >= 0 && it != nil {
+		l.actions(a, it)[act].do()
+	}
+}
+
+// swapPanel moves the panel to the other side.
+func (a *App) swapPanel() {
+	if a.settings.Panel == "left" {
+		a.settings.Panel = "right"
+	} else {
+		a.settings.Panel = "left"
+	}
+	a.saveSettings()
 }
 
 func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
@@ -331,23 +365,16 @@ func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
 	if !l.loaded || a.page != pageLibrary {
 		return layout.Dimensions{Size: size}
 	}
-	return layout.Flex{}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return l.toolbar(gtx, a) }),
-					gap(16),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return l.grid(gtx, a) }))
-			})
-		}),
-		layout.Rigid(width(posterWidth, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min = gtx.Constraints.Max
-			if it := l.current(); it != nil {
-				l.poster(gtx, a, it)
-			}
-			return layout.Dimensions{Size: gtx.Constraints.Max}
-		})),
-	)
+	area := clip.Rect{Max: size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &l.empty)
+	layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return l.toolbar(gtx, a) }),
+			gap(16),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return l.grid(gtx, a) }))
+	})
+	area.Pop()
+	return layout.Dimensions{Size: size}
 }
 
 func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
@@ -364,6 +391,16 @@ func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
 	)
 }
 
+func tileWidth(size string) unit.Dp {
+	switch size {
+	case "small":
+		return 124
+	case "large":
+		return 236
+	}
+	return 168
+}
+
 func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	if len(l.items) == 0 {
@@ -372,7 +409,7 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 		})
 	}
 	space := gtx.Dp(12)
-	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(168)+space), 1)
+	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(tileWidth(a.settings.Tiles))+space), 1)
 	w := gtx.Constraints.Max.X/cols - space // leaves room before the scrollbar
 	l.arrange(cols, a.settings.Collapsed)
 	if len(l.lines) == 0 {
@@ -464,10 +501,14 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 	})
 }
 
-// poster lists the selected instance's details and actions. The backdrop has
-// already drawn its world behind them.
-func (l *library) poster(gtx layout.Context, a *App, it *instanceItem) {
-	t := a.theme
+// layoutPanel lists the selected instance's details and actions. The backdrop
+// has already drawn its world behind them.
+func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
+	t, it, size := a.theme, l.current(), gtx.Constraints.Max
+	if it == nil {
+		return layout.Dimensions{Size: size}
+	}
+	a.swapButton(gtx, &l.swap)
 	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
 		do := l.actions(a, it)
 		children := []layout.FlexChild{
@@ -482,18 +523,31 @@ func (l *library) poster(gtx layout.Context, a *App, it *instanceItem) {
 			}),
 			gap(16),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return l.play.block(gtx, "Play "+it.Name, gold, 9, 30, func(gtx layout.Context) layout.Dimensions {
+				return l.panel[0].block(gtx, "Play "+it.Name, gold, 9, 30, func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Rigid(iconPlay.layout(24, umber)), gap(14), layout.Rigid(t.pixel(38, umber, "Play")))
 				})
 			}),
 			gap(10),
 		}
-		for i := range do {
+		for i := range do[1:] {
+			i++
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.actionRow(gtx, &l.panel[i], do[i], alpha(obsidian, 0xd8))
 			}))
 		}
 		return column(gtx, children...)
+	}))
+	return layout.Dimensions{Size: size}
+}
+
+// swapButton sits in the panel's upper outer corner.
+func (a *App) swapButton(gtx layout.Context, c *clickable) {
+	at := layout.NE
+	if a.settings.Panel == "left" {
+		at = layout.NW
+	}
+	at.Layout(gtx, pad(12, 16, func(gtx layout.Context) layout.Dimensions {
+		return a.theme.iconButton(gtx, c, &iconSwap, "Move the panel to the other side")
 	}))
 }
 
@@ -564,25 +618,16 @@ func plural(n int, noun string) string {
 	return strconv.Itoa(n) + " " + noun + "s"
 }
 
-func (l *library) confirmTrash(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
-	if l.keep.Clicked(gtx) {
-		a.modal = nil
-	}
-	if l.confirm.Clicked(gtx) {
-		a.modal = nil
-		a.async(func() func() {
-			_, err := a.dir.DeleteInstance(it.ID)
-			return func() {
-				if err != nil {
-					a.fail("Could not move " + it.Name + " to the trash. " + err.Error())
-					return
-				}
-				a.say("Moved " + it.Name + " to the trash folder.")
-				l.reload(a)
+func (l *library) remove(a *App, it *instanceItem) {
+	a.async(func() func() {
+		_, err := a.dir.DeleteInstance(it.ID)
+		return func() {
+			if err != nil {
+				a.fail("Could not move " + it.Name + " to the trash. " + err.Error())
+				return
 			}
-		})
-	}
-	return a.dialog(gtx, "Move "+it.Name+" to the trash?",
-		"Its worlds, mods and settings go with it. You can still get them back from the trash folder in the launcher's data folder.",
-		&l.keep, "Keep it", &l.confirm, "Move to trash")
+			a.say("Moved " + it.Name + " to the trash folder.")
+			l.reload(a)
+		}
+	})
 }

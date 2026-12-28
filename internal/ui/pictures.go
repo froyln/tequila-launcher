@@ -63,28 +63,32 @@ func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
 	if c.items == nil {
 		c.items = map[string]*picture{}
 	}
-	p := &picture{used: c.frame}
-	c.items[name] = p
+	c.items[name] = &picture{used: c.frame}
 	c.loading++
 	c.app.async(func() func() {
 		img, err := load()
-		return func() {
-			c.loading--
-			if err != nil {
-				return // stays in the map, so it is not requested over and over
-			}
-			small := image.NewRGBA(image.Rect(0, 0, 12, 6))
+		p := &picture{ready: true}
+		if err == nil {
 			b := img.Bounds()
+			p.img, p.bytes = paint.NewImageOp(img), b.Dx()*b.Dy()*4
+			small := image.NewRGBA(image.Rect(0, 0, 12, 6))
 			mid := image.Rect(b.Min.X, b.Min.Y+b.Dy()/4, b.Max.X, b.Max.Y-b.Dy()/4)
 			draw.ApproxBiLinear.Scale(small, small.Bounds(), img, mid, draw.Src, nil)
+			p.mini = paint.NewImageOp(small)
+			p.mini.Filter = paint.FilterNearest
 			blurred := image.NewRGBA(image.Rect(0, 0, 40, 22))
 			draw.BiLinear.Scale(blurred, blurred.Bounds(), img, b, draw.Src, nil)
 			smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))
 			draw.CatmullRom.Scale(smooth, smooth.Bounds(), blurred, blurred.Bounds(), draw.Src, nil)
 			p.soft = paint.NewImageOp(smooth)
-			p.img, p.mini, p.ready = paint.NewImageOp(img), paint.NewImageOp(small), true
-			p.mini.Filter = paint.FilterNearest
-			p.bytes = b.Dx() * b.Dy() * 4
+		}
+		return func() {
+			c.loading--
+			if err != nil {
+				return // the empty entry stays, so it is not requested over and over
+			}
+			p.used = c.frame
+			c.items[name] = p
 			c.bytes += p.bytes
 			c.trim()
 		}
@@ -139,17 +143,34 @@ func download(url string, size image.Point) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	return shrink(src, size, true), nil
+}
+
+// shrink scales a picture to size. With crop it fills the size exactly,
+// otherwise it keeps the whole picture and never enlarges it.
+func shrink(src image.Image, size image.Point, crop bool) image.Image {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if w*size.Y > h*size.X {
-		w = max(h*size.X/size.Y, 1)
+	wide := w*size.Y > h*size.X
+	if crop {
+		if wide {
+			w = max(h*size.X/size.Y, 1)
+		} else {
+			h = max(w*size.Y/size.X, 1)
+		}
+	} else if w > size.X || h > size.Y {
+		if wide {
+			size.Y = max(h*size.X/w, 1)
+		} else {
+			size.X = max(w*size.Y/h, 1)
+		}
 	} else {
-		h = max(w*size.Y/size.X, 1)
+		size = b.Size()
 	}
-	crop := image.Rect(0, 0, w, h).Add(b.Min).Add(image.Pt((b.Dx()-w)/2, (b.Dy()-h)/2))
+	from := image.Rect(0, 0, w, h).Add(b.Min).Add(image.Pt((b.Dx()-w)/2, (b.Dy()-h)/2))
 	dst := image.NewRGBA(image.Rectangle{Max: size})
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, crop, draw.Src, nil)
-	return dst, nil
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, from, draw.Src, nil)
+	return dst
 }
 
 // world names the block world that pictures an instance.
