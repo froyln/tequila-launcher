@@ -18,7 +18,7 @@ The interface has its own document: [UI.md](UI.md).
 ```
 cmd/tequila-launcher        starts the program, opens the window
         |
-   internal/ui              window, views, widgets, theme
+   internal/ui              window, pages, widgets, theme ---- internal/scene   paints block worlds
     |       |        |
     |       |        +----- internal/modrinth   Modrinth API v2
     |       +-------------- internal/mojang     Minecraft version list
@@ -28,7 +28,7 @@ cmd/tequila-launcher        starts the program, opens the window
    internal/core            data folder, settings, instances
 ```
 
-Dependencies point downwards only. `core` knows nothing about the network or the interface, and the API packages know nothing about `core`. Everything below `ui` can be tested without a window.
+Dependencies point downwards only. `core` knows nothing about the network or the interface, `scene` only turns numbers into images, and the API packages know nothing about `core`. Everything below `ui` can be tested without a window.
 
 ### Data flow
 
@@ -49,6 +49,7 @@ Gio only draws when something changes, so an idle launcher uses no CPU.
 | `internal/web` | Built | Shared HTTP client for JSON APIs |
 | `internal/mojang` | Built | Version manifest. Later: version JSON, assets, libraries |
 | `internal/modrinth` | Built | Search and version metadata. Later: hash lookups, updates |
+| `internal/scene` | Built | Paints the block world that pictures each instance |
 | `internal/ui` | Built | Everything on screen |
 | `internal/download` | Designed | Worker pool, hash checks, shared file store |
 | `internal/loader` | Designed | Fabric, Quilt, Forge and NeoForge installation |
@@ -67,10 +68,10 @@ tequila-launcher/
   settings.json
   instances/
     sky-factory/
-      instance.json        name, versions, loader, memory
+      instance.json        name, versions, loader, memory, world picture
       minecraft/           the game directory: mods, config, saves, ...
   trash/                   deleted instances
-  cache/                   version manifest and other re-downloadable metadata
+  cache/                   version manifest and painted worlds, safe to delete
   assets/                  Designed: shared, content-addressed by SHA-1 (Mojang layout)
   libraries/               Designed: shared, Maven layout
   versions/                Designed: version JSON and client jars

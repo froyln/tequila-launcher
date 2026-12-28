@@ -1,71 +1,86 @@
 # Interface
 
-How the window, views and widgets in `internal/ui` work. See [ARCHITECTURE.md](ARCHITECTURE.md) for everything beneath them.
+How the window, pages and widgets in `internal/ui` work, and how `internal/scene` paints the worlds behind them. See [ARCHITECTURE.md](ARCHITECTURE.md) for everything beneath.
+
+## Idea
+
+The launcher should feel like the game has already started. The selected instance's block world fills the window. Instances sit in a nine-slot hotbar that works like the one in the game. Controls are chunky blocks that sink when pressed.
 
 ## Frame loop
 
 Gio is an immediate-mode toolkit: there is no tree of widgets kept in memory. `Run` in `app.go` waits for window events, and for each frame calls `App.layout`, which:
 
 1. runs closures queued by finished background work;
-2. draws the sidebar, the current view and the message bar;
+2. draws the backdrop, the top bar, the current page and the message bar;
 3. draws the open dialog, if any, over a dark layer. Everything beneath receives a disabled context, so it cannot be clicked or focused.
 
-State lives in plain structs, one per view, and is only touched on the window goroutine. Each view has an `update` method that handles input, called at the start of its `layout`.
+State lives in plain structs, one per page, and is only touched on the window goroutine. Input is handled before drawing. Anything that can block goes through `App.async`. A search also holds a context: starting a new one cancels the old one, and a late result is dropped.
 
-Anything that can block goes through `App.async`. Work that can become outdated, such as a search, also holds a context: starting a new search cancels the old one, and a late result is dropped.
+Nothing moves unless the user acts, so an idle launcher uses no CPU.
 
-## Views
+## Pages
 
-| View | File | What it does |
+| Page | File | What it does |
 | --- | --- | --- |
-| Library | `library.go` | Instances as tiles or rows. Selecting one opens a panel with its details, a button for its game folder and one to move it to the trash, which asks first. An empty library explains what an instance is |
-| New instance | `create.go` | Dialog with name, mod loader and Minecraft version. Versions come from the disk cache at once and are then refreshed. Without a name, a description such as "Fabric 1.21.1" is used |
-| Discover | `discover.go` | Modrinth search for mods or modpacks. Typing waits 250 ms before searching, and more results load as the list nears its end. Selecting a project lists its versions |
-| Settings | `settings.go` | Memory for new instances, snapshots, data folder. Changes are saved immediately |
+| Play | `library.go` | The selected instance: name, version, Play, folder, trash. Below it the hotbar. Keys 1 to 9 and the mouse wheel change the selection, E opens Instances, an empty slot starts a new instance |
+| Instances | `library.go` | All instances as cards. Clicking one shows it on Play. Pressing a number while pointing at a card, or with it focused, moves it to that slot and trades places with what was there |
+| New instance | `create.go` | Name, world, mod loader and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
+| Discover | `discover.go` | Modrinth search for mods or modpacks as cards with the project's own picture. More load at the end of the list. Selecting one shows its versions |
+| Settings | `settings.go` | Memory for new instances, snapshots, data folder. Saved immediately |
 
-Every view that loads something has loading, empty and error states, and errors offer a retry.
+Play cannot start the game yet and says so when pressed.
+
+New instances take the first free slot. The hotbar and the last selected instance are stored in `settings.json`.
+
+## Worlds
+
+`internal/scene` paints seven kinds of landscape: agave fields, river meadow, cherry grove, frozen night, ember caverns, coral islands and sky isles. A kind and a seed always give the same picture. No game files or downloaded artwork are involved.
+
+1. **Build** (`scene.go`, `world.go`). Each scene fills a grid of 320 by 96 by 232 blocks from noise, then adds trees, plants, a house and lights.
+2. **Trace** (`render.go`). Three rays per pixel step through the grid block by block. A hit is lit by the sun with a shadow ray, by the sky with darker corners where blocks meet, and by nearby lamps or lava. Water reflects.
+3. **Texture** (`blocks.go`). Faces have 16 by 16 pixels computed from hashes. Plants are small models of 16 by 16 by 16 voxels.
+4. **Finish.** Distance haze, glow around bright areas, and conversion to screen colours.
+
+A 1600 by 900 picture takes one to three seconds on a 12-thread processor, using all cores but one, and is painted once. It is then kept as a JPEG in `cache/worlds`. A 320 by 180 version is painted first and stands in until the large one is ready. Previews on the New instance page are not written to disk.
+
+An instance stores its `scene` and `seed`. Instances without them get a world derived from their folder name.
 
 ## Design system
 
-The look comes from a blue agave field, aged tequila and Talavera tiles.
-
-**Colours** (`theme.go`)
+**Colours** (`theme.go`). The worlds bring the colour, so the interface has little of its own.
 
 | Name | Value | Use |
 | --- | --- | --- |
-| `agave` | `#17323A` | Window |
-| `field` | `#1F3F47` | Sidebar, panels, hovered rows |
-| `leaf` | `#2B525B` | Inputs, buttons, selected rows |
-| `stem` | `#46737B` | Outlines, hovered buttons |
-| `salt` | `#F6F2E7` | Text |
-| `ash` | `#AEC5C4` | Secondary text |
-| `reposado` | `#EDA93B` | The main action of a view, focus rings |
-| `clay` | `#FF9B82` | Errors and destructive actions |
+| `obsidian` | `#191320` | Panels, cards, dialogs |
+| `hollow` | `#0D0912` | Slots, inputs, outlines, shading over a world |
+| `stone` | `#5B5568` | Ordinary buttons |
+| `pebble` | `#3A3447` | Unselected choices, hovered rows |
+| `white`, `mist` | `#FFFFFF`, `#CFC8DC` | Text and secondary text |
+| `gold` | `#FFBE3B` | The main action and the current selection |
+| `brick`, `blush` | `#B93A34`, `#FFA79C` | Destructive buttons, errors |
 
-**Type.** Barlow in three weights, embedded in the program, at 13, 15, 19 and 28 sp. Characters it lacks, such as Chinese or Japanese in mod names, fall back to system fonts.
+**Type.** Jersey 15, a pixel face, for names, titles and buttons. Barlow for everything that is read. Both are embedded. Characters they lack fall back to system fonts.
 
-**Shape.** Controls have a 4 dp radius. Tiles are square, like blocks.
+**Pixel unit.** `px` is 2 dp. Bevels, notched corners, outlines and focus frames are multiples of it. Nothing is rounded.
 
-**Tiles** (`pixels.go`). Each instance gets a 16 by 16 pixel tile generated from its ID, with the eightfold symmetry of Talavera pottery. It costs no download and 1 KB of memory. Tiles and icons are always scaled by whole pixels, so they stay sharp at any display scale.
+**Text on a world** always has a hard shadow (`pixel`, `lit`), and the backdrop is shaded where text sits.
 
-**Icons** are 12 by 12 pixel drawings written as text in `pixels.go`.
+**Icons** are 12 by 12 pixel drawings written as text in `icons.go`.
 
-**Widgets** (`widgets.go`). Buttons, icon buttons, a row of choices, checkbox, text input and messages are drawn here rather than taken from Gio's Material set. Only the scrollbar comes from Material, recoloured. `clickable` adds a focus ring that appears for keyboard users only, plus a label for assistive technology.
+**Widgets** (`widgets.go`) are drawn here. Only the scrollbar comes from Gio's Material set. `clickable` adds a frame that appears for keyboard users only, plus a label for assistive technology.
 
-## Memory
+## Pictures and memory
 
-- Lists lay out only visible rows.
-- `images.go` loads project icons while they are visible, shrinks them to 96 pixels and keeps the 96 used most recently, about 3.5 MB.
-- Icon files are checked for size before they are decoded.
+`pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB for worlds, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon blown up to 12 by 6 large pixels.
 
 ## Tests
 
 `snapshot_test.go` runs the interface without a window by feeding it real pointer and keyboard events and finding controls by their accessible label.
 
 ```sh
-go test ./internal/ui
-TEQUILA_SNAPSHOT=/tmp/shots go test ./internal/ui -run Snapshot   # saves a PNG of each view
-TEQUILA_LIVE=1 go test ./internal/modrinth ./internal/mojang      # checks the real services
+go test ./internal/ui ./internal/scene
+TEQUILA_SNAPSHOT=/tmp/shots go test ./internal/ui ./internal/scene -run Snapshot   # saves PNGs
+TEQUILA_LIVE=1 go test ./internal/modrinth ./internal/mojang                        # checks the real services
 ```
 
-`/tmp/shots` must exist. Screenshots need a GPU driver and a network connection.
+`/tmp/shots` must exist. Interface screenshots need a GPU driver and a network connection.
