@@ -497,3 +497,24 @@ func TestImport(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteLoader(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	openForm(a, nil)
+	a.form.version = "1.21.1"
+	s.frame()
+	s.click("LiteLoader")
+	s.click("Create instance")
+	if !a.toast.bad || !strings.Contains(a.toast.text, "1.12.2") || a.form.saving {
+		t.Errorf("no word about the version: %q", a.toast.text)
+	}
+	a.toast = toast{}
+	a.form.version = "1.12.2"
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "lite-form")
+	}
+	s.click("Create instance")
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 && a.library.items[0].Loader == core.LiteLoader })
+}

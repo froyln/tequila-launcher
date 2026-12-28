@@ -17,6 +17,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
@@ -211,6 +212,10 @@ func (f *instanceForm) update(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if f.submit.Clicked(gtx) && f.ready() {
+		if err := launch.Supports(core.Loaders[f.loader.index], f.version); err != nil {
+			a.fail(sentence(err))
+			return
+		}
 		f.saving = true
 		var in core.Instance
 		if f.old != nil {
@@ -316,15 +321,11 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Flexed(1, t.strong(label, white, "Mod loader")),
-						layout.Rigid(width(156, t.strong(label, white, memoryTitle(f.mb)))))
-				}),
-				gap(6),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return row(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.loader.layout(gtx, t, names...) }),
-						layout.Flexed(1, layout.Spacer{}.Layout),
+						layout.Rigid(t.strong(label, white, memoryTitle(f.mb))), gap(10),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.memory.layout(gtx, t, f.mb) }))
 				}),
+				gap(6),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.loader.layout(gtx, t, names...) }),
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx,
