@@ -1,0 +1,202 @@
+package launch
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/web"
+)
+
+// setup is what installers need to do their work.
+type setup struct {
+	java, client string
+}
+
+// installLoader returns what a mod loader adds to a version, and the loader's
+// own version. The first time it downloads and installs it.
+func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p *Progress) (version, string, error) {
+	number := in.LoaderVersion
+	if number == "" {
+		p.Begin("Choosing a "+in.Loader.String()+" version", 0)
+		var err error
+		if number, err = newest(ctx, in.Loader, in.GameVersion); err != nil {
+			return version{}, "", err
+		}
+	}
+	name := fmt.Sprintf("%s-%s-%s", in.Loader, in.GameVersion, number)
+	if !filepath.IsLocal(name) || filepath.Base(name) != name {
+		return version{}, "", errBroken
+	}
+	saved := filepath.Join(versions(d), name, name+".json")
+	var have installed
+	if err := core.ReadJSON(saved, &have); err == nil && have.complete(d) {
+		return have.Version, number, nil
+	}
+	var err error
+	switch in.Loader {
+	case core.Fabric, core.Quilt:
+		err = web.JSON(ctx, fmt.Sprintf("%s/versions/loader/%s/%s/profile/json", metaOf[in.Loader], url.PathEscape(in.GameVersion), url.PathEscape(number)), &have.Version)
+	default:
+		have, err = runInstaller(ctx, d, in.Loader, in.GameVersion, number, s, p)
+	}
+	if err != nil {
+		return version{}, "", err
+	}
+	if have.Version.MainClass == "" {
+		return version{}, "", errBroken
+	}
+	return have.Version, number, core.WriteJSON(saved, have)
+}
+
+// installed is a mod loader that is ready for use.
+type installed struct {
+	Version version `json:"version"`
+	// Made lists the files its installer made, below the libraries folder.
+	Made []string `json:"made,omitempty"`
+}
+
+func (i installed) complete(d core.Dir) bool {
+	for _, name := range i.Made {
+		if !filepath.IsLocal(name) || !(file{path: filepath.Join(libraries(d), name)}).there() {
+			return false
+		}
+	}
+	return i.Version.MainClass != ""
+}
+
+var metaOf = map[core.Loader]string{
+	core.Fabric: "https://meta.fabricmc.net/v2",
+	core.Quilt:  "https://meta.quiltmc.org/v3",
+}
+
+const (
+	forgeMaven    = "https://maven.minecraftforge.net/"
+	neoForgeMaven = "https://maven.neoforged.net/releases/"
+)
+
+// newest finds the best version of a loader for a version of Minecraft.
+func newest(ctx context.Context, l core.Loader, game string) (string, error) {
+	var list []string
+	switch l {
+	case core.Fabric, core.Quilt:
+		var found []struct {
+			Loader struct {
+				Version string `json:"version"`
+			} `json:"loader"`
+		}
+		err := web.JSON(ctx, metaOf[l]+"/versions/loader/"+url.PathEscape(game), &found)
+		var status *web.StatusError
+		if errors.As(err, &status) && (status.Code == 400 || status.Code == 404) {
+			err = nil // their way to say that there is none
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, f := range found {
+			list = append(list, f.Loader.Version)
+		}
+	case core.NeoForge:
+		artifact, prefix := neoForgeFor(game)
+		var found struct {
+			Versions []string `json:"versions"`
+		}
+		if err := web.JSON(ctx, "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/"+artifact, &found); err != nil {
+			return "", err
+		}
+		list = startingWith(found.Versions, prefix)
+	case core.Forge:
+		data, err := web.Get(ctx, forgeMaven+"net/minecraftforge/forge/maven-metadata.xml", 8<<20)
+		if err != nil {
+			return "", err
+		}
+		var found struct {
+			Versions []string `xml:"versioning>versions>version"`
+		}
+		if err := xml.Unmarshal(data, &found); err != nil {
+			return "", err
+		}
+		list = startingWith(found.Versions, game+"-")
+		// The version that Forge recommends is safer than the newest one.
+		var best struct {
+			Promos map[string]string `json:"promos"`
+		}
+		if err := web.JSON(ctx, "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", &best); err == nil {
+			if v := best.Promos[game+"-recommended"]; v != "" {
+				// Some have the version of Minecraft at the end once more.
+				for _, full := range []string{game + "-" + v, game + "-" + v + "-" + game} {
+					if slices.Contains(list, full) {
+						return full, nil
+					}
+				}
+			}
+		}
+	}
+	best := highest(list)
+	if best == "" {
+		return "", fmt.Errorf("there is no %s for Minecraft %s yet. Choose another version or mod loader", l, game)
+	}
+	return best, nil
+}
+
+// neoForgeFor returns the name NeoForge has for a version of Minecraft, and how
+// its own versions begin. They leave out the "1." that Minecraft once had.
+func neoForgeFor(game string) (artifact, prefix string) {
+	if game == "1.20.1" { // from before it had a name of its own
+		return "forge", "1.20.1-"
+	}
+	short, old := strings.CutPrefix(game, "1.")
+	parts := 3
+	if old {
+		parts = 2
+	}
+	for strings.Count(short, ".") < parts-1 {
+		short += ".0"
+	}
+	return "neoforge", short + "."
+}
+
+func startingWith(list []string, prefix string) (some []string) {
+	for _, v := range list {
+		if strings.HasPrefix(v, prefix) {
+			some = append(some, v)
+		}
+	}
+	return some
+}
+
+// highest returns the highest finished version, or else the highest beta.
+func highest(list []string) (best string) {
+	early := func(v string) bool { return strings.Contains(v, "beta") || strings.Contains(v, "alpha") }
+	for _, v := range list {
+		if best == "" || early(best) && !early(v) || early(best) == early(v) && compare(v, best) > 0 {
+			best = v
+		}
+	}
+	return best
+}
+
+// compare orders versions by the numbers in them.
+func compare(a, b string) int {
+	numbers := func(s string) (list []int) {
+		for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
+			n, _ := strconv.Atoi(f) // too large a number counts as zero
+			list = append(list, n)
+		}
+		return list
+	}
+	x, y := numbers(a), numbers(b)
+	for i := range min(len(x), len(y)) {
+		if x[i] != y[i] {
+			return x[i] - y[i]
+		}
+	}
+	return len(x) - len(y)
+}

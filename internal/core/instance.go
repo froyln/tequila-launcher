@@ -49,12 +49,15 @@ type Instance struct {
 	// ID is the folder name. It is not stored, so folders can be renamed.
 	ID string `json:"-"`
 
-	Format      int       `json:"format"`
-	Name        string    `json:"name"`
-	GameVersion string    `json:"gameVersion"`
-	Loader      Loader    `json:"loader"`
-	MemoryMB    int       `json:"memoryMB"`
-	Created     time.Time `json:"created"`
+	Format      int    `json:"format"`
+	Name        string `json:"name"`
+	GameVersion string `json:"gameVersion"`
+	Loader      Loader `json:"loader"`
+	// LoaderVersion is chosen when the instance is played for the first time.
+	LoaderVersion string    `json:"loaderVersion,omitempty"`
+	MemoryMB      int       `json:"memoryMB"`
+	Created       time.Time `json:"created"`
+	Played        time.Time `json:"played,omitzero"` // when it was last started
 	// Group is a heading to list the instance under. Empty means none.
 	Group string `json:"group,omitempty"`
 
@@ -107,6 +110,7 @@ func (d Dir) CopyInstance(in Instance) (Instance, error) {
 	}
 	from := d.GameDir(in.ID)
 	in.Name += " copy"
+	in.Played = time.Time{}
 	return d.addInstance(in, func(game string) error { return os.CopyFS(game, os.DirFS(from)) })
 }
 

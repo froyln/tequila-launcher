@@ -1,0 +1,168 @@
+package launch
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/froyln/tequila-launcher/internal/core"
+)
+
+func TestMavenPath(t *testing.T) {
+	for name, want := range map[string]string{
+		"org.ow2.asm:asm:9.6":                  "org/ow2/asm/asm/9.6/asm-9.6.jar",
+		"net.neoforged:neoforge:21.1.1:client": "net/neoforged/neoforge/21.1.1/neoforge-21.1.1-client.jar",
+		"de.oceanlabs.mcp:mcp_config:1.20@zip": "de/oceanlabs/mcp/mcp_config/1.20/mcp_config-1.20.zip",
+		"net.minecraft:client:1.20:maps@txt":   "net/minecraft/client/1.20/client-1.20-maps.txt",
+	} {
+		if got, err := mavenPath(name); err != nil || filepath.ToSlash(got) != want {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"", "one", "a:b", "../../x:y:1", "a:..:..", "a:b:../../../../c"} {
+		if got, err := mavenPath(name); err == nil && !filepath.IsLocal(got) {
+			t.Errorf("%q leaves the folder: %q", name, got)
+		}
+	}
+}
+
+func TestRules(t *testing.T) {
+	other := "windows"
+	if system() == other {
+		other = "linux"
+	}
+	for text, want := range map[string]bool{
+		`[]`:                   true,
+		`[{"action":"allow"}]`: true,
+		`[{"action":"allow","os":{"name":"` + system() + `"}}]`:                       true,
+		`[{"action":"allow","os":{"name":"` + other + `"}}]`:                          false,
+		`[{"action":"allow"},{"action":"disallow","os":{"name":"` + system() + `"}}]`: false,
+		`[{"action":"allow","features":{"is_demo_user":true}}]`:                       true,
+		`[{"action":"allow","features":{"has_custom_resolution":true}}]`:              false,
+	} {
+		var rules []rule
+		if err := json.Unmarshal([]byte(text), &rules); err != nil {
+			t.Fatal(err)
+		}
+		if got := allowed(rules, map[string]bool{"is_demo_user": true}); got != want {
+			t.Errorf("%s: got %v", text, got)
+		}
+	}
+}
+
+func TestLoaderVersions(t *testing.T) {
+	for game, want := range map[string]string{
+		"1.21": "21.0.", "1.21.11": "21.11.", "26.4": "26.4.0.", "26.4.1": "26.4.1.", "1.20.1": "1.20.1-",
+	} {
+		if _, got := neoForgeFor(game); got != want {
+			t.Errorf("%s: got %q", game, got)
+		}
+	}
+	if got := highest([]string{"21.1.9", "21.1.10", "21.1.11-beta", "21.1.2"}); got != "21.1.10" {
+		t.Errorf("got %q", got)
+	}
+	if got := highest([]string{"21.1.9-beta", "21.1.10-beta"}); got != "21.1.10-beta" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// TestCommand builds the arguments for a version with a mod loader that brings
+// a newer library.
+func TestCommand(t *testing.T) {
+	var game, loader version
+	for text, v := range map[string]*version{
+		`{"id":"1.21","type":"release","mainClass":"net.minecraft.Main","assetIndex":{"id":"17"},
+			"libraries":[{"name":"org.ow2.asm:asm:9.3","downloads":{"artifact":{"path":"org/ow2/asm/asm/9.3/asm-9.3.jar"}}}],
+			"arguments":{"jvm":["-Djava.library.path=${natives_directory}","-cp","${classpath}"],
+				"game":["--username","${auth_player_name}","--accessToken","${auth_access_token}",
+					{"rules":[{"action":"allow","features":{"is_demo_user":true}}],"value":"--demo"}]}}`: &game,
+		`{"mainClass":"loader.Main","libraries":[{"name":"org.ow2.asm:asm:9.6","url":"https://maven.fabricmc.net/"}],
+			"arguments":{"jvm":["-DFabric=1"],"game":[]}}`: &loader,
+	} {
+		if err := json.Unmarshal([]byte(text), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := game.with(loader)
+	if len(v.Libraries) != 1 || v.Libraries[0].Name != "org.ow2.asm:asm:9.6" {
+		t.Fatalf("libraries: %+v", v.Libraries)
+	}
+	g := &Game{dir: "/data", instance: core.Instance{ID: "beans", GameVersion: "1.21", MemoryMB: 2048}, version: v,
+		classpath: []string{"asm.jar"}, client: "client.jar"}
+	args := g.command(Player{Name: "Beans", Token: "secret"}, "natives")
+	line := strings.Join(args, " ")
+	for _, want := range []string{"-Xmx2048M", "-Djava.library.path=natives", "asm.jar" + string(os.PathListSeparator) + "client.jar",
+		"-DFabric=1 loader.Main --username Beans --accessToken secret"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("%q is missing in %s", want, line)
+		}
+	}
+	if slices.Contains(args, "--demo") {
+		t.Error("an owner got the demo")
+	}
+	if args := g.command(Player{Demo: true}, "natives"); !slices.Contains(args, "--demo") {
+		t.Error("the demo is the whole game")
+	}
+}
+
+func TestLog(t *testing.T) {
+	r := ring{secret: "a-long-secret"}
+	r.read(strings.NewReader(`Starting with a-long-secret
+<log4j:Event logger="net.minecraft.Main" timestamp="1" level="INFO" thread="main">
+  <log4j:Message><![CDATA[Hello
+	second line]]></log4j:Message>
+</log4j:Event>
+<log4j:Event logger="x" timestamp="1" level="ERROR" thread="Render thread">
+  <log4j:Message><![CDATA[Oh no]]></log4j:Message>
+  <log4j:Throwable><![CDATA[java.lang.Error: broken
+	at x.y(Z.java:1)
+]]></log4j:Throwable>
+</log4j:Event>
+the end without a new line`))
+	lines, count := r.get()
+	for i, want := range []string{"Starting with (hidden)", "/INFO]: Hello", "    second line", "[Render thread/ERROR]: Oh no",
+		"java.lang.Error: broken", "    at x.y(Z.java:1)", "the end without a new line"} {
+		if i >= len(lines) || !strings.HasSuffix(lines[i], want) {
+			t.Fatalf("line %d should be %q in\n%s", i, want, strings.Join(lines, "\n"))
+		}
+	}
+	if count != 7 {
+		t.Errorf("%d lines in\n%s", count, strings.Join(lines, "\n"))
+	}
+	for range 5 * maxLines {
+		r.add("more")
+	}
+	if lines, _ := r.get(); len(lines) != maxLines || cap(r.lines) > 5*maxLines {
+		t.Errorf("keeps %d lines with room for %d", len(lines), cap(r.lines))
+	}
+}
+
+// TestUnzip checks that a jar cannot write outside its folder.
+func TestUnzip(t *testing.T) {
+	dir := t.TempDir()
+	jar := filepath.Join(dir, "bad.jar")
+	f, err := os.Create(jar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	w, err := z.Create("../escaped")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write([]byte("x"))
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := unpack(jar, filepath.Join(dir, "natives")); err == nil {
+		t.Error("no error")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "escaped")); err == nil {
+		t.Error("a file was written outside the folder")
+	}
+}
