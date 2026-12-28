@@ -47,7 +47,7 @@ type library struct {
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	panel, menu [6]clickable     // the same actions beside the grid and on right-click
+	panel, menu [7]clickable     // the same actions beside the grid and on right-click
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
 	lastIn      f32.Point        // where the click that opened the panel was
@@ -238,9 +238,9 @@ type action struct {
 	do         func()
 }
 
-func (l *library) actions(a *App, it *instanceItem) [6]action {
-	return [6]action{
-		{"Play", "Enter", &iconPlay, func() { l.launch(a) }},
+func (l *library) actions(a *App, it *instanceItem) [7]action {
+	return [7]action{
+		l.playAction(a, it),
 		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
 		{"Open folder", "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
 		{"Screenshots", "", &iconPicture, func() {
@@ -248,7 +248,12 @@ func (l *library) actions(a *App, it *instanceItem) [6]action {
 			a.goTo(pageShots)
 		}},
 		{"Duplicate", "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
+		{"Log", "", &iconLines, func() { a.showLog(it.ID, "Log of "+it.Name) }},
 		{"Move to trash", "Delete", &iconTrash, func() {
+			if a.active(it.ID) != nil {
+				a.say(it.Name + " is in use. Stop it first.")
+				return
+			}
 			a.ask("Move "+it.Name+" to the trash?",
 				"Its worlds, mods and settings go with it. You can still get them back from the trash folder in the launcher's data folder.",
 				"Keep it", "Move to trash", func() { l.remove(a, it) })
@@ -256,10 +261,9 @@ func (l *library) actions(a *App, it *instanceItem) [6]action {
 	}
 }
 
-const notReady = "The launcher cannot start the game yet. That is the next thing being built."
-
-func (l *library) launch(a *App) {
-	a.say(notReady)
+// has reports whether an action makes sense at the moment.
+func (a *App) has(it *instanceItem, name string) bool {
+	return name != "Log" || a.runs[it.ID] != nil && a.runs[it.ID].game != nil
 }
 
 func (l *library) duplicate(a *App, it *instanceItem) {
@@ -279,6 +283,11 @@ func (l *library) duplicate(a *App, it *instanceItem) {
 }
 
 func (l *library) update(gtx layout.Context, a *App) {
+	for _, r := range a.runs {
+		if !r.over && r.game == nil {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(pollEvery)})
+		}
+	}
 	if l.create.Clicked(gtx) || l.first.Clicked(gtx) {
 		openForm(a, nil)
 		gtx.Execute(op.InvalidateCmd{})
@@ -305,7 +314,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 		for it.click.Clicked(gtx) {
 			gtx.Execute(key.FocusCmd{}) // so that Enter means Play from here on
 			if l.selected == it.ID && gtx.Now.Sub(l.lastAt) < doubleClick {
-				l.launch(a)
+				l.launch(a, it)
 				l.lastAt = time.Time{} // a third click starts over
 				continue
 			}
@@ -318,7 +327,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 		}
 		if it.play.Clicked(gtx) {
 			l.selected, l.lastAt = it.ID, time.Time{}
-			l.launch(a)
+			l.playAction(a, it).do()
 		}
 		for {
 			ev, ok := gtx.Event(pointer.Filter{Target: &it.right, Kinds: pointer.Press})
@@ -400,7 +409,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 	case key.NameF2:
 		act = 1
 	case key.NameDeleteForward:
-		act = 5
+		act = 6
 	}
 	if chord(gtx, "O") {
 		act = 2
@@ -408,7 +417,9 @@ func (l *library) update(gtx layout.Context, a *App) {
 	if chord(gtx, "D") {
 		act = 4
 	}
-	if act >= 0 && it != nil {
+	if act == 0 && it != nil {
+		l.launch(a, it) // never Stop, which is easy to hit by mistake
+	} else if act > 0 && it != nil {
 		l.actions(a, it)[act].do()
 	}
 }
@@ -428,7 +439,7 @@ func (l *library) catchSecond(gtx layout.Context, a *App) {
 		}
 		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonPrimary {
 			if d := e.Position.Sub(l.lastIn); max(d.X, -d.X, d.Y, -d.Y) < float32(gtx.Dp(8)) {
-				l.launch(a)
+				l.launch(a, l.current())
 				l.lastAt = time.Time{}
 			}
 		}
@@ -463,8 +474,8 @@ func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 var (
-	orders     = []string{"name", "new", "version"}
-	orderNames = []string{"Name", "Newest", "Version"}
+	orders     = []string{"name", "played", "new", "version"}
+	orderNames = []string{"Name", "Last played", "Newest", "Version"}
 )
 
 func (l *library) order(a *App) int { return max(slices.Index(orders, a.settings.Sort), 0) }
@@ -474,6 +485,8 @@ func (l *library) order(a *App) int { return max(slices.Index(orders, a.settings
 func (l *library) sorted(a *App) []*instanceItem {
 	list := slices.Clone(l.items)
 	switch orders[l.order(a)] {
+	case "played":
+		slices.SortStableFunc(list, func(x, y *instanceItem) int { return y.Played.Compare(x.Played) })
 	case "new":
 		slices.SortStableFunc(list, func(x, y *instanceItem) int { return y.Created.Compare(x.Created) })
 	case "version":
@@ -606,6 +619,10 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 				if a.settings.Tiles == "tiny" {
 					return layout.Dimensions{} // too narrow to read
 				}
+				if r := a.active(it.ID); r != nil {
+					status, _ := r.status()
+					return t.text(small, medium, gold, status)(gtx)
+				}
 				return t.text(small, regular, mist, describe(it.Instance))(gtx)
 			}))
 		off.Pop()
@@ -648,13 +665,31 @@ func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.P
 // corner puts a Play button on the picture of an instance while the panel is
 // off and the mouse is on it, or it is selected.
 func (a *App) corner(gtx layout.Context, it *instanceItem, size image.Point, chosen bool) {
-	if a.settings.Panel != "hidden" || !chosen && !it.click.Hovered() {
+	r := a.active(it.ID)
+	// How far it is, along an edge. A game that runs says so in words,
+	// where there is room for them.
+	if r != nil && (r.game == nil || a.minimal() || a.settings.Tiles == "tiny") {
+		_, part := r.status()
+		tall, edge := max(gtx.Dp(5), 2), min(gtx.Dp(8), size.X/10)
+		at := image.Pt(edge, size.Y-tall-edge)
+		if a.settings.Panel == "hidden" {
+			at.Y = edge // the button is below
+		}
+		off := op.Offset(at).Push(gtx.Ops)
+		bar(gtx, image.Pt(size.X-2*edge, tall), part)
+		off.Pop()
+	}
+	if a.settings.Panel != "hidden" || !chosen && r == nil && !it.click.Hovered() {
 		return
 	}
 	side, edge := min(gtx.Dp(34), size.Y*3/5), min(gtx.Dp(6), size.Y/12)
 	defer op.Offset(size.Sub(image.Pt(side+edge, side+edge))).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(image.Pt(side, side))
-	it.play.block(gtx, "Play "+it.Name, gold, 0, 0, iconPlay.layout(gtx.Metric.PxToDp(side*7/10), umber))
+	do, face, fg := a.library.playAction(a, it), gold, umber
+	if r != nil {
+		face, fg = stone, white
+	}
+	it.play.block(gtx, do.name+" "+it.Name, face, 0, 0, do.icon.layout(gtx.Metric.PxToDp(side*7/10), fg))
 }
 
 // layoutPanel lists the selected instance's details and actions below its
@@ -704,13 +739,11 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		children = append(children, gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return l.panel[0].block(gtx, "Play "+it.Name, gold, 7, 16, func(gtx layout.Context) layout.Dimensions {
-					return row(gtx, layout.Rigid(iconPlay.layout(22, umber)), gap(4), layout.Rigid(t.strong(16, umber, "Play")))
-				})
+				return l.playButton(gtx, a, it, do[0])
 			}),
 			gap(10))
 		for i := range do {
-			if i == 0 || !shows(do[i].name) {
+			if i == 0 || !shows(do[i].name) || !a.has(it, do[i].name) {
 				continue
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -733,11 +766,13 @@ func (l *library) layoutMenu(gtx layout.Context, a *App, it *instanceItem) layou
 		}
 	}
 	return width(230, func(gtx layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, len(do))
+		var children []layout.FlexChild
 		for i := range do {
-			children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.theme.actionRow(gtx, &l.menu[i], do[i])
-			})
+			if a.has(it, do[i].name) {
+				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.theme.actionRow(gtx, &l.menu[i], do[i])
+				}))
+			}
 		}
 		return column(gtx, children...)
 	})(gtx)

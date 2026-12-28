@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -163,6 +165,10 @@ func newScreen(t *testing.T, scale float32) *screen {
 		t.Fatal(err)
 	}
 	a.viewSize = image.Pt(160, 90) // painting full size would slow the tests
+	a.player.demo = true
+	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
+		return newFakeGame(), "1.2.3", nil
+	}
 	s := &screen{t: t, app: a, scale: scale, size: image.Pt(int(1180*scale), int(740*scale))}
 	s.waitFor("the library", func() bool { return a.library.loaded })
 	return s
@@ -242,16 +248,15 @@ func TestLibrary(t *testing.T) {
 	}
 
 	s.click("Beans")
-	if l.current().Name != "Beans" || a.toast.text == notReady {
+	if l.current().Name != "Beans" || len(a.runs) > 0 {
 		t.Fatal("one click should only select")
 	}
 	s.click("Beans")
-	if a.toast.text != notReady {
+	if s.played() != "Beans" {
 		t.Fatal("a double click did not start the game")
 	}
-	a.toast = toast{}
 	s.press(key.NameReturn)
-	if a.toast.text != notReady {
+	if s.played() != "Beans" {
 		t.Fatal("Enter did not start the game")
 	}
 
@@ -259,7 +264,7 @@ func TestLibrary(t *testing.T) {
 	if a.modal == nil || l.current().Name != "Beans copy" {
 		t.Fatal("a right click did not open the menu")
 	}
-	l.menu[5].Click() // the panel has a button with the same name
+	l.menu[6].Click() // the panel has a button with the same name
 	s.frame()
 	s.frame()
 	if a.modal == nil || a.modalAt != nil {
@@ -316,8 +321,8 @@ func TestDoubleClick(t *testing.T) {
 		s.click(name)
 		s.waitFor("the panel to start", func() bool { return a.slide.at > 0 })
 		s.at(a.library.lastIn, pointer.Press, pointer.Release)
-		if a.toast.text != notReady || a.library.current().Name != name {
-			t.Errorf("%s: the second click started %q", name, a.toast.text)
+		if got := s.played(); got != name || a.library.current().Name != name {
+			t.Errorf("%s: the second click started %q", name, got)
 		}
 		s.waitFor("the double click to be over", func() bool { return time.Since(a.library.openAt) > doubleClick })
 	}
@@ -398,10 +403,9 @@ func TestLayouts(t *testing.T) {
 	}
 	s.click("Beans") // Play moves to the instance
 	s.click("Play Beans")
-	if a.toast.text != notReady {
+	if s.played() != "Beans" {
 		t.Fatal("Play on the instance does nothing")
 	}
-	a.toast = toast{}
 	if got, err := a.dir.LoadSettings(); err != nil || got.Panel != "hidden" || got.Tabs != "left" || got.Tiles != "small" {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
@@ -832,7 +836,7 @@ func TestInstanceSizes(t *testing.T) {
 			}
 			a.toast = toast{}
 			s.click("Play RLCraft")
-			if a.toast.text != notReady {
+			if s.played() != "RLCraft" {
 				t.Errorf("%s, %s: Play does nothing", design, size)
 			}
 			if out != "" {

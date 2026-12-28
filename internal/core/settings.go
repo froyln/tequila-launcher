@@ -61,6 +61,11 @@ type Settings struct {
 	// Player is the name whose skins and capes were looked up last.
 	Player string `json:"player"`
 
+	// Account and AccountID are the name and the UUID of the player who is signed
+	// in. The secret that belongs to them is in the system's keychain.
+	Account   string `json:"account,omitempty"`
+	AccountID string `json:"accountID,omitempty"`
+
 	// Source is the site that Discover opens with.
 	Source string `json:"source"`
 	// CurseForgeKey is the user's own API key.

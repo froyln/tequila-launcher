@@ -18,6 +18,8 @@ type icon struct{ data []byte }
 
 var (
 	iconPlay    = icon{icons.AVPlayArrow}
+	iconStop    = icon{icons.AVStop}
+	iconLines   = icon{icons.ActionSubject}
 	iconPlayer  = icon{icons.SocialPerson}
 	iconPicture = icon{icons.ImageImage}
 	iconGear    = icon{icons.ActionSettings}

@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"io"
@@ -28,6 +29,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -71,6 +73,10 @@ type App struct {
 	modalArea struct{ outside, inside int }
 	modalAt   *image.Point // set for a menu, which opens at the mouse
 
+	runs      map[string]*run // by instance
+	player    player
+	startGame func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
+
 	toast   toast
 	enter   glide           // slides a page in
 	slide   glide           // how far the panel is open, in percent
@@ -94,7 +100,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900)}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
@@ -851,12 +857,12 @@ func (a *App) ask(head, detail, no, yes string, do func()) {
 			a.modal = nil
 			do()
 		}
-		return a.dialog(gtx, head, detail, &a.no, no, &a.yes, yes)
+		return a.dialog(gtx, head, detail, &a.no, no, &a.yes, brick, yes)
 	})
 }
 
 // dialog draws a question with two answers.
-func (a *App) dialog(gtx layout.Context, head, detail string, no *clickable, noText string, yes *clickable, yesText string) layout.Dimensions {
+func (a *App) dialog(gtx layout.Context, head, detail string, no *clickable, noText string, yes *clickable, face color.NRGBA, yesText string) layout.Dimensions {
 	t := a.theme
 	return width(420, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
@@ -869,7 +875,7 @@ func (a *App) dialog(gtx layout.Context, head, detail string, no *clickable, noT
 					return row(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, no, stone, nil, noText) }),
 						gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, yes, brick, nil, yesText) }))
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, yes, face, nil, yesText) }))
 				})
 			}),
 		)

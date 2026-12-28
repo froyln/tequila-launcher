@@ -1,0 +1,428 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"net/url"
+	"strings"
+	"time"
+
+	"gioui.org/io/clipboard"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget"
+
+	"github.com/froyln/tequila-launcher/internal/auth"
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/launch"
+)
+
+const (
+	pollEvery  = 250 * time.Millisecond // while a download is on screen
+	signInTime = 10 * time.Minute
+	// Minecraft's keys are good for a day. They are renewed well before that.
+	sessionTime = 12 * time.Hour
+)
+
+// process is a game that has been started.
+type process interface {
+	Running() bool
+	Wait() error
+	Stop() error
+	Kill() error
+	Log() (lines []string, count int)
+}
+
+// startGame gets an instance ready and starts it. Tests replace it.
+func startGame(ctx context.Context, d core.Dir, in core.Instance, who launch.Player, p *launch.Progress) (process, string, error) {
+	g, err := launch.Prepare(ctx, d, in, p)
+	if err != nil {
+		return nil, "", err
+	}
+	r, err := g.Start(who)
+	if err != nil {
+		return nil, "", err
+	}
+	return r, g.LoaderVersion, nil
+}
+
+// run is one start of an instance, from the click until long after the game has
+// closed, as its log can still be read.
+type run struct {
+	progress launch.Progress
+	cancel   context.CancelFunc
+	game     process // nil while it is being prepared
+	over     bool
+	stopping bool
+}
+
+// player is the account and the state of signing in.
+type player struct {
+	session auth.Session
+	at      time.Time // when the session was made
+	demo    bool      // the user chose the demo since the launcher opened
+	cancel  context.CancelFunc
+
+	in, out clickable
+}
+
+// active returns the start of an instance that is not over, if there is one.
+func (a *App) active(id string) *run {
+	if r := a.runs[id]; r != nil && !r.over {
+		return r
+	}
+	return nil
+}
+
+// status says what a start is doing, and how far it is from 0 to 1.
+func (r *run) status() (text string, part float32) {
+	switch {
+	case r.stopping:
+		return "Closing", 1
+	case r.game != nil:
+		return "Running", 1
+	}
+	step, done, total := r.progress.Now()
+	if total <= 0 {
+		return step, 0
+	}
+	part = min(float32(done)/float32(total), 1)
+	return fmt.Sprintf("%s, %d%%", step, int(part*100)), part
+}
+
+// playAction is what the main button of an instance does at the moment.
+func (l *library) playAction(a *App, it *instanceItem) action {
+	r := a.active(it.ID)
+	switch {
+	case r == nil:
+		return action{"Play", "Enter", &iconPlay, func() { l.launch(a, it) }}
+	case r.game == nil:
+		return action{"Cancel", "", &iconClose, func() { r.cancel() }}
+	case r.stopping:
+		return action{"End now", "", &iconStop, func() { a.end(it.Name, r.game.Kill()) }}
+	}
+	return action{"Stop", "", &iconStop, func() {
+		a.ask("Stop "+it.Name+"?", "It closes right away. Leave the world in the game first, or the last minutes can be lost.",
+			"Keep playing", "Stop", func() {
+				if !r.over {
+					r.stopping = true
+					a.end(it.Name, r.game.Stop())
+				}
+			})
+	}}
+}
+
+func (a *App) end(name string, err error) {
+	if err != nil {
+		a.fail("Could not stop " + name + ". " + err.Error())
+	}
+}
+
+// launch starts an instance, after asking who plays if that is not known.
+func (l *library) launch(a *App, it *instanceItem) {
+	if a.active(it.ID) != nil {
+		return // the button shows what is going on
+	}
+	if a.settings.AccountID != "" || a.player.demo {
+		a.start(it)
+		return
+	}
+	demo := func() {
+		a.player.demo = true
+		a.start(it)
+	}
+	if auth.ClientID == "" {
+		a.offer("Play the demo?", "Signing in is not possible yet: Microsoft and Mojang have to approve Tequila first. "+
+			"Until then you can play the demo, a world that Mojang lets everybody try for a while.", "Not now", nil, "Play the demo", demo)
+		return
+	}
+	a.offer("Sign in to play", "Minecraft needs the Microsoft account that owns it. Without one you can play the demo, "+
+		"a world that Mojang lets everybody try for a while.", "Play the demo", demo, "Sign in", func() { a.signIn(func() { a.start(it) }) })
+}
+
+// offer opens a question of which neither answer removes anything.
+func (a *App) offer(head, detail, no string, other func(), yes string, do func()) {
+	a.showModal(func(gtx layout.Context) layout.Dimensions {
+		if a.no.Clicked(gtx) {
+			a.modal = nil
+			if other != nil {
+				other()
+			}
+		}
+		if a.yes.Clicked(gtx) {
+			a.modal = nil
+			do()
+		}
+		return a.dialog(gtx, head, detail, &a.no, no, &a.yes, gold, yes)
+	})
+}
+
+// start prepares and runs an instance in the background.
+func (a *App) start(it *instanceItem) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &run{cancel: cancel}
+	if a.runs == nil {
+		a.runs = map[string]*run{}
+	}
+	a.runs[it.ID] = r
+	in, session, fresh := it.Instance, a.player.session, time.Since(a.player.at) < sessionTime
+	account := auth.Account{Name: a.settings.Account, UUID: a.settings.AccountID}
+	a.async(func() func() {
+		defer cancel()
+		who := launch.Player{Name: account.Name, UUID: account.UUID, Token: session.Token}
+		note, renewed := "", false
+		switch {
+		case account.UUID == "":
+			who = launch.Player{Demo: true}
+		case !fresh || session.UUID != account.UUID:
+			r.progress.Begin("Signing in", 0)
+			s, err := renew(ctx, account.UUID)
+			var unreachable *url.Error
+			switch {
+			case err == nil:
+				session, renewed = s, true
+				who.Name, who.Token = s.Name, s.Token
+			case errors.As(err, &unreachable):
+				// The account was checked when it signed in, so its own worlds stay open.
+				who.Token = ""
+				note = "The sign-in services cannot be reached, so servers will not let you in."
+			default:
+				return func() { a.notStarted(it, r, err) }
+			}
+		}
+		game, number, err := a.startGame(ctx, a.dir, in, who, &r.progress)
+		return func() {
+			if renewed && a.settings.AccountID == session.UUID {
+				a.player.session, a.player.at = session, time.Now()
+			}
+			if err != nil {
+				a.notStarted(it, r, err)
+				return
+			}
+			if note != "" {
+				a.say(note)
+			}
+			r.game = game
+			a.started(in, number)
+			a.async(func() func() {
+				err := game.Wait()
+				return func() {
+					r.over = true
+					if err != nil {
+						a.showLog(in.ID, in.Name+" stopped because of an error")
+					}
+				}
+			})
+		}
+	})
+}
+
+// renew gets a new session with the secret in the keychain.
+func renew(ctx context.Context, uuid string) (auth.Session, error) {
+	secret, err := auth.Load(uuid)
+	if err != nil {
+		return auth.Session{}, auth.ErrExpired
+	}
+	s, err := auth.Renew(ctx, secret)
+	if err != nil {
+		return s, err
+	}
+	return s, auth.Save(uuid, s.Refresh)
+}
+
+func (a *App) notStarted(it *instanceItem, r *run, err error) {
+	r.over = true
+	delete(a.runs, it.ID)
+	switch {
+	case errors.Is(err, context.Canceled):
+	case errors.Is(err, auth.ErrExpired):
+		a.offer("Sign in again", "Microsoft wants to know that it is still you.", "Not now", nil, "Sign in",
+			func() { a.signIn(func() { a.start(it) }) })
+	default:
+		a.fail("Could not start " + it.Name + ". " + sentence(err))
+	}
+}
+
+// started writes down what is only known once the game runs. The instance may
+// have been edited since the click.
+func (a *App) started(from core.Instance, number string) {
+	for _, it := range a.library.items {
+		if it.ID != from.ID {
+			continue
+		}
+		it.Played = time.Now()
+		if it.GameVersion == from.GameVersion && it.Loader == from.Loader {
+			it.LoaderVersion = number
+		}
+		if err := a.dir.SaveInstance(it.Instance); err != nil {
+			a.fail("Could not save " + it.Name + ". " + err.Error())
+		}
+	}
+}
+
+// sentence makes an error look like the rest of a message.
+func sentence(err error) string {
+	s := err.Error()
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// signIn lets the user sign in in their browser, and then goes on.
+func (a *App) signIn(then func()) {
+	if a.player.cancel != nil {
+		a.player.cancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), signInTime)
+	a.player.cancel = cancel
+	stop := new(clickable)
+	a.showModal(func(gtx layout.Context) layout.Dimensions {
+		if stop.Clicked(gtx) {
+			cancel()
+			a.modal = nil
+		}
+		t := a.theme
+		return width(420, func(gtx layout.Context) layout.Dimensions {
+			return column(gtx,
+				layout.Rigid(t.strong(heading, white, "Go on in your browser")), gap(8),
+				layout.Rigid(t.lines(0, body, regular, mist, "Microsoft's page has opened there. This closes by itself when you are done.")), gap(20),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return t.button(gtx, stop, stone, nil, "Cancel") })
+				}))
+		})(gtx)
+	})
+	a.async(func() func() {
+		defer cancel()
+		s, err := auth.SignIn(ctx, func(page string) {
+			a.async(func() func() { return func() { a.open(page) } })
+		})
+		var kept error
+		if err == nil {
+			kept = auth.Save(s.UUID, s.Refresh)
+		}
+		return func() {
+			if ctx.Err() == context.Canceled && err != nil {
+				return // Cancel, or another try
+			}
+			a.modal = nil
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = errors.New("nobody signed in for ten minutes")
+			}
+			if err != nil {
+				a.fail("Could not sign in. " + sentence(err))
+				return
+			}
+			a.player.session, a.player.at = s, time.Now()
+			a.settings.Account, a.settings.AccountID = s.Name, s.UUID
+			a.saveSettings()
+			if kept != nil {
+				a.fail("You are signed in, but only until Tequila closes. " + sentence(kept))
+			}
+			then()
+		}
+	})
+}
+
+func (a *App) signOut() {
+	id := a.settings.AccountID
+	a.settings.Account, a.settings.AccountID = "", ""
+	a.player.session, a.player.at = auth.Session{}, time.Time{}
+	a.saveSettings()
+	a.async(func() func() {
+		_ = auth.Forget(id) // without a keychain there is nothing to forget
+		return nil
+	})
+}
+
+// playButton is the main button in the panel, with what is going on above it.
+func (l *library) playButton(gtx layout.Context, a *App, it *instanceItem, do action) layout.Dimensions {
+	t, r := a.theme, a.active(it.ID)
+	if r == nil {
+		return l.panel[0].block(gtx, "Play "+it.Name, gold, 7, 16, func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Rigid(iconPlay.layout(22, umber)), gap(4), layout.Rigid(t.strong(16, umber, "Play")))
+		})
+	}
+	text, part := r.status()
+	return column(gtx,
+		layout.Rigid(t.strong(small, gold, text)), gap(6),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if r.game != nil {
+				return layout.Dimensions{}
+			}
+			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(6))
+			bar(gtx, size, part)
+			return layout.Dimensions{Size: size}
+		}), gap(10),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return l.panel[0].block(gtx, do.name+" "+it.Name, stone, 7, 16, func(gtx layout.Context) layout.Dimensions {
+				return row(gtx, layout.Rigid(do.icon.layout(18, white)), gap(6), layout.Rigid(t.strong(16, white, do.name)))
+			})
+		}))
+}
+
+// bar shows how much of something is done.
+func bar(gtx layout.Context, size image.Point, part float32) {
+	sheet(gtx, pebble, image.Rectangle{Max: size})
+	if w := int(float32(size.X) * part); w > 0 {
+		sheet(gtx, gold, image.Rect(0, 0, max(w, size.Y), size.Y))
+	}
+}
+
+// showLog opens what the game has written since it was started last.
+func (a *App) showLog(id, head string) {
+	r := a.runs[id]
+	if r == nil || r.game == nil {
+		return
+	}
+	list := &widget.List{}
+	var copied, files, done clickable
+	a.showModal(func(gtx layout.Context) layout.Dimensions {
+		t := a.theme
+		lines, _ := r.game.Log()
+		list.ScrollToEnd = len(lines) > 40 // a short log starts at the top
+		if copied.Clicked(gtx) {
+			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(strings.Join(lines, "\n")))})
+			a.say("Log copied. Look through it before you post it, as it can hold your name.")
+		}
+		if files.Clicked(gtx) {
+			a.open(a.dir.GameDir(id))
+		}
+		if done.Clicked(gtx) {
+			a.modal = nil
+		}
+		if !r.over {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(2 * pollEvery)})
+		}
+		return width(820, func(gtx layout.Context) layout.Dimensions {
+			return column(gtx,
+				layout.Rigid(t.strongs(0, 2, heading, white, head)), gap(12),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Max.Y = min(gtx.Dp(420), gtx.Constraints.Max.Y-gtx.Dp(60))
+					gtx.Constraints.Min = gtx.Constraints.Max
+					if len(lines) == 0 {
+						return t.text(body, regular, mist, "Nothing yet.")(gtx)
+					}
+					return t.list(gtx, list, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
+						fg := mist
+						if s := lines[i]; strings.Contains(s, "/ERROR]") || strings.Contains(s, "/FATAL]") || strings.Contains(s, "Exception") {
+							fg = blush
+						}
+						return layout.Inset{Right: 14, Bottom: 2}.Layout(gtx, t.lines(0, small, regular, fg, lines[i]))
+					})
+				}), gap(16),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = 0
+					return row(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &done, gold, nil, "Close") }), gap(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &copied, stone, &iconCopy, "Copy") }), gap(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &files, stone, &iconFolder, "Open folder")
+						}))
+				}))
+		})(gtx)
+	})
+}

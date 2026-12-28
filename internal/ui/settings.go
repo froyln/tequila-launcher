@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
+	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
 )
 
@@ -19,10 +20,11 @@ const (
 	sectionPanel
 	sectionInstances
 	sectionDiscover
+	sectionAccount
 	sectionFiles
 )
 
-var sectionNames = []string{"Look", "Side bar", "New instances", "Discover", "Files"}
+var sectionNames = []string{"Look", "Side bar", "New instances", "Discover", "Account", "Files"}
 
 // prefs is the settings page.
 type prefs struct {
@@ -188,6 +190,12 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	if save {
 		a.saveSettings()
 	}
+	if a.player.in.Clicked(gtx) {
+		a.signIn(func() {})
+	}
+	if a.player.out.Clicked(gtx) {
+		a.signOut()
+	}
 	if p.folder.Clicked(gtx) {
 		a.open(string(a.dir))
 	}
@@ -321,6 +329,20 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 	case sectionDiscover:
 		setting("CurseForge key", "CurseForge only answers programs with a key. Yours is free, and it stays on this computer.",
 			width(300, func(gtx layout.Context) layout.Dimensions { return p.keyField(gtx, t) }))
+	case sectionAccount:
+		switch {
+		case s.AccountID != "":
+			setting(s.Account, "Signed in with Microsoft. The secret for it lies in your system's keychain.", func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &a.player.out, stone, nil, "Sign out")
+			})
+		case auth.ClientID == "":
+			setting("Not signed in", "Signing in is not possible yet: Microsoft and Mojang have to approve Tequila first. Until then Play starts the demo.",
+				func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} })
+		default:
+			setting("Not signed in", "Minecraft needs the Microsoft account that owns it. Your password stays between you and Microsoft.", func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &a.player.in, gold, &iconPlayer, "Sign in")
+			})
+		}
 	case sectionFiles:
 		setting("Data folder", string(a.dir), func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.folder, stone, &iconFolder, "Open folder")

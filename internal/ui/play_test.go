@@ -1,0 +1,206 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"gioui.org/io/key"
+
+	"github.com/froyln/tequila-launcher/internal/auth"
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/launch"
+)
+
+// fakeGame is a game that runs until it is told to end.
+type fakeGame struct {
+	once  sync.Once
+	ended chan struct{}
+	err   error
+	lines []string
+}
+
+func newFakeGame() *fakeGame {
+	return &fakeGame{ended: make(chan struct{}), lines: []string{
+		"[21:04:11] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.20.1",
+		"[21:04:13] [Render thread/WARN]: Missing sound for event: minecraft:item.goat_horn.play",
+		"[21:04:15] [Render thread/ERROR]: Reported exception thrown!",
+		"java.lang.IllegalStateException: The beans are gone",
+		"    at net.minecraft.client.main.Main.main(Main.java:250)",
+	}}
+}
+
+func (g *fakeGame) end(err error) {
+	g.once.Do(func() { g.err = err; close(g.ended) })
+}
+
+func (g *fakeGame) Running() bool {
+	select {
+	case <-g.ended:
+		return false
+	default:
+		return true
+	}
+}
+func (g *fakeGame) Wait() error          { <-g.ended; return g.err }
+func (g *fakeGame) Stop() error          { g.end(nil); return nil }
+func (g *fakeGame) Kill() error          { g.end(nil); return nil }
+func (g *fakeGame) Log() ([]string, int) { return g.lines, len(g.lines) }
+
+// played returns the name of the instance that was started, and ends its game.
+func (s *screen) played() string {
+	for _, it := range s.app.library.items {
+		if r := s.app.active(it.ID); r != nil {
+			s.waitFor("the game", func() bool { return r.game != nil })
+			r.game.Stop()
+			s.waitFor("the end of the game", func() bool { return r.over })
+			delete(s.app.runs, it.ID)
+			return it.Name
+		}
+	}
+	return ""
+}
+
+func TestPlay(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.player.demo = false
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	it := a.library.items[0]
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	picture := func(name string) {
+		if out != "" {
+			s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+			s.save(out, name)
+		}
+	}
+
+	proceed, problem, who := make(chan struct{}), error(nil), launch.Player{}
+	var game *fakeGame
+	a.startGame = func(ctx context.Context, _ core.Dir, _ core.Instance, p launch.Player, progress *launch.Progress) (process, string, error) {
+		who = p
+		progress.Begin("Downloading Minecraft", 200)
+		progress.Add(90)
+		select {
+		case <-proceed:
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		}
+		if problem != nil {
+			return nil, "", problem
+		}
+		game = newFakeGame()
+		return game, "0.20.1", nil
+	}
+
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return s.has("Play Beans") })
+	s.click("Play Beans")
+	if a.modal == nil {
+		t.Fatal("nobody was asked who plays")
+	}
+	picture("play-who")
+	s.click("Not now")
+	if a.modal != nil || len(a.runs) != 0 {
+		t.Fatal("the game started anyway")
+	}
+	s.click("Play Beans")
+	s.click("Play the demo")
+	r := a.active(it.ID)
+	s.waitFor("the download", func() bool { _, part := r.status(); return part > 0.4 })
+	if text, _ := r.status(); text != "Downloading Minecraft, 45%" || !who.Demo {
+		t.Fatalf("shows %q for %+v", text, who)
+	}
+	s.press(key.NameReturn) // must not cancel
+	picture("play-download")
+	a.settings.Design, a.settings.Panel = "minimal", "hidden"
+	s.frame()
+	s.waitFor("the icon", func() bool { return a.worlds.loading == 0 })
+	picture("play-download-minimal")
+	if !s.has("Cancel Beans") {
+		t.Error("the instance itself has no button to cancel")
+	}
+	a.settings.Design, a.settings.Panel = "worlds", "right"
+	s.waitFor("the panel", func() bool { return a.slide.at == 100 })
+	s.click("Cancel Beans")
+	s.waitFor("the download to stop", func() bool { return a.active(it.ID) == nil })
+	if a.toast.text != "" || s.has("Log") {
+		t.Errorf("cancelling left %q or a log behind", a.toast.text)
+	}
+
+	problem = errors.New("the disk is full")
+	close(proceed)
+	s.click("Play Beans")
+	s.waitFor("the error", func() bool { return a.toast.bad })
+	if a.toast.text != "Could not start Beans. The disk is full" {
+		t.Errorf("shows %q", a.toast.text)
+	}
+	a.toast, problem = toast{}, nil
+
+	s.click("Play Beans")
+	s.waitFor("the game", func() bool { return s.has("Stop Beans") })
+	if saved, err := a.dir.ListInstances(); err != nil || saved[0].LoaderVersion != "0.20.1" || saved[0].Played.IsZero() {
+		t.Errorf("saved %+v, %v", saved, err)
+	}
+	s.press(key.NameReturn) // must not stop
+	s.press(key.NameDeleteForward)
+	if a.modal != nil || a.active(it.ID) == nil {
+		t.Fatal("the keys reached a game that is running")
+	}
+	a.toast = toast{}
+	picture("play-running")
+	s.click("Log")
+	picture("play-log")
+	s.click("Copy")
+	s.click("Close")
+	if a.modal != nil || !strings.HasPrefix(a.toast.text, "Log copied") {
+		t.Fatal("the log did not close or was not copied")
+	}
+	s.click("Stop Beans")
+	if game.Running() == false {
+		t.Fatal("stopped without a question")
+	}
+	s.click("Stop")
+	s.waitFor("the game to close", func() bool { return a.active(it.ID) == nil })
+	if a.modal != nil {
+		t.Fatal("stopping was taken for a crash")
+	}
+
+	s.click("Play Beans")
+	s.waitFor("the game", func() bool { return s.has("Stop Beans") })
+	game.end(errors.New("exit status 1"))
+	s.waitFor("the log of the crash", func() bool { return a.modal != nil })
+	picture("play-crash")
+}
+
+func TestAccount(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	s.click("Settings")
+	s.click("Account")
+	if s.has("Sign in") {
+		t.Fatal("offers a sign-in that cannot work")
+	}
+	defer func(old string) { auth.ClientID = old }(auth.ClientID)
+	auth.ClientID = "test"
+	s.frame()
+	if !s.has("Sign in") {
+		t.Fatal("there is no way to sign in")
+	}
+	a.settings.Account, a.settings.AccountID = "Beans", "0123"
+	a.player.session = auth.Session{Account: auth.Account{Name: "Beans", UUID: "0123"}, Token: "secret"}
+	s.frame()
+	if !s.has("Sign out") {
+		t.Fatal("there is no way to sign out")
+	}
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.save(out, "settings-account")
+	}
+}

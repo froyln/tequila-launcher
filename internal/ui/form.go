@@ -204,7 +204,11 @@ func (f *instanceForm) update(gtx layout.Context) {
 			in = *f.old
 		}
 		in.Name, in.Group = f.instanceName(), f.group.Text()
-		in.GameVersion, in.Loader = f.version, core.Loaders[f.loader.index]
+		loader := core.Loaders[f.loader.index]
+		if in.GameVersion != f.version || in.Loader != loader {
+			in.LoaderVersion = "" // the best one is found again
+		}
+		in.GameVersion, in.Loader = f.version, loader
 		in.MemoryMB = f.mb
 		in.Scene, in.Seed, in.Picture = scene.All[f.scene].ID, f.seed, f.picture
 		a.async(func() func() {
