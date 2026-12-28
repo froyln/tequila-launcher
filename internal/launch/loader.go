@@ -31,6 +31,10 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 			return version{}, "", err
 		}
 	}
+	number, err := fullNumber(ctx, in.Loader, in.GameVersion, number)
+	if err != nil {
+		return version{}, "", err
+	}
 	name := fmt.Sprintf("%s-%s-%s", in.Loader, in.GameVersion, number)
 	if !filepath.IsLocal(name) || filepath.Base(name) != name {
 		return version{}, "", errBroken
@@ -40,7 +44,6 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	if err := core.ReadJSON(saved, &have); err == nil && have.complete(d) {
 		return have.Version, number, nil
 	}
-	var err error
 	switch in.Loader {
 	case core.Fabric, core.Quilt:
 		err = web.JSON(ctx, fmt.Sprintf("%s/versions/loader/%s/%s/profile/json", metaOf[in.Loader], url.PathEscape(in.GameVersion), url.PathEscape(number)), &have.Version)
@@ -113,17 +116,10 @@ func newest(ctx context.Context, l core.Loader, game string) (string, error) {
 		}
 		list = startingWith(found.Versions, prefix)
 	case core.Forge:
-		data, err := web.Get(ctx, forgeMaven+"net/minecraftforge/forge/maven-metadata.xml", 8<<20)
-		if err != nil {
+		var err error
+		if list, err = forges(ctx, game); err != nil {
 			return "", err
 		}
-		var found struct {
-			Versions []string `xml:"versioning>versions>version"`
-		}
-		if err := xml.Unmarshal(data, &found); err != nil {
-			return "", err
-		}
-		list = startingWith(found.Versions, game+"-")
 		// The version that Forge recommends is safer than the newest one.
 		var best struct {
 			Promos map[string]string `json:"promos"`
@@ -144,6 +140,44 @@ func newest(ctx context.Context, l core.Loader, game string) (string, error) {
 		return "", fmt.Errorf("there is no %s for Minecraft %s yet. Choose another version or mod loader", l, game)
 	}
 	return best, nil
+}
+
+// forges lists the versions of Forge for one of the game, by their full names.
+func forges(ctx context.Context, game string) ([]string, error) {
+	data, err := web.Get(ctx, forgeMaven+"net/minecraftforge/forge/maven-metadata.xml", 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	var found struct {
+		Versions []string `xml:"versioning>versions>version"`
+	}
+	if err := xml.Unmarshal(data, &found); err != nil {
+		return nil, err
+	}
+	return startingWith(found.Versions, game+"-"), nil
+}
+
+// fullNumber completes the short versions of Forge and early NeoForge that
+// modpacks give, such as 47.2.0 for 1.20.1-47.2.0.
+func fullNumber(ctx context.Context, l core.Loader, game, number string) (string, error) {
+	if strings.HasPrefix(number, game+"-") {
+		return number, nil
+	}
+	switch full := game + "-" + number; {
+	case l == core.NeoForge && game == "1.20.1":
+		return full, nil
+	case l == core.Forge:
+		list, err := forges(ctx, game)
+		if err != nil {
+			return "", err
+		}
+		// Some have the version of Minecraft at the end once more.
+		if again := full + "-" + game; !slices.Contains(list, full) && slices.Contains(list, again) {
+			return again, nil
+		}
+		return full, nil
+	}
+	return number, nil
 }
 
 // neoForgeFor returns the name NeoForge has for a version of Minecraft, and how
