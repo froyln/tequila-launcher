@@ -3,6 +3,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -120,4 +121,26 @@ func get(ctx context.Context, url string, header http.Header, limit int64) (data
 		return nil, -1, errors.New("the response from " + req.URL.Host + " is too large")
 	}
 	return data, 0, nil
+}
+
+// Post sends data and returns the answer with its status, whatever that is, as
+// sign-in services explain in the answer what is wrong. It is never repeated.
+func Post(ctx context.Context, url, kind string, body []byte) (data []byte, status int, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Content-Type", kind)
+	req.Header.Set("Accept", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, 0, ctx.Err()
+		}
+		return nil, 0, fmt.Errorf("cannot reach %s. Check your connection: %w", req.URL.Host, err)
+	}
+	defer res.Body.Close()
+	data, err = io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	return data, res.StatusCode, err
 }
