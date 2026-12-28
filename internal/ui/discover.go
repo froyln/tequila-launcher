@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +29,7 @@ type discover struct {
 	opened bool
 	stale  bool // something outside the page changed what it should show
 	query  widget.Editor
-	site   choice
+	site   int    // index into the sources
 	kind   choice // index into the site's kinds
 	list   widget.List
 	retry  clickable
@@ -38,7 +39,8 @@ type discover struct {
 	version, loader              string
 	wanted                       []string // category IDs
 	order                        content.Sort
-	toggle, sortBy, kindMenu     clickable
+	toggle, sortBy               clickable
+	siteMenu, kindMenu           clickable
 	fits, versionMenu, loaderFor clickable
 	reset                        clickable
 	games                        []string // Minecraft releases
@@ -77,7 +79,7 @@ func (a *App) sources() []content.Source {
 	return []content.Source{modrinth.Client{}, curseforge.Client{Key: a.settings.CurseForgeKey}, ftb.Client{}}
 }
 
-func (d *discover) source(a *App) content.Source { return a.sources()[d.site.index] }
+func (d *discover) source(a *App) content.Source { return a.sources()[d.site] }
 
 func (d *discover) kindNow(a *App) content.Kind {
 	kinds := d.source(a).Kinds()
@@ -202,11 +204,11 @@ func (d *discover) loadCategories(a *App) {
 }
 
 func (d *discover) open(a *App) {
-	d.opened, d.filters = true, true
+	d.opened = true
 	d.query.SingleLine = true
 	for i, s := range a.sources() {
 		if s.Name() == a.settings.Source {
-			d.site.index = i
+			d.site = i
 		}
 	}
 	a.gameVersions(func(m mojang.Manifest, err error) {
@@ -229,11 +231,21 @@ func (d *discover) update(gtx layout.Context, a *App) {
 		d.restart(a)
 	}
 	before := d.kindNow(a)
-	if d.site.update(gtx, len(a.sources())) {
-		// Stay with the same kind of project if the new site has it.
-		d.kind.index = max(slices.Index(d.source(a).Kinds(), before), 0)
-		d.wanted = nil
-		d.restart(a)
+	if d.siteMenu.Clicked(gtx) {
+		var names []string
+		for _, s := range a.sources() {
+			names = append(names, s.Name())
+		}
+		a.pickFrom(names, d.site, func(i int) {
+			if i == d.site {
+				return
+			}
+			d.site = i
+			// Stay with the same kind of project if the new site has it.
+			d.kind.index = max(slices.Index(d.source(a).Kinds(), before), 0)
+			d.wanted = nil
+			d.restart(a)
+		})
 	}
 	kinds := d.source(a).Kinds()
 	setKind := func(i int) {
@@ -350,38 +362,14 @@ func (d *discover) kindNames(a *App) []string {
 
 func (d *discover) layout(gtx layout.Context, a *App) layout.Dimensions {
 	d.update(gtx, a)
-	t := a.theme
 	filters := d.source(a).Filters() && !d.locked(a)
 	children := []layout.FlexChild{
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				wide := gtx.Constraints.Max.X >= gtx.Dp(740)
 				return column(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.kinds(gtx, a, wide) }),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.bar(gtx, a, wide) }),
-					gap(10),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if d.locked(a) {
-							return layout.Dimensions{}
-						}
-						row1 := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return t.input(gtx, &d.query, &iconSearch, "Search "+d.source(a).Name())
-						})}
-						if filters {
-							row1 = append(row1, gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return t.menuButton(gtx, &d.sortBy, "Sort", sortNames[d.order])
-							}))
-							if wide {
-								name := "Hide filters"
-								if !d.filters {
-									name = "Show filters"
-								}
-								row1 = append(row1, gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return t.button(gtx, &d.toggle, stone, nil, name)
-								}))
-							}
-						}
-						return row(gtx, append(row1, gap(12))...)
-					}),
 					gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						if d.locked(a) {
@@ -410,31 +398,69 @@ func (d *discover) layout(gtx layout.Context, a *App) layout.Dimensions {
 	return layout.Flex{}.Layout(gtx, children...)
 }
 
-// bar chooses the site and the kind of project. Without room the kinds go into
-// a menu.
-func (d *discover) bar(gtx layout.Context, a *App, wide bool) layout.Dimensions {
-	t := a.theme
-	var names []string
-	for _, s := range a.sources() {
-		names = append(names, s.Name())
+// kinds chooses the kind of project, if the site has several. Without room they
+// go into the bar.
+func (d *discover) kinds(gtx layout.Context, a *App, wide bool) layout.Dimensions {
+	names := d.kindNames(a)
+	if !wide || len(names) == 1 || d.locked(a) {
+		return layout.Dimensions{}
 	}
-	return row(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.site.layout(gtx, t, names...) }),
-		layout.Flexed(1, layout.Spacer{}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			kinds := d.kindNames(a)
-			if wide || len(kinds) == 1 {
-				return d.kind.layout(gtx, t, kinds...)
+	return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = 0
+		return d.kind.layout(gtx, a.theme, names...)
+	})
+}
+
+// bar is all about the search: where, for what, and in which order.
+func (d *discover) bar(gtx layout.Context, a *App, wide bool) layout.Dimensions {
+	t, names := a.theme, d.kindNames(a)
+	menu := func(c *clickable, name, value string) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.menuButton(gtx, c, name, value) })
+	}
+	children := []layout.FlexChild{menu(&d.siteMenu, "Site", d.source(a).Name()), gap(8)}
+	if d.locked(a) {
+		return row(gtx, children...)
+	}
+	if !wide && len(names) > 1 {
+		children = append(children, menu(&d.kindMenu, "Show", names[d.kind.index]), gap(8))
+	}
+	children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return t.input(gtx, &d.query, &iconSearch, "Search "+d.source(a).Name())
+	}))
+	if d.source(a).Filters() {
+		if wide {
+			name, face := "Filters", pebble
+			if n := d.narrowed(); n > 0 {
+				name += " (" + strconv.Itoa(n) + ")"
 			}
-			return t.menuButton(gtx, &d.kindMenu, "Show", kinds[d.kind.index])
-		}),
-		gap(12))
+			if d.filters {
+				face = stone
+			}
+			children = append(children, gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &d.toggle, face, nil, name)
+			}))
+		}
+		children = append(children, gap(8), menu(&d.sortBy, "Sort", sortNames[d.order]))
+	}
+	return row(gtx, append(children, gap(12))...)
+}
+
+// narrowed counts the filters in use.
+func (d *discover) narrowed() int {
+	n := len(d.wanted)
+	if d.version != "" {
+		n++
+	}
+	if d.loader != "" {
+		n++
+	}
+	return n
 }
 
 // menuButton opens a menu and shows what is chosen in it.
 func (t *theme) menuButton(gtx layout.Context, c *clickable, name, value string) layout.Dimensions {
 	full := gtx.Constraints.Min.X == gtx.Constraints.Max.X
-	return c.block(gtx, name+": "+value, stone, 8, 14, func(gtx layout.Context) layout.Dimensions {
+	return c.block(gtx, name+": "+value, pebble, 8, 14, func(gtx layout.Context) layout.Dimensions {
 		grow := layout.Rigid(t.strong(label, white, value))
 		if full {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -486,7 +512,7 @@ func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		menu(&d.loaderFor, "Mod loader", name)
 	}
-	if d.version != "" || d.loader != "" || len(d.wanted) > 0 {
+	if d.narrowed() > 0 {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Bottom: 10, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X

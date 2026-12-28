@@ -460,7 +460,7 @@ func (s *skins) layout(gtx layout.Context, a *App) layout.Dimensions {
 					}),
 					layout.Flexed(1, layout.Spacer{}.Layout),
 				}
-				if s.tab.index == tabMine {
+				if s.tab.index == tabMine && len(s.items) > 0 {
 					children = append(children, layout.Rigid(func(layout.Context) layout.Dimensions {
 						return t.button(shrinkTo(ready), &s.add, gold, &iconPlus, "Add a skin")
 					}))

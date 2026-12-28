@@ -73,7 +73,7 @@ func (t *theme) button(gtx layout.Context, c *clickable, face color.NRGBA, ic *i
 		fg = umber
 	}
 	if !gtx.Enabled() && !t.covered {
-		face, fg = pebble, alpha(mist, 0x70)
+		face, fg = pebble, alpha(mist, 0xc0)
 	}
 	return c.block(gtx, name, face, 8, 16, func(gtx layout.Context) layout.Dimensions {
 		if ic == nil {
@@ -133,6 +133,30 @@ func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Di
 	sheet(gtx, pebble, image.Rectangle{Max: d.Size})
 	call.Add(gtx.Ops)
 	return d
+}
+
+// column shows the names below each other, like the navigation at a side.
+func (c *choice) column(gtx layout.Context, t *theme, names ...string) layout.Dimensions {
+	children := make([]layout.FlexChild, len(names))
+	for i, name := range names {
+		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return c.clicks[i].layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
+				semantic.SelectedOp(i == c.index).Add(gtx.Ops)
+				return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					face := color.NRGBA{}
+					if i == c.index {
+						face = stone
+					} else if c.clicks[i].Hovered() {
+						face = alpha(white, 0x12)
+					}
+					sheet(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
+					return layout.Dimensions{Size: gtx.Constraints.Min}
+				}, pad(9, 14, func(gtx layout.Context) layout.Dimensions { return t.strong(label, white, name)(gtx) }))
+			})
+		})
+	}
+	return column(gtx, children...)
 }
 
 func (t *theme) checkbox(gtx layout.Context, c *clickable, on bool, name string) layout.Dimensions {

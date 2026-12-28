@@ -294,7 +294,7 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 			}), gap(6),
 			button(&s.trash, &iconTrash, "Move to trash", true), gap(18),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.button(shrinkTo(gtx), &s.done, gold, &iconClose, "Close")
+				return t.button(shrinkTo(gtx), &s.done, stone, &iconClose, "Close")
 			}))
 		call := m.Stop()
 		defer op.Offset(image.Pt(0, (full-d.Size.Y)/2)).Push(gtx.Ops).Pop()

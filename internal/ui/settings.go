@@ -332,19 +332,23 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	size := gtx.Constraints.Max
 	gtx.Constraints.Min = image.Point{}
-	layout.Inset{Top: 14, Left: 24, Right: 24, Bottom: 20}.Layout(gtx, width(860, func(gtx layout.Context) layout.Dimensions {
+	options := func(gtx layout.Context) layout.Dimensions {
+		return panel(gtx, func(gtx layout.Context) layout.Dimensions {
+			return t.list(gtx, &p.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
+		})
+	}
+	layout.Inset{Top: 14, Left: 24, Right: 24, Bottom: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		if a.wide {
+			return layout.Flex{}.Layout(gtx,
+				layout.Rigid(width(170, func(gtx layout.Context) layout.Dimensions { return p.section.column(gtx, t, sectionNames...) })),
+				gap(24),
+				layout.Rigid(width(900, options)))
+		}
 		return column(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = 0
-				return p.section.layout(gtx, t, sectionNames...)
-			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.section.layout(gtx, t, sectionNames...) }),
 			gap(14),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return panel(gtx, func(gtx layout.Context) layout.Dimensions {
-					return t.list(gtx, &p.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
-				})
-			}))
-	}))
+			layout.Rigid(width(860, options)))
+	})
 	return layout.Dimensions{Size: size}
 }
 

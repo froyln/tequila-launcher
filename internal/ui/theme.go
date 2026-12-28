@@ -4,6 +4,7 @@ import (
 	"embed"
 	"image"
 	"image/color"
+	"strings"
 
 	"gioui.org/f32"
 	"gioui.org/font"
@@ -61,6 +62,15 @@ const (
 
 // px is the width of lines.
 const px = unit.Dp(2)
+
+// lift makes cards stand out where the background is plain, as there is no
+// picture around them.
+func lift(plain bool) {
+	obsidian, pebble, stone, dialogFace = rgb(0x191320), rgb(0x2b2535), rgb(0x4a4358), rgb(0x241e2d)
+	if plain {
+		obsidian, pebble, stone, dialogFace = rgb(0x231c2d), rgb(0x352d42), rgb(0x544c64), rgb(0x2d2539)
+	}
+}
 
 func rgb(v uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xff}
@@ -121,7 +131,7 @@ func (t *theme) text(size unit.Sp, w font.Weight, c color.NRGBA, s string) layou
 func (t *theme) lines(n int, size unit.Sp, w font.Weight, c color.NRGBA, s string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		l := widget.Label{MaxLines: n, LineHeightScale: 1.3}
-		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: w}, size, s, brush(gtx, c))
+		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: w}, size, plain(s), brush(gtx, c))
 	}
 }
 
@@ -134,8 +144,34 @@ func (t *theme) strong(size unit.Sp, c color.NRGBA, s string) layout.Widget {
 func (t *theme) strongs(to text.Alignment, n int, size unit.Sp, c color.NRGBA, s string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		l := widget.Label{Alignment: to, MaxLines: n, LineHeightScale: 1.2}
-		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: medium}, size, s, brush(gtx, c))
+		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: medium}, size, plain(s), brush(gtx, c))
 	}
+}
+
+// plain leaves out emoji. Most systems only have them in a format that Gio
+// cannot draw, and would show boxes.
+func plain(s string) string {
+	odd := func(r rune) bool {
+		return r >= 0x1f000 && r < 0x20000 || r >= 0x2600 && r < 0x27c0 || r >= 0x2b00 && r < 0x2c00 ||
+			r >= 0xfe00 && r < 0xfe10 || r >= 0xe0000 && r < 0xe0080
+	}
+	if strings.IndexFunc(s, odd) < 0 {
+		return s
+	}
+	var out []rune
+	after := false // an emoji, which the joiner then belongs to
+	for _, r := range s {
+		if odd(r) || after && r == 0x200d {
+			after = true
+			continue
+		}
+		if after && r == ' ' && (len(out) == 0 || out[len(out)-1] == ' ') {
+			continue
+		}
+		after = false
+		out = append(out, r)
+	}
+	return string(out)
 }
 
 // list draws a scrolling list that lays out only the visible elements.

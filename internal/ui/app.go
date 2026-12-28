@@ -75,6 +75,7 @@ type App struct {
 	slide   glide           // how far the panel is open, in percent
 	slideOn page            // the page whose panel that is
 	panel   image.Rectangle // where the panel was drawn last
+	wide    bool            // whether the window has room to spare
 	marks   [3]glide        // position and size of the mark on the current tab
 	values  map[string]any
 	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
@@ -251,9 +252,13 @@ func (a *App) movePanel(gtx layout.Context) {
 // arrange divides the window between navigation and the rest.
 func (a *App) arrange(gtx layout.Context) (nav, rest image.Rectangle) {
 	rest = image.Rectangle{Max: gtx.Constraints.Max}
+	// Beyond this width things would only be further apart.
+	if spare := rest.Dx() - gtx.Dp(1920); spare > 0 {
+		rest.Min.X, rest.Max.X = spare/2, rest.Max.X-spare/2
+	}
 	switch n := gtx.Dp(navWidth); a.settings.Tabs {
 	case "left":
-		nav, rest.Min.X = image.Rect(0, 0, n, rest.Max.Y), n
+		nav, rest.Min.X = image.Rect(rest.Min.X, 0, rest.Min.X+n, rest.Max.Y), rest.Min.X+n
 	case "right":
 		nav, rest.Max.X = image.Rect(rest.Max.X-n, 0, rest.Max.X, rest.Max.Y), rest.Max.X-n
 	}
@@ -306,6 +311,8 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	scale = min(scale, max(float32(size.X)/float32(gtx.Dp(940)), 1), max(float32(size.Y)/float32(gtx.Dp(610)), 1))
 	gtx.Metric.PxPerDp *= scale
 	gtx.Metric.PxPerSp *= scale
+	a.wide = size.X >= gtx.Dp(1180)
+	lift(a.minimal() || a.settings.Plain)
 	base := gtx
 	a.theme.covered = a.modal != nil
 	if a.modal != nil {
@@ -332,6 +339,9 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 			within(base, nav, a.sideBar)
 		}
 		page, panel = a.besides(gtx, page)
+		if a.toast.text != "" && a.page != pageForm {
+			page.Max.Y -= a.toast.tall // so that it covers nothing
+		}
 		slide := op.Offset(image.Pt(0, int(a.enter.to(gtx, 0, 16)))).Push(gtx.Ops)
 		within(base, page, a.layoutPage)
 		slide.Pop()
@@ -665,6 +675,7 @@ type toast struct {
 	since time.Time
 	slide glide
 	close clickable
+	tall  int // with the space around it, in the last frame
 }
 
 const toastTime = 6 * time.Second
@@ -718,6 +729,10 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 		}))
 	})
 	call := m.Stop()
+	if tall := d.Size.Y + gtx.Dp(32); n.tall != tall {
+		n.tall = tall
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	defer op.Offset(image.Pt(right-w, window.Y-d.Size.Y-gtx.Dp(20)+int(y))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
 }

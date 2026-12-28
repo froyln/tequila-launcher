@@ -180,7 +180,7 @@ func TestLibrary(t *testing.T) {
 	if err := core.WriteJSON(filepath.Join(a.dir.Cache(), "versions.json"), cache); err != nil {
 		t.Fatal(err)
 	}
-	s.click("New instance")
+	s.click("Make an instance")
 	s.write("Beans")
 	s.waitFor("versions", func() bool { return s.has("1.21.1") })
 	s.click("Fabric")
@@ -436,10 +436,10 @@ func TestSkinsAndShots(t *testing.T) {
 	answer := []byte("not a skin")
 	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(answer)), nil }
 	s.click("Skins")
-	s.click("Add a skin")
+	s.click("Choose a file")
 	s.waitFor("the refusal", func() bool { return a.toast.bad })
 	answer = file.Bytes()
-	s.click("Add a skin")
+	s.click("Choose a file")
 	s.waitFor("the skin", func() bool { return len(a.skins.items) == 1 && a.skins.model != nil })
 	s.click("Use this skin")
 	if a.settings.Skin != "skin.png" || !slices.Equal(a.settings.RecentSkins, []string{"skin.png"}) {
@@ -620,6 +620,7 @@ func TestCurseForge(t *testing.T) {
 	}
 	s.press("F", key.ModShortcut)
 	a.discover.kind.index = 1
+	s.click("Site: CurseForge")
 	s.click("FTB")
 	if a.discover.kindNow(a) != content.Modpack || a.discover.locked(a) {
 		t.Fatal("the site did not change")
@@ -686,6 +687,99 @@ func (s *screen) seven() {
 }
 
 // TestSnapshotMinimal saves pictures of the plain design.
+// TestGroups checks the order of instances, and that small groups share a line
+// that the arrow keys can walk through.
+func TestGroups(t *testing.T) {
+	s := newScreen(t, 1)
+	a, l := s.app, &s.app.library
+	for i, in := range []core.Instance{{Name: "A", Group: "One"}, {Name: "B", Group: "One"}, {Name: "C", Group: "Two"}, {Name: "D"}, {Name: "E"}} {
+		in.GameVersion, in.Loader, in.MemoryMB = "1."+strconv.Itoa(8+i), core.Vanilla, 4096
+		if _, err := a.dir.CreateInstance(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.reload(a)
+	s.waitFor("the instances", func() bool { return len(l.items) == 5 })
+	names := func() (all string) {
+		for _, ln := range l.lines {
+			if all != "" && ln.heading {
+				all += "/"
+			}
+			for _, it := range ln.items {
+				all += it.Name
+			}
+		}
+		return all
+	}
+	l.arrange(l.sorted(a), 5, 2, nil)
+	if got := names(); got != "ABC/DE" {
+		t.Errorf("five columns: %s", got)
+	}
+	l.selected = "c"
+	l.move(0, 1)
+	if l.current().Name != "E" { // C is in the third column, E the nearest
+		t.Errorf("down went to %s", l.current().Name)
+	}
+	l.move(-1, 0)
+	l.move(-1, 0)
+	if l.current().Name != "C" {
+		t.Errorf("left went to %s", l.current().Name)
+	}
+	l.arrange(l.sorted(a), 2, 2, nil)
+	if got := names(); got != "AB/C/DE" {
+		t.Errorf("two columns: %s", got)
+	}
+	l.arrange(l.sorted(a), 5, 2, []string{"One"})
+	if got := names(); got != "CDE" {
+		t.Errorf("closed: %s", got)
+	}
+	s.click("Sort: Name")
+	s.click("Version")
+	if got := names(); got != "BAC/ED" && got != "BACED" {
+		t.Errorf("by version: %s", got)
+	}
+	if saved, err := a.dir.LoadSettings(); err != nil || saved.Sort != "version" {
+		t.Errorf("saved %q, %v", saved.Sort, err)
+	}
+}
+
+// TestToastCoversNothing fills a small window with instances and shows a message.
+func TestToastCoversNothing(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	s.size = image.Pt(960, 620)
+	a.settings.Tiles, a.settings.Panel = "huge", "hidden"
+	s.seven()
+	a.library.reload(a)
+	s.waitFor("the instances", func() bool { return len(a.library.items) == 7 })
+	a.say("Something happened.")
+	s.waitFor("the message", func() bool { return a.toast.tall > 0 && a.toast.slide.at == 0 })
+	var message image.Rectangle
+	nodes := s.router.AppendSemantics(nil)
+	for _, n := range nodes {
+		if n.Desc.Label == "Dismiss message" {
+			message = n.Desc.Bounds
+		}
+	}
+	if message.Empty() {
+		t.Fatal("there is no message")
+	}
+	if page := s.size.Y - a.toast.tall; message.Min.Y < page {
+		t.Errorf("the page ends at %d, the message starts at %d", page, message.Min.Y)
+	}
+}
+
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]string{
+		"Sodium": "Sodium", "\U0001F5E1\uFE0F Swords": "Swords", "a \U0001F9D9\u200d\u2642\uFE0F b": "a b",
+		"\u0645\u06cc\u200c\u0631": "\u0645\u06cc\u200c\u0631", "Pokémon ™": "Pokémon ™", "魔法": "魔法",
+	} {
+		if got := plain(in); got != want {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}
+
 // TestInstanceSizes goes through the sizes in both designs.
 func TestInstanceSizes(t *testing.T) {
 	s := newScreen(t, 1)
@@ -777,7 +871,7 @@ func TestSnapshotMinimal(t *testing.T) {
 	}
 	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(file.Bytes())), nil }
 	s.click("Skins")
-	s.click("Add a skin")
+	s.click("Choose a file")
 	s.waitFor("the skin", func() bool { return a.skins.model != nil })
 	settle()
 	s.save(out, "m-skins")
@@ -826,7 +920,7 @@ func TestSnapshot(t *testing.T) {
 	settle()
 	s.save(out, "1-empty")
 
-	s.click("New instance")
+	s.click("Make an instance")
 	s.waitFor("versions", func() bool {
 		_, err := os.Stat(filepath.Join(a.dir.Cache(), "versions.json"))
 		return err == nil
@@ -957,17 +1051,21 @@ func TestSnapshot(t *testing.T) {
 	s.save(out, "7-sort")
 	s.click("Most downloaded")
 	d.version, d.loader = "1.21.1", "fabric"
+	s.click("Filters (2)")
 	s.click("Magic")
 	s.waitFor("fewer results", func() bool { return !d.loading && len(d.hits) > 0 })
 	settle()
 	s.save(out, "7-filtered")
+	s.click("Site: Modrinth")
 	s.click("CurseForge")
 	settle()
 	s.save(out, "7-curseforge")
+	s.click("Site: CurseForge")
 	s.click("FTB")
 	s.waitFor("packs", func() bool { return !d.loading && len(d.hits) > 0 })
 	settle()
 	s.save(out, "7-ftb")
+	s.click("Site: FTB")
 	s.click("Modrinth")
 	s.waitFor("results", func() bool { return !d.loading && len(d.hits) > 0 })
 
