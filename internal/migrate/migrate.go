@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
@@ -157,6 +158,7 @@ func read(dir string) (o Old, ok bool) {
 		return o, false
 	}
 	o.In = core.Instance{Name: strings.Join(strings.Fields(cmp.Or(cfg["name"], filepath.Base(dir))), " "), Loader: core.Vanilla}
+	lite := false
 	for _, c := range pack.Components {
 		version := cmp.Or(c.Version, c.CachedVersion)
 		loader, known := parts[c.UID]
@@ -167,10 +169,17 @@ func read(dir string) (o Old, ok bool) {
 		case loader != "":
 			o.In.Loader, o.In.LoaderVersion = loader, version
 		case c.UID == "com.mumfrey.liteloader":
-			o.Lacks = append(o.Lacks, "LiteLoader")
+			lite = true
 		case !known && !c.DependencyOnly:
 			o.Lacks = append(o.Lacks, cmp.Or(c.CachedName, c.UID))
 		}
+	}
+	switch {
+	case !lite:
+	case o.In.Loader == core.Vanilla && launch.Supports(core.LiteLoader, o.In.GameVersion) == nil:
+		o.In.Loader = core.LiteLoader
+	default: // it is next to Forge, or for a version without a safe download
+		o.Lacks = append(o.Lacks, "LiteLoader")
 	}
 	for _, name := range []string{"minecraft", ".minecraft"} { // Prism prefers the first
 		if o.game == "" && isDir(filepath.Join(dir, name)) {
@@ -327,7 +336,7 @@ func Copy(ctx context.Context, d core.Dir, o Old, site mods.Describer, memoryMB 
 		if err != nil {
 			return fmt.Errorf("%s was not copied: %w", in.Name, err)
 		}
-		items, err := mods.Identify(ctx, site, game)
+		items, err := mods.Identify(ctx, site, in, game)
 		if err != nil {
 			return err
 		}

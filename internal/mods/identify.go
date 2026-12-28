@@ -4,39 +4,54 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/froyln/tequila-launcher/internal/content"
+	"github.com/froyln/tequila-launcher/internal/core"
 )
 
-// Identify asks Modrinth, by their hashes, what the files in a game folder are.
-// Those it does not know are left out, and without an answer all are.
-func Identify(ctx context.Context, site Describer, game string) ([]Item, error) {
+// Identify asks Modrinth, by their hashes, what the files in the game folder of
+// an instance are. Those it does not know are left out, and without an answer
+// all are.
+func Identify(ctx context.Context, site Describer, in core.Instance, game string) ([]Item, error) {
 	items, hashes := []Item{}, []string{}
-	for _, kind := range Kinds {
-		if kind == content.DataPack {
-			continue // they are in worlds, and rarely many
-		}
-		folder := filepath.Join(game, folders[kind][0])
+	look := func(kind content.Kind, below string) error {
+		folder := filepath.Join(game, folders[kind][0], below)
 		files, err := os.ReadDir(folder)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return err
 		}
 		for _, f := range files {
 			name := strings.TrimSuffix(f.Name(), disabled)
-			if !f.Type().IsRegular() || !strings.EqualFold(filepath.Ext(name), folders[kind][1]) {
+			if !f.Type().IsRegular() || !usable(kind, name) {
 				continue
 			}
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return err
 			}
 			sum, err := hashFile(filepath.Join(folder, f.Name()))
 			if err != nil {
+				return err
+			}
+			items, hashes = append(items, Item{Kind: kind, File: path.Join(below, name)}), append(hashes, sum)
+		}
+		return nil
+	}
+	for _, kind := range Kinds {
+		below := []string{""}
+		switch kind {
+		case content.DataPack:
+			continue // they are in worlds, and rarely many
+		case content.Mod:
+			below = in.ModFolders()
+		}
+		for _, folder := range below {
+			if err := look(kind, folder); err != nil {
 				return nil, err
 			}
-			items, hashes = append(items, Item{Kind: kind, File: name}), append(hashes, sum)
 		}
 	}
 	if len(items) == 0 {

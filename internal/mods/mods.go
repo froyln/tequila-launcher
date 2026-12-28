@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,7 +39,7 @@ const disabled = ".disabled"
 // themselves only have a kind and a file.
 type Item struct {
 	Kind  content.Kind `json:"kind"`
-	File  string       `json:"file"`            // its name when it is turned on
+	File  string       `json:"file"`            // its name when it is turned on, perhaps with a folder for the version of the game
 	World string       `json:"world,omitempty"` // folder of the world, for data packs
 
 	Site        string    `json:"site,omitempty"`
@@ -59,7 +60,12 @@ type Item struct {
 }
 
 // Name is the title, or the name of the file if there is none.
-func (i Item) Name() string { return cmp.Or(i.Title, i.File) }
+func (i Item) Name() string { return cmp.Or(i.Title, path.Base(i.File)) }
+
+// usable reports whether the game can use a file of that name, once it is on.
+func usable(kind content.Kind, name string) bool {
+	return kind == content.Mod && core.IsMod(name) || strings.EqualFold(filepath.Ext(name), folders[kind][1])
+}
 
 // Same reports whether both are the same project.
 func (i Item) Same(site, project string) bool {
@@ -114,6 +120,9 @@ func List(d core.Dir, id string) ([]Item, error) {
 			places = append(places, Item{Kind: kind})
 		}
 	}
+	for _, folder := range d.ModFolders(id)[1:] {
+		places = append(places, Item{Kind: content.Mod, File: folder})
+	}
 	worlds, err := Worlds(d, id)
 	if err != nil {
 		return nil, err
@@ -123,15 +132,16 @@ func List(d core.Dir, id string) ([]Item, error) {
 	}
 	for _, place := range places {
 		kind := place.Kind
-		files, err := os.ReadDir(filepath.Join(d.GameDir(id), filepath.FromSlash(place.folder())))
+		files, err := os.ReadDir(filepath.Join(d.GameDir(id), filepath.FromSlash(place.folder()), place.File))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 		for _, f := range files {
 			name, off := strings.CutSuffix(f.Name(), disabled)
-			if f.IsDir() || !strings.EqualFold(filepath.Ext(name), folders[kind][1]) {
+			if f.IsDir() || !usable(kind, name) {
 				continue
 			}
+			name = path.Join(place.File, name)
 			it := place
 			it.File = name
 			if i := slices.IndexFunc(known, func(k Item) bool { return k.Kind == kind && k.World == place.World && k.File == name }); i >= 0 {
@@ -382,7 +392,7 @@ func (s step) check(site string) error {
 		return fmt.Errorf("the address of %s is not safe", s.project.Title)
 	case !filepath.IsLocal(f.Name) || filepath.Base(f.Name) != f.Name || strings.ContainsAny(f.Name, `/\:`) || strings.HasPrefix(f.Name, "."):
 		return fmt.Errorf("the file of %s has a name that is not allowed", s.project.Title)
-	case !strings.EqualFold(filepath.Ext(f.Name), end):
+	case !usable(s.kind, f.Name):
 		return fmt.Errorf("%s is not a %s file, so the game could not use it", f.Name, end)
 	}
 	return nil

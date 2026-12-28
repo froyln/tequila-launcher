@@ -97,11 +97,21 @@ func TestMigrate(t *testing.T) {
 		one.In.Loader != core.Fabric || one.In.LoaderVersion != "0.18.5" || one.In.GameVersion != "1.21.1" || one.In.Played.Year() != 2026 || len(one.Lacks) > 0 {
 		t.Errorf("one: %+v", one)
 	}
-	if two.In.Loader != core.Vanilla || two.In.MemoryMB != 0 || strings.Join(two.Lacks, "+") != "LiteLoader+My jar" {
+	if two.In.Loader != core.LiteLoader || two.In.MemoryMB != 0 || strings.Join(two.Lacks, "+") != "My jar" {
 		t.Errorf("two: %+v", two)
 	}
 	if m.In.Name != "m" || m.Launcher != "MultiMC" || m.In.Loader != core.NeoForge {
 		t.Errorf("m: %+v", m)
+	}
+	for components, want := range map[string]string{
+		`{"uid":"net.minecraft","version":"1.7.10"},{"uid":"com.mumfrey.liteloader","version":"1.7.10_04"}`:                                               "None lacks LiteLoader",
+		`{"uid":"net.minecraft","version":"1.12.2"},{"uid":"com.mumfrey.liteloader","version":"x"},{"uid":"net.minecraftforge","version":"14.23.5.2847"}`: "Forge lacks LiteLoader",
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"instance.cfg": "name=x\n", "mmc-pack.json": pack(components), "minecraft/a": ""})
+		if l := Find([]string{dir}); len(l) != 1 || l[0].In.Loader.String()+" lacks "+strings.Join(l[0].Lacks, "+") != want {
+			t.Errorf("%s: %+v", want, l)
+		}
 	}
 	// The folder with the instances, and that of a single one, will do as well.
 	if l := Find([]string{filepath.Join(prism, "games")}); len(l) != 2 || l[0].Launcher != "Prism Launcher" {
