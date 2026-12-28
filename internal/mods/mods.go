@@ -353,6 +353,12 @@ func describe(in core.Instance, kind content.Kind) string {
 // Job tells how far an installation is.
 type Job struct{ done, total atomic.Int64 }
 
+// Expect sets how many bytes there are to do, for work of other packages.
+func (j *Job) Expect(total int64) { j.total.Store(total) }
+
+// Add counts bytes that are done.
+func (j *Job) Add(n int64) { j.done.Add(n) }
+
 // Part goes from 0 to 1.
 func (j *Job) Part() float32 {
 	total := j.total.Load()

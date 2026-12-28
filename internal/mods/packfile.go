@@ -68,7 +68,7 @@ func InstallPackFile(ctx context.Context, d core.Dir, sources []content.Source, 
 	if at < 0 {
 		return core.Instance{}, nil, errPack
 	}
-	names, ok := sources[at].(describer)
+	names, ok := sources[at].(Describer)
 	if !ok {
 		return core.Instance{}, nil, errPack
 	}

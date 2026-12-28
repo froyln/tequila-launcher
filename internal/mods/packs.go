@@ -59,13 +59,13 @@ func StillMissing(d core.Dir, id string) []Missing {
 	})
 }
 
-// Sites that can describe many files at once, and those whose packs are a
-// list instead of an archive.
 type (
-	describer interface {
+	// Describer is a site that can describe many files at once.
+	Describer interface {
 		// The keys are what the packs of the site name: hashes or file IDs.
 		Lookup(ctx context.Context, keys []string) (map[string]content.Found, error)
 	}
+	// lister is a site whose packs are a list instead of an archive.
 	lister interface {
 		Pack(ctx context.Context, project, version string) (content.Pack, error)
 	}
@@ -134,7 +134,7 @@ func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Pro
 			os.RemoveAll(tmp)
 		}
 		o.archive = &file.Reader
-		names, ok := src.(describer)
+		names, ok := src.(Describer)
 		if !ok {
 			return nil, errPack
 		}
@@ -285,9 +285,7 @@ func packItems(site string, files map[string]string, known map[string]*content.F
 			}
 			it := Item{Kind: kind, File: file, Pack: true}
 			if k := known[name]; k != nil {
-				it.Site, it.Project, it.Title, it.Icon, it.Color, it.Page = site, k.Project.ID, k.Project.Title, k.Project.Icon, k.Project.Color, k.Project.Page
-				it.Version, it.VersionName, it.Published = k.Version.ID, k.Version.Name, k.Version.Published
-				it.Needs = needs(k.Version)
+				it.describe(site, *k)
 			}
 			items = append(items, it)
 		}
@@ -349,8 +347,8 @@ func extract(f *zip.File, to string, left *int64) (sum string, err error) {
 }
 
 // readPack finds out what kind of archive it is and reads its index. Without a
-// describer it only reads what does not need the network.
-func readPack(ctx context.Context, z *zip.Reader, d describer) (content.Pack, []string, error) {
+// Describer it only reads what does not need the network.
+func readPack(ctx context.Context, z *zip.Reader, d Describer) (content.Pack, []string, error) {
 	if f, err := z.Open("modrinth.index.json"); err == nil {
 		defer f.Close()
 		p, err := readModrinth(ctx, f, d)
@@ -363,7 +361,7 @@ func readPack(ctx context.Context, z *zip.Reader, d describer) (content.Pack, []
 	return content.Pack{}, nil, errPack
 }
 
-func readModrinth(ctx context.Context, r io.Reader, d describer) (content.Pack, error) {
+func readModrinth(ctx context.Context, r io.Reader, d Describer) (content.Pack, error) {
 	var index struct {
 		Format  int    `json:"formatVersion"`
 		Game    string `json:"game"`
@@ -426,7 +424,7 @@ func readModrinth(ctx context.Context, r io.Reader, d describer) (content.Pack, 
 	return p, nil
 }
 
-func readCurseForge(ctx context.Context, r io.Reader, d describer) (content.Pack, []string, error) {
+func readCurseForge(ctx context.Context, r io.Reader, d Describer) (content.Pack, []string, error) {
 	var m struct {
 		Minecraft struct {
 			Version string
