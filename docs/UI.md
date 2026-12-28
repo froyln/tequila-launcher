@@ -4,7 +4,9 @@ How the window, pages and widgets in `internal/ui` work, and how `internal/scene
 
 ## Idea
 
-The launcher should feel like the game has already started. The selected instance's block world fills the window. Instances sit in a nine-slot hotbar that works like the one in the game. Controls are chunky blocks that sink when pressed.
+The launcher should feel like the game has already started. Every instance is pictured by its own block world, and controls are chunky blocks that sink when pressed.
+
+It should also be comfortable. All instances are visible at once, one click selects, and everything that can be done with the selection is written out in words and always in the same place.
 
 ## Frame loop
 
@@ -12,19 +14,18 @@ Gio is an immediate-mode toolkit: there is no tree of widgets kept in memory. `R
 
 1. runs closures queued by finished background work;
 2. draws the backdrop, the top bar, the current page and the message, if any;
-3. draws the open dialog, if any, over a dark layer. Everything beneath receives a disabled context, so it cannot be clicked or focused.
+3. draws the open dialog, if any, over a dark layer, or the menu at the mouse. Everything beneath receives a disabled context, so it cannot be clicked or focused.
 
 State lives in plain structs, one per page, and is only touched on the window goroutine. Input is handled before drawing. Anything that can block goes through `App.async`. A search also holds a context: starting a new one cancels the old one, and a late result is dropped.
 
-Things move only in answer to the user: the world shifts a little with the mouse, the frame glides between hotbar slots, messages slide in. `glide` in `motion.go` eases a number towards a target and asks for frames only until it arrives, so an idle launcher uses no CPU.
+Things move only in answer to the user: the world shifts a little with the mouse, messages slide in. `glide` in `motion.go` eases a number towards a target and asks for frames only until it arrives, so an idle launcher uses no CPU.
 
 ## Pages
 
 | Page | File | What it does |
 | --- | --- | --- |
-| Play | `library.go` | The selected instance: name, version, number of mods and worlds, memory, Play, folder, trash. Below it the hotbar. Keys 1 to 9 and the mouse wheel change the selection, E or the chest opens Instances, an empty slot starts a new instance |
-| Instances | `library.go` | All instances as cards. Clicking one shows it on Play. Pressing a number while pointing at a card, or with it focused, moves it to that slot and trades places with what was there |
-| New instance | `create.go` | Name, world, mod loader and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
+| Instances | `library.go` | The main page. On the left all instances in a grid, under headings once there are groups, with a search. On the right the selected one: its world as a tall poster, details, Play, and the actions Edit, Open folder, Duplicate and Move to trash |
+| New or edit instance | `form.go` | Name, group, world, mod loader, memory and Minecraft version. The chosen world fills the window as a preview. Shuffle grows new landscapes from another seed |
 | Discover | `discover.go` | Modrinth search for mods or modpacks as cards with the project's own picture. More load at the end of the list. Selecting one shows its versions |
 | Settings | `settings.go` | Memory for new instances, snapshots, moving background, data folder. Saved immediately |
 
@@ -34,13 +35,21 @@ Messages appear at the bottom right. Ordinary ones leave after six seconds, erro
 
 Instances are read again when the window regains focus, so files changed elsewhere show up.
 
-New instances take the first free slot. The hotbar and the last selected instance are stored in `settings.json`.
+### Instances page
+
+`actions` in `library.go` is the single list of what can be done with an instance. The panel and the right-click menu both draw it, and `update` ties the shortcuts to it. The README lists the keys.
+
+`arrange` turns the instances into lines, each a group heading or a row of tiles, after applying the search. Closed groups are stored in `settings.json`, and searching looks inside them too. `move` walks the same lines for the arrow keys.
+
+Shortcuts are ignored while the search field has the focus. Clicking a tile clears the focus, so Enter then means Play.
+
+A reload keeps the existing `instanceItem` of each instance. Replacing it would lose a click that is under way, for example the one that brought the window to the front.
 
 ## Worlds
 
 `internal/scene` paints seven kinds of landscape: agave fields, river meadow, cherry grove, frozen night, ember caverns, coral islands and sky isles. A kind and a seed always give the same picture. No game files or downloaded artwork are involved.
 
-1. **Build** (`scene.go`, `world.go`). Each scene fills a grid of 320 by 96 by 232 blocks from noise, then adds trees, plants and lights. Each has its own landmark (`landmarks.go`): hacienda, windmill, pagoda with a gate, lakeside cabin, fortress, stilt pier, crystal spire. It stands on the right, clear of the text, and small thumbnails are cropped around it.
+1. **Build** (`scene.go`, `world.go`). Each scene fills a grid of 320 by 96 by 232 blocks from noise, then adds trees, plants and lights. Each has its own landmark (`landmarks.go`): hacienda, windmill, pagoda with a gate, lakeside cabin, fortress, stilt pier, crystal spire. It stands at `landmark`, about three quarters across, and the poster and small thumbnails are cropped around it.
 2. **Trace** (`render.go`). Three rays per pixel step through the grid block by block. A hit is lit by the sun with a shadow ray, by the sky with darker corners where blocks meet, and by nearby lamps or lava. Water reflects.
 3. **Texture** (`blocks.go`). Faces have 16 by 16 pixels computed from hashes. Plants are small models of 16 by 16 by 16 voxels.
 4. **Finish.** Distance haze, glow around bright areas, and conversion to screen colours.
@@ -67,7 +76,7 @@ An instance stores its `scene` and `seed`. Instances without them get a world de
 
 **Pixel unit.** `px` is 2 dp. Bevels, notched corners, outlines and focus frames are multiples of it. Nothing is rounded.
 
-**Text on a world** always has a hard shadow (`pixel`, `lit`), and the backdrop is shaded where text sits. Pages full of content (Instances, Discover, Settings) show the world out of focus instead.
+**Text on a world** always has a hard shadow (`pixel`, `lit`), and the backdrop is shaded where text sits. Behind lists the world is out of focus.
 
 **Icons** are 12 by 12 pixel drawings written as text in `icons.go`.
 
