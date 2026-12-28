@@ -95,6 +95,7 @@ func (t *theme) iconButton(gtx layout.Context, c *clickable, ic *icon, name stri
 type choice struct {
 	index  int
 	clicks []clickable
+	dots   []color.NRGBA // colours to show before the names, if any
 }
 
 // update handles clicks and reports whether the selection changed.
@@ -112,6 +113,7 @@ func (c *choice) update(gtx layout.Context, n int) bool {
 }
 
 func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Dimensions {
+	tight := gtx.Constraints.Max.X < gtx.Dp(700)
 	children := make([]layout.FlexChild, len(names))
 	for i, name := range names {
 		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -123,7 +125,18 @@ func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Di
 			}
 			return c.clicks[i].block(gtx, name, face, 7, 12, func(gtx layout.Context) layout.Dimensions {
 				semantic.SelectedOp(i == c.index).Add(gtx.Ops)
-				return t.strong(label, fg, name)(gtx)
+				if c.dots == nil {
+					return t.strong(label, fg, name)(gtx)
+				}
+				dot := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					size := image.Pt(gtx.Dp(12), gtx.Dp(12))
+					paint.FillShape(gtx.Ops, c.dots[i], clip.Ellipse{Max: size}.Op(gtx.Ops))
+					return layout.Dimensions{Size: size}
+				})
+				if tight && i != c.index {
+					return row(gtx, dot, layout.Rigid(t.strong(label, fg, ""))) // as tall as the others
+				}
+				return row(gtx, dot, gap(7), layout.Rigid(t.strong(label, fg, name)))
 			})
 		})
 	}
@@ -282,7 +295,7 @@ func (s *stepper) update(gtx layout.Context, mb int) int {
 		mb = max(mb-memoryStep, core.MinMemory)
 	}
 	if s.more.Clicked(gtx) {
-		mb = min(mb+memoryStep, core.MaxMemory)
+		mb = max(min(mb+memoryStep, core.MemoryLimit()), mb)
 	}
 	return mb
 }
@@ -301,7 +314,7 @@ func (s *stepper) layout(gtx layout.Context, t *theme, mb int) layout.Dimensions
 		layout.Rigid(width(84, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, t.strong(17, white, memory(mb)))
 		})),
-		step(&s.more, &iconPlus, "More memory", mb < core.MaxMemory))
+		step(&s.more, &iconPlus, "More memory", mb < core.MemoryLimit()))
 }
 
 // message fills a view that has nothing to list: loading, empty or failed.

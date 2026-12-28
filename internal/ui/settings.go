@@ -85,7 +85,9 @@ func (p *prefs) options(a *App) []option {
 			[]string{"90", "100", "115", "130", "150"}, []string{"90%", "100%", "115%", "130%", "150%"},
 			func() string { return strconv.Itoa(s.Scale) }, func(v string) { s.Scale, _ = strconv.Atoi(v) }})
 		var ids, names []string
+		p.accent.dots = p.accent.dots[:0]
 		for _, c := range accents {
+			p.accent.dots = append(p.accent.dots, c.color)
 			ids, names = append(ids, c.id), append(names, c.name)
 		}
 		list = add(list, "Colour", "For buttons and whatever is selected.", &p.accent, &s.Accent, ids, names)
@@ -312,7 +314,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			return column(gtx, children...)
 		}))
 	case sectionInstances:
-		setting("Memory", "Instances you already have keep their own amount.", func(gtx layout.Context) layout.Dimensions {
+		setting(memoryTitle(s.MemoryMB), "Instances you already have keep their own amount.", func(gtx layout.Context) layout.Dimensions {
 			return p.memory.layout(gtx, t, s.MemoryMB)
 		})
 		setting("Snapshots", "Test versions of Minecraft. They can damage worlds, so keep backups.", check(&p.snapshots, s.Snapshots, "Show snapshots"))

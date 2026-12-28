@@ -196,6 +196,10 @@ func (p *painter) sky(o, d vec) vec {
 
 func (p *painter) shade(o, d vec, h hit, mirror bool) vec {
 	at := o.add(d.scale(h.t))
+	// The sides of grass are partly earth, which keeps its colour.
+	if dye, ok := p.dye[h.b]; ok && (h.b != grass || h.colour.y > h.colour.x) {
+		h.colour = h.colour.mul(dye)
+	}
 	var c vec
 	if h.b == water && h.normal.y > 0 {
 		c = p.water(at, d, h, mirror)
@@ -257,9 +261,12 @@ func (p *painter) water(at, d vec, h hit, mirror bool) vec {
 	return mix(deep, back, f)
 }
 
-// Render draws a scene. The seed varies the terrain, and samples is the number
+// Render draws a scene. The seed varies the terrain, the mood and the side the
+// building is on, and samples is the number
 // of rays per pixel.
 func Render(s *Scene, seed uint64, width, height, samples int) *image.RGBA {
+	look, mirror := s.variant(seed)
+	s = &look
 	w := newWorld(seed)
 	cam := s.build(w)
 	p := &painter{world: w, Scene: s}
@@ -309,6 +316,16 @@ func Render(s *Scene, seed uint64, width, height, samples int) *image.RGBA {
 
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	for i, c := range buf {
+		if s.swap != [3]int{} {
+			from := [3]float64{c.x, c.y, c.z}
+			c = vec{from[s.swap[0]], from[s.swap[1]], from[s.swap[2]]}
+			grey := (c.x + c.y + c.z) / 3
+			c = mix(c, vec{grey, grey, grey}, 0.25) // blue and green look stronger than red
+		}
+		if mirror {
+			x := i % width
+			i += width - 1 - 2*x
+		}
 		img.Pix[i*4] = tone(c.x * s.exposure)
 		img.Pix[i*4+1] = tone(c.y * s.exposure)
 		img.Pix[i*4+2] = tone(c.z * s.exposure)

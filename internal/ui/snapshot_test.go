@@ -494,6 +494,20 @@ func TestSkinsAndShots(t *testing.T) {
 	}
 	s.click("Screenshots")
 	s.waitFor("the screenshots", func() bool { return len(a.shots.shown) == 2 })
+	if err := os.Chtimes(filepath.Join(a.dir.GameDir(in.ID), "screenshots", "a.png"), time.Time{}, time.Date(2020, 5, 1, 0, 0, 0, 0, time.Local)); err != nil {
+		t.Fatal(err)
+	}
+	a.shots.reload(a)
+	s.waitFor("the dates", func() bool { return a.shots.shown[1].Taken.Year() == 2020 })
+	s.click("Sort: Instance")
+	s.click("Oldest")
+	s.frame()
+	if a.shots.shown[0].Taken.Year() != 2020 || a.settings.ShotSort != "old" {
+		t.Error("the oldest screenshot is not first")
+	}
+	s.click("Sort: Oldest")
+	s.click("Instance")
+	s.frame()
 	s.frame()
 	a.shots.shown[0].click.Click()
 	s.frame()
@@ -732,6 +746,15 @@ func TestGroups(t *testing.T) {
 	l.arrange(l.sorted(a), 5, 2, []string{"One"})
 	if got := names(); got != "CDE" {
 		t.Errorf("closed: %s", got)
+	}
+	l.selected = "c"
+	l.search.SetText("1.8")
+	if l.current() != nil {
+		t.Error("the search hides C, but Play and Delete would still reach it")
+	}
+	l.search.SetText("")
+	if l.current() == nil {
+		t.Error("C should be selected again after the search")
 	}
 	s.click("Sort: Name")
 	s.click("Version")

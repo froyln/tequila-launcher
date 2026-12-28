@@ -2,6 +2,7 @@ package scene
 
 import (
 	"bytes"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -33,6 +34,40 @@ func TestSpireStandsOnItsIsland(t *testing.T) {
 		buildIsles(w)
 		if top := w.ground(midX+25, 57); top > 68 {
 			t.Errorf("seed %d: the spire ends at %d", seed, top)
+		}
+	}
+}
+
+// TestMoods checks that every scene has moods, and saves them if asked to.
+func TestMoods(t *testing.T) {
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	for i := range All {
+		s := &All[i]
+		seen := map[string]bool{}
+		for seed := uint64(0); len(seen) < len(moods[s.ID]); seed++ {
+			if seed > 200 {
+				t.Fatalf("%s: %d of %d moods in use", s.ID, len(seen), len(moods[s.ID]))
+			}
+			n := int(hash(1, 2, 3, seed) * float64(len(moods[s.ID])))
+			name := fmt.Sprintf("mood-%s-%d.png", s.ID, n)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if out == "" {
+				continue
+			}
+			f, err := os.Create(filepath.Join(out, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := png.Encode(f, Render(s, seed, 480, 270, 3)); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+		}
+		if len(seen) < 3 {
+			t.Errorf("%s has too few moods", s.ID)
 		}
 	}
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -215,5 +216,15 @@ func TestKeepAndRecent(t *testing.T) {
 	s.UseSkin("r")
 	if s.Skin != "r" || len(s.RecentSkins) != maxRecent || s.RecentSkins[0] != "r" || s.RecentSkins[1] != "t" || s.RecentSkins[3] != "q" {
 		t.Errorf("recent skins are %v", s.RecentSkins)
+	}
+}
+
+func TestMemory(t *testing.T) {
+	mb := ComputerMB()
+	if runtime.GOOS == "linux" && mb < 512 || mb%1024 != 0 {
+		t.Errorf("the computer has %d MB", mb)
+	}
+	if n := MemoryLimit(); n < MinMemory || n > MaxMemory {
+		t.Errorf("the limit is %d MB", n)
 	}
 }

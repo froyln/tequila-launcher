@@ -7,7 +7,7 @@ import "math"
 
 // Version changes whenever scenes start to look different, so that stored
 // pictures can be told apart.
-const Version = 2
+const Version = 3
 
 // Scene is a kind of world.
 type Scene struct {
@@ -22,6 +22,8 @@ type Scene struct {
 	deep                   vec // water
 	clouds, stars, aurora  float64
 	exposure               float64
+	dye                    map[block]vec // factors for the colour of blocks
+	swap                   [3]int        // which channel goes where, all zero for no change
 
 	build func(w *world) camera
 }
@@ -170,7 +172,7 @@ func buildValley(w *world, foliage block) camera {
 		density = 0.014
 	}
 	w.scatter(func(x, z int) float64 {
-		open := math.Abs(float64(x-midX)-float64(z)*0.13) < 8+float64(z)*0.42
+		open := math.Abs(float64(x-midX)-float64(z)*0.13) < 15+float64(z)*0.38
 		if z < 70 && open || z > 170 || math.Abs(float64(x-hx)) < 14 && z < 66 {
 			return 0
 		}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
 const (
@@ -106,9 +107,15 @@ func (l *library) reload(a *App) {
 	})
 }
 
+// found reports whether an instance matches the search.
+func (l *library) found(it *instanceItem) bool {
+	text := strings.ToLower(strings.TrimSpace(l.search.Text()))
+	return strings.Contains(strings.ToLower(it.Name+" "+describe(it.Instance)), text)
+}
+
 func (l *library) current() *instanceItem {
 	for _, it := range l.items {
-		if it.ID == l.selected {
+		if it.ID == l.selected && l.found(it) {
 			return it
 		}
 	}
@@ -137,7 +144,7 @@ func (l *library) arrange(all []*instanceItem, cols, least int, closed []string)
 	for _, g := range append(groups, "") {
 		var in []*instanceItem
 		for _, it := range all {
-			if it.Group == g && strings.Contains(strings.ToLower(it.Name+" "+describe(it.Instance)), text) {
+			if it.Group == g && l.found(it) {
 				in = append(in, it)
 			}
 		}
@@ -594,7 +601,7 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 		gtx.Constraints.Max.X -= gtx.Dp(4)
 		gtx.Constraints.Min = image.Point{}
 		d := column(gtx,
-			layout.Rigid(t.strong(label, white, it.Name)),
+			layout.Rigid(t.strongs(text.Start, 2, label, white, it.Name)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if a.settings.Tiles == "tiny" {
 					return layout.Dimensions{} // too narrow to read
@@ -625,7 +632,7 @@ func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.P
 			p = a.small(it.world, true)
 		}
 		if size.X < size.Y*3/2 {
-			focus = landmark // a narrow part should have the building
+			focus = scene.Landmark(uint64(it.world.seed)) // a narrow part should have the building
 		}
 	}
 	if p != nil {
@@ -762,6 +769,18 @@ func describe(in core.Instance) string {
 		return "Minecraft " + in.GameVersion
 	}
 	return in.Loader.String() + " " + in.GameVersion
+}
+
+// memoryTitle says how much there is to give, or that it would be too much.
+func memoryTitle(mb int) string {
+	all := core.ComputerMB()
+	switch {
+	case all == 0:
+		return "Memory"
+	case mb > all*3/4:
+		return "Memory, too much"
+	}
+	return "Memory, of " + memory(all)
 }
 
 func memory(mb int) string {

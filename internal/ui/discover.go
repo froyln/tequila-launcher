@@ -460,7 +460,11 @@ func (d *discover) narrowed() int {
 // menuButton opens a menu and shows what is chosen in it.
 func (t *theme) menuButton(gtx layout.Context, c *clickable, name, value string) layout.Dimensions {
 	full := gtx.Constraints.Min.X == gtx.Constraints.Max.X
-	return c.block(gtx, name+": "+value, pebble, 8, 14, func(gtx layout.Context) layout.Dimensions {
+	title := name + ": " + value
+	if name == "Sort" {
+		value = title // or it would not be clear what the word means
+	}
+	return c.block(gtx, title, pebble, 8, 14, func(gtx layout.Context) layout.Dimensions {
 		grow := layout.Rigid(t.strong(label, white, value))
 		if full {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -571,8 +575,7 @@ var (
 	iconPixels   = image.Pt(96, 96)
 )
 
-// banner draws the project's own picture. Projects without one get their icon
-// out of focus.
+// banner draws the project's own picture.
 func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image.Point) {
 	c := rgb(p.Color)
 	if p.Color == 0 {
@@ -581,9 +584,6 @@ func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image
 	fill(gtx, shift(c, -0.45), image.Rectangle{Max: size})
 	if pic := a.remote(p.Banner, bannerPixels); pic != nil {
 		cover(gtx, pic.img, size)
-	} else if pic := a.remote(p.Icon, iconPixels); pic != nil {
-		cover(gtx, pic.soft, size)
-		fill(gtx, alpha(hollow, 0x50), image.Rectangle{Max: size})
 	}
 }
 
@@ -637,6 +637,9 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 	t, p := a.theme, d.project
 	return column(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if p.Banner == "" {
+				return layout.Spacer{Height: 18}.Layout(gtx)
+			}
 			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(132))
 			d.banner(gtx, a, p, size)
 			fade(gtx, obsidian, image.Rectangle{Max: size}, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
@@ -657,6 +660,12 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 								return column(gtx,
 									layout.Rigid(t.strongs(text.Start, 2, heading, white, p.Title)),
 									layout.Rigid(t.text(small, regular, mist, credit(p.Author))))
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if p.Banner != "" {
+									return layout.Dimensions{} // it is on the picture
+								}
+								return t.iconButton(gtx, &d.close, &iconClose, "Close details")
 							}))
 					}),
 					gap(10),

@@ -248,9 +248,6 @@ func cover(gtx layout.Context, img paint.ImageOp, size image.Point) layout.Dimen
 	return coverAt(gtx, img, size, 0.5)
 }
 
-// landmark is how far across a world its main building stands.
-const landmark = 0.76
-
 // coverAt is cover with control over which part of the width stays visible.
 func coverAt(gtx layout.Context, img paint.ImageOp, size image.Point, focus float32) layout.Dimensions {
 	src := img.Size()

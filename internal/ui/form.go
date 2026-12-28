@@ -291,7 +291,7 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Flexed(1, t.strong(label, white, "Mod loader")),
-						layout.Rigid(width(156, t.strong(label, white, "Memory"))))
+						layout.Rigid(width(156, t.strong(label, white, memoryTitle(f.mb)))))
 				}),
 				gap(6),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -368,7 +368,7 @@ func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
 				defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 				fill(gtx, hollow, image.Rectangle{Max: size})
 				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
-					coverAt(gtx, p.img, size, landmark)
+					coverAt(gtx, p.img, size, scene.Landmark(uint64(f.seed)))
 				}
 				if chosen {
 					frame(gtx, gold, image.Rectangle{Max: size})
@@ -408,9 +408,13 @@ func (f *instanceForm) versions(gtx layout.Context) layout.Dimensions {
 				}
 				return layout.Dimensions{Size: r.Max}
 			}, pad(6, 14, func(gtx layout.Context) layout.Dimensions {
+				fg := mist
+				if v.ID == f.version {
+					fg = white
+				}
 				return row(gtx,
 					layout.Flexed(1, t.text(body, medium, white, v.ID)),
-					layout.Rigid(t.text(small, regular, mist, v.ReleaseTime.Format("2 Jan 2006"))))
+					layout.Rigid(t.text(small, regular, fg, v.ReleaseTime.Format("2 Jan 2006"))))
 			}))
 		})
 	})

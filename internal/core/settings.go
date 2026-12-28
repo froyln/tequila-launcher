@@ -28,6 +28,8 @@ type Settings struct {
 	Tiles string `json:"tiles"`
 	// Sort is the order of instances: "name", "new" or "version".
 	Sort string `json:"sort"`
+	// ShotSort is the order of screenshots: "instance", "new" or "old".
+	ShotSort string `json:"shotSort"`
 	// Scale is the size of the interface in percent.
 	Scale int `json:"scale"`
 	// Accent is the colour of buttons and selections.
@@ -87,7 +89,7 @@ func (s *Settings) UseSkin(file string) {
 // LoadSettings reads the settings. A missing file gives the defaults. If the
 // file is damaged it returns the defaults together with the error.
 func (d Dir) LoadSettings() (Settings, error) {
-	def := Settings{MemoryMB: 4096, Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", Sort: "name",
+	def := Settings{MemoryMB: 4096, Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", Sort: "name", ShotSort: "instance",
 		PanelWidth: "medium", PanelPicture: "world"}
 	s := def
 	if err := ReadJSON(d.settings(), &s); err != nil {

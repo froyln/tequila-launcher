@@ -27,7 +27,8 @@ type shots struct {
 	loaded bool
 	search widget.Editor
 	list   widget.List
-	shown  []*shotItem // those matching the search
+	shown  []*shotItem // those matching the search, in the chosen order
+	sortBy clickable
 
 	open                            string // path of the one filling the window
 	prev, next, file, folder, trash clickable
@@ -71,14 +72,25 @@ func (s *shots) reload(a *App) {
 	})
 }
 
+var (
+	shotOrders     = []string{"instance", "new", "old"}
+	shotOrderNames = []string{"Instance", "Newest", "Oldest"}
+)
+
 // match collects the screenshots of instances matching the search.
-func (s *shots) match() {
+func (s *shots) match(a *App) {
 	text := strings.ToLower(strings.TrimSpace(s.search.Text()))
 	s.shown = s.shown[:0]
 	for _, it := range s.items {
 		if strings.Contains(strings.ToLower(it.name), text) {
 			s.shown = append(s.shown, it)
 		}
+	}
+	switch a.settings.ShotSort {
+	case "new":
+		slices.SortStableFunc(s.shown, func(x, y *shotItem) int { return y.Taken.Compare(x.Taken) })
+	case "old":
+		slices.SortStableFunc(s.shown, func(x, y *shotItem) int { return x.Taken.Compare(y.Taken) })
 	}
 }
 
@@ -120,7 +132,15 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 	if changed(gtx, &s.search) {
 		s.list.Position = layout.Position{}
 	}
-	s.match()
+	order := max(slices.Index(shotOrders, a.settings.ShotSort), 0)
+	if s.sortBy.Clicked(gtx) {
+		a.pickFrom(shotOrderNames, order, func(i int) {
+			a.settings.ShotSort = shotOrders[i]
+			a.saveSettings()
+			s.list.Position = layout.Position{}
+		})
+	}
+	s.match(a)
 	for _, it := range s.shown {
 		if it.click.Clicked(gtx) {
 			s.open = it.Path
@@ -131,11 +151,17 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 	return layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return row(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return t.input(gtx, &s.search, &iconSearch, "Search by instance")
-				}), gap(12))
+				if len(s.items) == 0 {
+					return layout.Dimensions{} // nothing to search
+				}
+				return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return t.input(gtx, &s.search, &iconSearch, "Search by instance")
+					}), gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return t.menuButton(gtx, &s.sortBy, "Sort", shotOrderNames[order])
+					}), gap(12))
+				})
 			}),
-			gap(16),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				switch {
 				case !s.loaded:
@@ -151,70 +177,113 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 // grid shows a heading per instance with its screenshots below.
+// grid shows the screenshots below headings, which are instances or months.
+// Small groups stand side by side, as on the page with the instances.
 func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
-	space := gtx.Dp(10)
+	space := gtx.Dp(12)
 	cols := max(gtx.Constraints.Max.X/(gtx.Dp(200)+space), 1)
 	w := gtx.Constraints.Max.X/cols - space
-	type line struct {
-		name  string
-		count int
-		items []*shotItem
+	grouped := !slices.Contains(shotOrders[1:], a.settings.ShotSort)
+	head := func(it *shotItem) string {
+		if grouped {
+			return it.Instance
+		}
+		return it.Taken.Format("January 2006")
 	}
-	var lines []line
+	type part struct {
+		at    int // the column it starts in
+		name  string
+		items []*shotItem
+		count int
+	}
+	var lines [][]part // a part without a name goes on from the line above
+	used := cols
 	for rest := s.shown; len(rest) > 0; {
-		n := slices.IndexFunc(rest, func(it *shotItem) bool { return it.Instance != rest[0].Instance })
+		n := slices.IndexFunc(rest, func(it *shotItem) bool { return head(it) != head(rest[0]) })
 		if n < 0 {
 			n = len(rest)
 		}
-		lines = append(lines, line{name: rest[0].name, count: n})
-		for some := range slices.Chunk(rest[:n], cols) {
-			lines = append(lines, line{items: some})
+		p := part{name: rest[0].name, count: n}
+		if !grouped {
+			p.name = head(rest[0])
+		}
+		if used+n <= cols {
+			p.at, p.items = used, rest[:n]
+			lines[len(lines)-1] = append(lines[len(lines)-1], p)
+			used += n
+		} else {
+			for some := range slices.Chunk(rest[:n], cols) {
+				p.items = some
+				lines = append(lines, []part{p})
+				p.name = ""
+			}
+			if used = n; n > cols {
+				used = cols
+			}
 		}
 		rest = rest[n:]
 	}
 	return t.list(gtx, &s.list, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
-		ln := lines[i]
-		if ln.items == nil {
-			return pad(6, 0, func(gtx layout.Context) layout.Dimensions {
-				return row(gtx, layout.Rigid(t.strong(17, white, ln.name)), gap(10), layout.Rigid(t.text(small, medium, mist, strconv.Itoa(ln.count))))
-			})(gtx)
-		}
-		return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			children := make([]layout.FlexChild, len(ln.items))
-			for i, it := range ln.items {
-				children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return s.tile(gtx, a, it, image.Pt(w, w*9/16))
-				})
+		size := image.Pt(gtx.Constraints.Max.X, 0)
+		for _, p := range lines[i] {
+			top := 0
+			if p.name != "" {
+				gtx := gtx
+				gtx.Constraints = layout.Constraints{Max: image.Pt(len(p.items)*(w+space)-space, gtx.Constraints.Max.Y)}
+				off := op.Offset(image.Pt(p.at*(w+space), 0)).Push(gtx.Ops)
+				top = pad(6, 0, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.X = 0
+						return row(gtx, layout.Rigid(t.strong(17, mist, p.name)), gap(10), layout.Rigid(t.text(small, medium, mist, strconv.Itoa(p.count))))
+					}))
+				})(gtx).Size.Y
+				off.Pop()
 			}
-			return layout.Flex{Gap: space}.Layout(gtx, children...)
-		})
+			for j, it := range p.items {
+				off := op.Offset(image.Pt((p.at+j)*(w+space), top)).Push(gtx.Ops)
+				d := s.tile(gtx, a, it, image.Pt(w, w*9/16), !grouped)
+				size.Y = max(size.Y, top+d.Size.Y+gtx.Dp(12))
+				off.Pop()
+			}
+		}
+		return layout.Dimensions{Size: size}
 	})
 }
 
 func (it *shotItem) taken() string { return it.Taken.Format("2 Jan 2006, 15:04") }
 
-func (s *shots) tile(gtx layout.Context, a *App, it *shotItem, size image.Point) layout.Dimensions {
+func (s *shots) tile(gtx layout.Context, a *App, it *shotItem, size image.Point, named bool) layout.Dimensions {
+	t := a.theme
 	return it.click.layout(gtx, "Screenshot from "+it.taken(), func(gtx layout.Context) layout.Dimensions {
 		box := image.Rectangle{Max: size}
-		defer rounded(gtx, box).Push(gtx.Ops).Pop()
+		area := rounded(gtx, box).Push(gtx.Ops)
 		fill(gtx, obsidian, box)
 		if p := a.shot(it.Path, false); p != nil {
 			cover(gtx, p.img, size)
 		}
 		if it.click.Hovered() {
-			fade(gtx, alpha(hollow, 0xe0), box, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
-			gtx.Constraints = layout.Exact(size)
-			layout.SW.Layout(gtx, pad(6, 10, a.theme.text(small, medium, white, it.taken())))
+			fill(gtx, alpha(white, 0x18), box)
 		}
-		return layout.Dimensions{Size: size}
+		area.Pop()
+		defer op.Offset(image.Pt(gtx.Dp(2), size.Y+gtx.Dp(6))).Push(gtx.Ops).Pop()
+		gtx.Constraints = layout.Constraints{Max: image.Pt(size.X-gtx.Dp(4), gtx.Constraints.Max.Y)}
+		d := column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !named {
+					return layout.Dimensions{}
+				}
+				return t.strong(label, white, it.name)(gtx)
+			}),
+			layout.Rigid(t.text(small, regular, mist, it.taken())))
+		return layout.Dimensions{Size: image.Pt(size.X, size.Y+d.Size.Y+gtx.Dp(8))}
 	})
 }
 
 // layoutViewer shows one screenshot as large as the window allows.
 func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 	t, size := a.theme, gtx.Constraints.Max
-	s.match()
+	s.match(a)
 	at := slices.IndexFunc(s.shown, func(it *shotItem) bool { return it.Path == s.open })
 	close := func() {
 		s.open = ""
@@ -313,7 +382,7 @@ func (s *shots) confirmTrash(a *App, at int) {
 			}
 			s.items = slices.DeleteFunc(s.items, func(o *shotItem) bool { return o == it })
 			// Carry on with the neighbour that takes its place.
-			if s.match(); len(s.shown) > 0 {
+			if s.match(a); len(s.shown) > 0 {
 				s.open = s.shown[min(at, len(s.shown)-1)].Path
 			} else {
 				s.open = ""

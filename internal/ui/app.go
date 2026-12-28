@@ -28,6 +28,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
 type page int
@@ -465,9 +466,9 @@ func (a *App) see(s sight) scenery {
 		}
 	}
 	if a.minimal() || a.page != pageForm { // only the form shows a world in full
-		return scenery{picture: a.small(s.world, s.keep), focus: landmark}
+		return scenery{picture: a.small(s.world, s.keep), focus: scene.Landmark(uint64(s.world.seed))}
 	}
-	return scenery{picture: a.view(s.world, s.keep), focus: landmark}
+	return scenery{picture: a.view(s.world, s.keep), focus: scene.Landmark(uint64(s.world.seed))}
 }
 
 // blended draws the picture, and the one before it while they change places.
@@ -493,6 +494,11 @@ func (a *App) sharp(gtx layout.Context, size image.Point, middle bool) {
 		}
 		img, focus := v.img, v.focus
 		if middle {
+			if focus < 0.5 { // the form covers the left, so the building goes right
+				w := float32(size.X)
+				flip := f32.AffineId().Scale(f32.Pt(w/2, 0), f32.Pt(-1, 1))
+				defer op.Affine(flip).Push(gtx.Ops).Pop()
+			}
 			focus = 0.5
 		}
 		if v.gif != "" && v.picture == a.backdrop.now.picture {
