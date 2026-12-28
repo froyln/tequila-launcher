@@ -221,7 +221,7 @@ func TestSnapshot(t *testing.T) {
 	// Wait for pictures and for the blend between worlds.
 	settle := func() {
 		s.waitFor("pictures", func() bool {
-			return a.worlds.loading == 0 && a.web.loading == 0 && time.Since(a.backdrop.changed) > blend
+			return a.worlds.loading == 0 && a.web.loading == 0 && time.Since(a.backdrop.changed) > blend+300*time.Millisecond
 		})
 	}
 	settle()
@@ -253,11 +253,25 @@ func TestSnapshot(t *testing.T) {
 	}
 	a.library.reload(a)
 	s.waitFor("instances", func() bool { return len(a.library.items) == 7 })
+	for i := range 38 { // something to count
+		mods := filepath.Join(a.dir.GameDir("cobblemon-with-friends"), "mods", string(rune('a'+i))+".jar")
+		if err := os.WriteFile(mods, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.library.reload(a)
 	for i, name := range []string{"Vanilla", "Cobblemon with friends", "Create: Above and Beyond, my long winter world"} {
 		s.click(name)
 		settle()
 		s.save(out, "3-play-"+string(rune('a'+i)))
 	}
+	s.click("RLCraft")
+	s.click("Play") // the tab
+	a.library.play.Click()
+	settle()
+	s.point("Open folder", pointer.Move)
+	settle()
+	s.save(out, "4-toast")
 	s.click("Move to trash")
 	s.save(out, "4-trash")
 	s.press(key.NameEscape)

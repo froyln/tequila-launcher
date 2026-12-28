@@ -38,7 +38,8 @@ type pictures struct {
 
 type picture struct {
 	img   paint.ImageOp
-	mini  paint.ImageOp // a few large pixels, used as a backdrop
+	mini  paint.ImageOp // a few large pixels, used as a banner
+	soft  paint.ImageOp // out of focus, used behind busy pages
 	ready bool
 	bytes int
 	used  int // last frame that asked for it
@@ -76,6 +77,11 @@ func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
 			b := img.Bounds()
 			mid := image.Rect(b.Min.X, b.Min.Y+b.Dy()/4, b.Max.X, b.Max.Y-b.Dy()/4)
 			draw.ApproxBiLinear.Scale(small, small.Bounds(), img, mid, draw.Src, nil)
+			blurred := image.NewRGBA(image.Rect(0, 0, 40, 22))
+			draw.BiLinear.Scale(blurred, blurred.Bounds(), img, b, draw.Src, nil)
+			smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))
+			draw.CatmullRom.Scale(smooth, smooth.Bounds(), blurred, blurred.Bounds(), draw.Src, nil)
+			p.soft = paint.NewImageOp(smooth)
 			p.img, p.mini, p.ready = paint.NewImageOp(img), paint.NewImageOp(small), true
 			p.mini.Filter = paint.FilterNearest
 			p.bytes = b.Dx() * b.Dy() * 4
@@ -180,7 +186,7 @@ func (a *App) thumb(w world, keep bool) *picture {
 }
 
 func (a *App) paint(w world, size image.Point, samples int, keep bool) *picture {
-	name := fmt.Sprintf("%s-%08x-%d.jpg", scene.Get(w.scene).ID, w.seed, size.X)
+	name := fmt.Sprintf("%s-%08x-%d-v%d.jpg", scene.Get(w.scene).ID, w.seed, size.X, scene.Version)
 	return a.worlds.get(name, func() (image.Image, error) {
 		path := filepath.Join(a.dir.Cache(), "worlds", name)
 		if keep {

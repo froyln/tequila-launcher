@@ -230,13 +230,24 @@ func fade(gtx layout.Context, c color.NRGBA, r image.Rectangle, from, to image.P
 
 // cover draws an image so that it fills size, cropping what does not fit.
 func cover(gtx layout.Context, img paint.ImageOp, size image.Point) layout.Dimensions {
+	return coverAt(gtx, img, size, 0.5, 1, f32.Point{})
+}
+
+// landmark is how far across a world its main building stands.
+const landmark = 0.76
+
+// coverAt is cover with control over which part of the width stays visible,
+// extra zoom, and an offset in pixels.
+func coverAt(gtx layout.Context, img paint.ImageOp, size image.Point, focus, zoom float32, shift f32.Point) layout.Dimensions {
 	src := img.Size()
 	if src.X == 0 || src.Y == 0 {
 		return layout.Dimensions{Size: size}
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	scale := max(float32(size.X)/float32(src.X), float32(size.Y)/float32(src.Y))
-	off := f32.Pt((float32(size.X)-float32(src.X)*scale)/2, (float32(size.Y)-float32(src.Y)*scale)/2)
+	scale := max(float32(size.X)/float32(src.X), float32(size.Y)/float32(src.Y)) * zoom
+	w, h := float32(src.X)*scale, float32(src.Y)*scale
+	left := min(max(float32(size.X)/2-w*focus, float32(size.X)-w), 0)
+	off := f32.Pt(left, (float32(size.Y)-h)/2).Add(shift)
 	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(scale, scale)).Offset(off)).Push(gtx.Ops).Pop()
 	img.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)

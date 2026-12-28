@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -28,6 +29,8 @@ type library struct {
 	scrolled      float32
 	play          clickable
 	folder, trash clickable
+	all           clickable
+	marker        glide // position of the frame around the selected slot
 	first         clickable
 	confirm, keep clickable
 
@@ -39,6 +42,8 @@ type instanceItem struct {
 	core.Instance
 	world world
 	click clickable
+	mods  int
+	saves int
 }
 
 // reload reads the instances from disk again.
@@ -47,7 +52,9 @@ func (l *library) reload(a *App) {
 		list, err := a.dir.ListInstances()
 		items := make([]*instanceItem, len(list))
 		for i, in := range list {
-			items[i] = &instanceItem{Instance: in, world: worldOf(in)}
+			it := &instanceItem{Instance: in, world: worldOf(in)}
+			it.mods, it.saves = a.dir.Contents(in.ID)
+			items[i] = it
 		}
 		return func() {
 			l.items, l.loaded = items, true
@@ -171,6 +178,10 @@ func (l *library) updatePlay(gtx layout.Context, a *App) {
 		}
 		l.scrolled = 0
 	}
+	if l.all.Clicked(gtx) {
+		a.goTo(pageInstances)
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if l.first.Clicked(gtx) {
 		openCreate(a)
 	}
@@ -252,7 +263,13 @@ func (l *library) hero(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 	return column(gtx,
 		layout.Rigid(t.pixels(2, size, white, it.Name)),
 		gap(8),
-		layout.Rigid(t.lit(17, white, describe(it.Instance)+" with "+memory(it.MemoryMB)+" of memory")),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return row(gtx,
+				fact(t, &iconCube, describe(it.Instance)), gap(22),
+				fact(t, &iconJar, plural(it.mods, "mod")), gap(22),
+				fact(t, &iconGlobe, plural(it.saves, "world")), gap(22),
+				fact(t, &iconMemory, memory(it.MemoryMB)))
+		}),
 		gap(20),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return row(gtx,
@@ -260,21 +277,49 @@ func (l *library) hero(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 					return t.bigButton(gtx, &l.play, &iconPlay, "Play")
 				}), gap(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.button(gtx, &l.folder, stone, &iconFolder, "Open folder")
+					return t.bigIconButton(gtx, &l.folder, &iconFolder, "Open folder")
 				}), gap(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.iconButton(gtx, &l.trash, &iconTrash, "Move to trash")
+					return t.bigIconButton(gtx, &l.trash, &iconTrash, "Move to trash")
+				}), gap(16),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					// Names the button under the pointer.
+					switch {
+					case l.folder.Hovered():
+						return t.pixel(label, white, "Open folder")(gtx)
+					case l.trash.Hovered():
+						return t.pixel(label, white, "Move to trash")(gtx)
+					}
+					return layout.Dimensions{}
 				}))
 		}),
 	)
+}
+
+// fact is a small icon with a few words.
+func fact(t *theme, ic *icon, s string) layout.FlexChild {
+	return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return row(gtx, layout.Rigid(ic.layout(12, gold)), gap(8), layout.Rigid(t.lit(16, white, s)))
+	})
+}
+
+func plural(n int, noun string) string {
+	switch n {
+	case 0:
+		return "No " + noun + "s"
+	case 1:
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 // hotbar draws the nine slots. The selected one gets a thick white frame.
 func (l *library) hotbar(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	side, edge := gtx.Dp(76), gtx.Dp(px)
-	total := image.Pt(side*len(l.slots)+2*edge, side+2*edge)
-	fill(gtx, alpha(hollow, 0xd8), image.Rectangle{Max: total})
+	bar := side*len(l.slots) + 2*edge
+	total := image.Pt(bar+gtx.Dp(12)+side, side+2*edge)
+	fill(gtx, alpha(hollow, 0xd8), image.Rect(0, 0, bar, total.Y))
 
 	var selected image.Point
 	hovered, hoveredAt := "", image.Point{}
@@ -306,7 +351,7 @@ func (l *library) hotbar(gtx layout.Context, a *App) layout.Dimensions {
 			if it != nil {
 				o := op.Offset(in.Min).Push(gtx.Ops)
 				if p := a.thumb(it.world, true); p != nil {
-					cover(gtx, p.img, in.Size())
+					coverAt(gtx, p.img, in.Size(), landmark, 1, f32.Point{})
 				}
 				o.Pop()
 			} else if c.Hovered() {
@@ -328,26 +373,24 @@ func (l *library) hotbar(gtx layout.Context, a *App) layout.Dimensions {
 		off.Pop()
 	}
 	if l.current() != nil && a.slotOf(l.selected) >= 0 {
+		selected.X = int(l.marker.to(gtx, float32(selected.X), 26))
 		box := image.Rectangle{Max: image.Pt(side, side)}.Add(selected)
 		frame(gtx, hollow, box.Inset(-4*edge), edge)
 		frame(gtx, white, box.Inset(-3*edge), 3*edge)
 	}
+	// Beside the hotbar, a chest opens the rest.
+	off := op.Offset(image.Pt(bar+gtx.Dp(12), edge)).Push(gtx.Ops)
+	chest := gtx
+	chest.Constraints = layout.Exact(image.Pt(side, side))
+	l.all.block(chest, "All instances", stone, 0, 0, iconChest.layout(36, white))
+	off.Pop()
+	if l.all.Hovered() {
+		hovered, hoveredAt = "All instances (E)", image.Pt(bar+gtx.Dp(12), edge)
+	}
 	if hovered != "" {
-		l.tooltip(gtx, t, hovered, hoveredAt.X+side/2, total.X)
+		t.tooltip(gtx, hovered, hoveredAt.X+side/2, 0, total.X)
 	}
 	return layout.Dimensions{Size: total}
-}
-
-// tooltip draws a name above the hotbar, centred on x.
-func (l *library) tooltip(gtx layout.Context, t *theme, name string, x, limit int) {
-	gtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(320), gtx.Dp(60))}
-	m := op.Record(gtx.Ops)
-	d := pad(6, 12, t.pixel(label, white, name))(gtx)
-	call := m.Stop()
-	left := min(max(x-d.Size.X/2, 0), max(limit-d.Size.X, 0))
-	defer op.Offset(image.Pt(left, -d.Size.Y-gtx.Dp(12))).Push(gtx.Ops).Pop()
-	bevel(gtx, obsidian, d.Size, false)
-	call.Add(gtx.Ops)
 }
 
 func (l *library) confirmTrash(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {

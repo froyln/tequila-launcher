@@ -12,6 +12,7 @@ const memoryStep = 512
 type prefs struct {
 	less, more clickable
 	snapshots  clickable
+	moving     clickable
 	folder     clickable
 }
 
@@ -25,6 +26,9 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	}
 	if p.snapshots.Clicked(gtx) {
 		s.Snapshots = !s.Snapshots
+	}
+	if p.moving.Clicked(gtx) {
+		s.Still = !s.Still
 	}
 	if s != a.settings {
 		a.settings = s
@@ -62,6 +66,9 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 						}),
 						setting("Snapshots", "Test versions of Minecraft. They can damage worlds, so keep backups.", func(gtx layout.Context) layout.Dimensions {
 							return t.checkbox(gtx, &p.snapshots, a.settings.Snapshots, "Show snapshots")
+						}),
+						setting("Moving background", "The world shifts a little as you move the mouse.", func(gtx layout.Context) layout.Dimensions {
+							return t.checkbox(gtx, &p.moving, !a.settings.Still, "Follow the mouse")
 						}),
 						setting("Data folder", string(a.dir), func(gtx layout.Context) layout.Dimensions {
 							return t.button(gtx, &p.folder, stone, &iconFolder, "Open folder")

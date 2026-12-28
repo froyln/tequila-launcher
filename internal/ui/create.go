@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -224,14 +225,12 @@ func (f *createForm) layout(gtx layout.Context) layout.Dimensions {
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx,
-						layout.Flexed(1, t.pixel(label, white, "Minecraft version")),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return t.input(gtx, &f.filter, &iconSearch, "Find a Minecraft version")
+						}), gap(12),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
 						}))
-				}),
-				gap(6),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.input(gtx, &f.filter, &iconSearch, "Find a version")
 				}),
 				gap(6),
 				layout.Flexed(1, f.versions),
@@ -267,7 +266,7 @@ func (f *createForm) worlds(gtx layout.Context) layout.Dimensions {
 				semantic.SelectedOp(i == f.scene).Add(gtx.Ops)
 				fill(gtx, hollow, image.Rectangle{Max: size})
 				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
-					cover(gtx, p.img, size)
+					coverAt(gtx, p.img, size, landmark, 1, f32.Point{})
 				}
 				edge, w := hollow, gtx.Dp(px)
 				if i == f.scene {

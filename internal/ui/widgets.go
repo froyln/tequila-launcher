@@ -87,6 +87,28 @@ func (t *theme) iconButton(gtx layout.Context, c *clickable, ic *icon, name stri
 	return c.block(gtx, name, stone, 11, 12, ic.layout(12, fg))
 }
 
+// bigIconButton is as tall as bigButton.
+func (t *theme) bigIconButton(gtx layout.Context, c *clickable, ic *icon, name string) layout.Dimensions {
+	return c.block(gtx, name, stone, 17, 17, ic.layout(24, white))
+}
+
+// tooltip draws a name above the current position, centred on x but kept
+// between left and right.
+func (t *theme) tooltip(gtx layout.Context, name string, x, left, right int) {
+	m := op.Record(gtx.Ops)
+	gtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(320), gtx.Dp(60))}
+	d := pad(6, 12, t.pixel(label, white, name))(gtx)
+	call := m.Stop()
+	at := min(max(x-d.Size.X/2, left), max(right-d.Size.X, left))
+	// Deferred, so that it is drawn over whatever comes later.
+	m = op.Record(gtx.Ops)
+	off := op.Offset(image.Pt(at, -d.Size.Y-gtx.Dp(12))).Push(gtx.Ops)
+	bevel(gtx, obsidian, d.Size, false)
+	call.Add(gtx.Ops)
+	off.Pop()
+	op.Defer(gtx.Ops, m.Stop())
+}
+
 // choice is a row of options of which exactly one is selected.
 type choice struct {
 	index  int
