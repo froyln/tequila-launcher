@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"unicode"
 
 	"gioui.org/f32"
 	"gioui.org/font"
@@ -97,6 +98,8 @@ var fontFiles embed.FS
 // theme holds what is needed to draw text and scrollbars.
 type theme struct {
 	shaper *text.Shaper
+	faces  []font.FontFace
+	system bool // whether the fonts of the system are in use
 	scroll material.Theme
 	// covered is set while a dialog or menu is open. Controls beneath it are
 	// out of reach, but should not look switched off.
@@ -117,9 +120,29 @@ func newTheme() (*theme, error) {
 		faces = append(faces, f...)
 	}
 	return &theme{
-		shaper: text.NewShaper(text.WithCollection(faces)),
+		shaper: text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces)),
+		faces:  faces,
 		scroll: material.Theme{Palette: material.Palette{Fg: mist, Bg: obsidian}, FingerSize: 38},
 	}, nil
+}
+
+// need turns on the fonts of the system once there is text that Barlow has no
+// letters for, such as Chinese. Finding them takes time and memory that most
+// people can do without.
+func (t *theme) need(s string) {
+	if t.system {
+		return
+	}
+	for _, r := range s {
+		if r < 0x7f || unicode.IsControl(r) || unicode.IsSpace(r) {
+			continue
+		}
+		if _, ok := t.faces[0].Face.Face().NominalGlyph(r); !ok {
+			t.system = true
+			t.shaper = text.NewShaper(text.WithCollection(t.faces))
+			return
+		}
+	}
 }
 
 // text returns a widget drawing one line, shortened with an ellipsis.
@@ -130,8 +153,10 @@ func (t *theme) text(size unit.Sp, w font.Weight, c color.NRGBA, s string) layou
 // lines returns a widget drawing up to n lines. Zero means no limit.
 func (t *theme) lines(n int, size unit.Sp, w font.Weight, c color.NRGBA, s string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
+		s := plain(s)
+		t.need(s)
 		l := widget.Label{MaxLines: n, LineHeightScale: 1.3}
-		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: w}, size, plain(s), brush(gtx, c))
+		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: w}, size, s, brush(gtx, c))
 	}
 }
 
@@ -143,8 +168,10 @@ func (t *theme) strong(size unit.Sp, c color.NRGBA, s string) layout.Widget {
 // strongs is strong with up to n lines.
 func (t *theme) strongs(to text.Alignment, n int, size unit.Sp, c color.NRGBA, s string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
+		s := plain(s)
+		t.need(s)
 		l := widget.Label{Alignment: to, MaxLines: n, LineHeightScale: 1.2}
-		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: medium}, size, plain(s), brush(gtx, c))
+		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: medium}, size, s, brush(gtx, c))
 	}
 }
 

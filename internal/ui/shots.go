@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -118,13 +119,13 @@ func loadShot(path string, size image.Point, crop bool) (image.Image, error) {
 	return shrink(img, size, crop), nil
 }
 
-func (a *App) shot(path string, large bool) *picture {
-	name, size := "small "+path, image.Pt(384, 216)
-	if large {
-		name, size = "large "+path, image.Pt(1600, 900)
-	}
-	return a.local.get(name, func() (image.Image, error) { return loadShot(path, size, !large) })
+func (a *App) shot(path string, side int) *picture {
+	return a.local.get(shotName(path, side), side > tileSide, func() (image.Image, error) {
+		return loadShot(path, image.Pt(side, side*9/16), side == tileSide)
+	})
 }
+
+func shotName(path string, side int) string { return fmt.Sprint("shot ", side, " ", path) }
 
 func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
@@ -259,7 +260,7 @@ func (s *shots) tile(gtx layout.Context, a *App, it *shotItem, size image.Point,
 		box := image.Rectangle{Max: size}
 		area := rounded(gtx, box).Push(gtx.Ops)
 		fill(gtx, obsidian, box)
-		if p := a.shot(it.Path, false); p != nil {
+		if p := a.shot(it.Path, tileSide); p != nil {
 			cover(gtx, p.img, size)
 		}
 		if it.click.Hovered() {
@@ -329,9 +330,9 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 
 	fill(gtx, alpha(hollow, 0xd0), image.Rectangle{Max: size})
 	bar := gtx.Dp(72)
-	p := a.shot(it.Path, true)
+	p := a.shot(it.Path, fullSide)
 	if p == nil {
-		p = a.shot(it.Path, false) // until the large one is ready
+		p = a.shot(it.Path, tileSide) // until the large one is ready
 	}
 	if p != nil {
 		contain(gtx, p.img, image.Rect(gtx.Dp(24), gtx.Dp(24), size.X-gtx.Dp(24), size.Y-bar))

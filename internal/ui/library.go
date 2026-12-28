@@ -624,7 +624,7 @@ func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.P
 	p, focus := (*picture)(nil), float32(0.5)
 	bad := it.Picture == ""
 	if !bad {
-		p, bad = a.own(it.Picture)
+		p, bad = a.own(it.Picture, tileSide)
 	}
 	if bad {
 		p = a.thumb(it.world, true)

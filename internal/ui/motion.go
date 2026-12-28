@@ -27,6 +27,13 @@ func calm(gtx layout.Context) bool {
 	return v
 }
 
+// again asks for the next frame of an animation. Screens of 60 Hz draw as often
+// as they can. Faster ones skip some frames, or a fade would take several times
+// the work without looking better.
+func again(gtx layout.Context) {
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(12 * time.Millisecond)})
+}
+
 // from starts a movement at a value of its own.
 func (g *glide) from(at float32) { g.at, g.begun, g.last = at, true, time.Time{} }
 
@@ -47,7 +54,7 @@ func (g *glide) to(gtx layout.Context, target, speed float32) float32 {
 		g.at = target
 		return target
 	}
-	gtx.Execute(op.InvalidateCmd{})
+	again(gtx)
 	return g.at
 }
 
@@ -79,6 +86,6 @@ func ripple(gtx layout.Context, size image.Point, presses []widget.Press) {
 		at := image.Rectangle{Min: p.Position, Max: p.Position}.Inset(-r)
 		paint.FillShape(gtx.Ops, alpha(white, uint8(22*(1-t))), clip.Ellipse(at).Op(gtx.Ops))
 		area.Pop()
-		gtx.Execute(op.InvalidateCmd{})
+		again(gtx)
 	}
 }

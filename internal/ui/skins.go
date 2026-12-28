@@ -595,7 +595,7 @@ func (s *skins) tile(gtx layout.Context, a *App, it *lookItem) layout.Dimensions
 		note, c = "In use", gold
 	}
 	return a.lookTile(gtx, &it.click, it == s.selected, it.name, a.theme.text(small, medium, c, note), 1.5, func(gtx layout.Context, size image.Point) {
-		p := a.local.get(s.key(it), func() (image.Image, error) {
+		p := a.local.get(s.key(it), false, func() (image.Image, error) {
 			data, err := it.read(a.dir.Skins())
 			if err != nil {
 				return nil, err
@@ -628,7 +628,7 @@ func (s *skins) capeTile(gtx layout.Context, a *App, it *lookItem) layout.Dimens
 			iconClose.layout(36, stone)(gtx)
 			return
 		}
-		p := a.local.get(s.key(it), func() (image.Image, error) {
+		p := a.local.get(s.key(it), false, func() (image.Image, error) {
 			data, err := it.read(a.dir.Capes())
 			if err != nil {
 				return nil, err

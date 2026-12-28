@@ -436,6 +436,7 @@ func TestSkinsAndShots(t *testing.T) {
 	answer := []byte("not a skin")
 	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(answer)), nil }
 	s.click("Skins")
+	s.waitFor("the folder of skins", func() bool { return a.skins.loaded })
 	s.click("Choose a file")
 	s.waitFor("the refusal", func() bool { return a.toast.bad })
 	answer = file.Bytes()
@@ -1155,4 +1156,19 @@ func TestSnapshot(t *testing.T) {
 	s.click("Instances")
 	settle()
 	s.save(out, "9-large-library")
+}
+
+func TestSystemFonts(t *testing.T) {
+	th, err := newTheme()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"Better MC", "Añejo, 4 GB\n", "Größe…", plain("Fire 🔥 pack")} {
+		if th.need(s); th.system {
+			t.Fatalf("%q does not need the fonts of the system", s)
+		}
+	}
+	if th.need("机械动力"); !th.system {
+		t.Error("Chinese needs the fonts of the system")
+	}
 }

@@ -222,6 +222,7 @@ func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint strin
 				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					e.LineHeightScale = 1.3
+					t.need(e.Text())
 					return e.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow"}, body, brush(gtx, white), brush(gtx, stone))
 				}),
 			)

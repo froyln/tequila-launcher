@@ -40,7 +40,7 @@ type pictures struct {
 
 type picture struct {
 	img   paint.ImageOp
-	soft  paint.ImageOp // out of focus, used behind busy pages
+	soft  paint.ImageOp // out of focus, for the backdrop
 	ready bool
 	bad   bool // could not be loaded
 	bytes int
@@ -50,8 +50,9 @@ type picture struct {
 func (c *pictures) nextFrame() { c.frame++ }
 
 // get returns the picture called name, starting load if there is none yet.
-// It returns nil until the picture is ready.
-func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
+// It returns nil until the picture is ready. With soft there is also a version
+// out of focus.
+func (c *pictures) get(name string, soft bool, load func() (image.Image, error)) *picture {
 	if p := c.items[name]; p != nil {
 		p.used = c.frame
 		if p.ready {
@@ -73,6 +74,9 @@ func (c *pictures) get(name string, load func() (image.Image, error)) *picture {
 		if err == nil {
 			b := img.Bounds()
 			p.img, p.bytes = paint.NewImageOp(img), b.Dx()*b.Dy()*4
+		}
+		if err == nil && soft {
+			b := img.Bounds()
 			blurred := image.NewRGBA(image.Rect(0, 0, 40, 22))
 			draw.BiLinear.Scale(blurred, blurred.Bounds(), img, b, draw.Src, nil)
 			smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))
@@ -124,7 +128,7 @@ func (a *App) remote(url string, size image.Point) *picture {
 	if url == "" {
 		return nil
 	}
-	return a.web.get(url, func() (image.Image, error) { return download(url, size) })
+	return a.web.get(url, false, func() (image.Image, error) { return download(url, size) })
 }
 
 const (
@@ -179,11 +183,18 @@ func shrink(src image.Image, size image.Point, crop bool) image.Image {
 	return dst
 }
 
+// The widths at which pictures are kept, for the places they are shown in.
+const (
+	tileSide  = 384
+	panelSide = 800
+	fullSide  = 1600
+)
+
 // own returns one of the user's pictures, and whether it cannot be shown. A GIF
 // gives its first frame.
-func (a *App) own(file string) (p *picture, bad bool) {
-	name := "own " + file
-	p = a.local.get(name, func() (image.Image, error) {
+func (a *App) own(file string, side int) (p *picture, bad bool) {
+	name := fmt.Sprint("own ", side, " ", file)
+	p = a.local.get(name, side > tileSide, func() (image.Image, error) {
 		data, err := os.ReadFile(filepath.Join(a.dir.Pictures(), file))
 		if err != nil {
 			return nil, err
@@ -195,7 +206,7 @@ func (a *App) own(file string) (p *picture, bad bool) {
 		if err != nil {
 			return nil, err
 		}
-		return shrink(img, image.Pt(1600, 1200), false), nil
+		return shrink(img, image.Pt(side, side*3/4), false), nil
 	})
 	return p, a.local.bad(name)
 }
@@ -292,7 +303,7 @@ func (a *App) thumb(w world, keep bool) *picture {
 
 func (a *App) paint(w world, size image.Point, samples int, keep bool) *picture {
 	name := fmt.Sprintf("%s-%08x-%d-v%d.jpg", scene.Get(w.scene).ID, w.seed, size.X, scene.Version)
-	return a.worlds.get(name, func() (image.Image, error) {
+	return a.worlds.get(name, size.X > 320, func() (image.Image, error) {
 		path := filepath.Join(a.dir.Cache(), "worlds", name)
 		if keep {
 			if f, err := os.Open(path); err == nil {

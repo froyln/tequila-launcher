@@ -119,8 +119,10 @@ func Run(dir core.Dir) error {
 	}
 	files := explorer.NewExplorer(w)
 	a.pick = files.ChooseFile
+	undo := oneDriver()
 	var ops op.Ops
 	focused := true
+	idle := time.AfterFunc(restAfter, rest)
 	for {
 		ev := w.Event()
 		files.ListenEvents(ev)
@@ -142,6 +144,11 @@ func Run(dir core.Dir) error {
 			gtx := app.NewContext(&ops, e)
 			a.layout(gtx)
 			e.Frame(gtx.Ops)
+			if undo != nil { // the first frame has loaded the driver
+				undo()
+				undo = nil
+			}
+			idle.Reset(restAfter)
 		}
 	}
 }
@@ -451,8 +458,12 @@ func (a *App) sight() sight {
 // see returns the picture of a sight. A file that cannot be read any more
 // falls back to the world.
 func (a *App) see(s sight) scenery {
+	side := panelSide
+	if a.page == pageForm && !a.minimal() {
+		side = fullSide
+	}
 	if s.own != "" {
-		if p, bad := a.own(s.own); !bad {
+		if p, bad := a.own(s.own, side); !bad {
 			v := scenery{picture: p, focus: 0.5}
 			if strings.HasSuffix(s.own, ".gif") {
 				v.gif = s.own
@@ -461,7 +472,7 @@ func (a *App) see(s sight) scenery {
 		}
 	}
 	if s.shot != "" {
-		if p := a.shot(s.shot, true); p != nil || !a.local.bad("large "+s.shot) {
+		if p := a.shot(s.shot, side); p != nil || !a.local.bad(shotName(s.shot, side)) {
 			return scenery{picture: p, focus: 0.5}
 		}
 	}
@@ -479,7 +490,7 @@ func (a *App) blended(gtx layout.Context, draw func(scenery)) {
 		o := paint.PushOpacity(gtx.Ops, t)
 		draw(b.now)
 		o.Pop()
-		gtx.Execute(op.InvalidateCmd{})
+		again(gtx)
 		return
 	}
 	b.old = scenery{}
@@ -550,7 +561,7 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 		})
 	}
 	if a.settings.Tabs == "top" {
-		fade(gtx, alpha(hollow, 0xf8), all, image.Point{}, image.Pt(0, gtx.Dp(130)))
+		fade(gtx, alpha(hollow, 0xf8), image.Rect(0, 0, size.X, gtx.Dp(130)), image.Point{}, image.Pt(0, gtx.Dp(130)))
 	}
 }
 
