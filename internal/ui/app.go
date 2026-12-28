@@ -253,34 +253,35 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	event.Op(gtx.Ops, &a.backdrop.tag)
 	nav, rest, panel := a.arrange(gtx)
 	a.layoutBackdrop(gtx, panel)
+	// The panel is a column of its own from top to bottom. Tabs and page share
+	// what is left.
+	page := rest
+	if !panel.Empty() {
+		if panel.Min.X == rest.Min.X {
+			page.Min.X = panel.Max.X
+		} else {
+			page.Max.X = panel.Min.X
+		}
+	}
 	if a.page == pageShots && a.shots.open != "" {
 		a.shots.layoutViewer(base, a)
 	} else {
 		if nav.Empty() {
-			within(base, rest, func(gtx layout.Context) layout.Dimensions {
+			within(base, page, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.Y = 0
-				d := a.topBar(gtx)
-				rest.Min.Y += d.Size.Y
+				d := a.topBar(gtx, size.X)
+				page.Min.Y += d.Size.Y
 				return d
 			})
 		} else {
 			within(base, nav, a.sideBar)
 		}
-		page := rest
-		if !panel.Empty() {
-			panel.Min.Y = rest.Min.Y
-			if panel.Min.X == rest.Min.X {
-				page.Min.X = panel.Max.X
-			} else {
-				page.Max.X = panel.Min.X
-			}
-		}
 		slide := op.Offset(image.Pt(0, int(a.enter.to(gtx, 0, 16)))).Push(gtx.Ops)
 		within(base, page, a.layoutPage)
+		slide.Pop()
 		if !panel.Empty() {
 			within(base, panel, a.layoutPanel)
 		}
-		slide.Pop()
 	}
 	a.layoutToast(gtx, rest, panel)
 	if a.modal != nil {
@@ -406,7 +407,17 @@ func (a *App) layoutBackdrop(gtx layout.Context, sharp image.Rectangle) {
 		fill(gtx, hollow, image.Rect(sharp.Max.X, 0, sharp.Max.X+w, size.Y))
 	}
 	if a.settings.Tabs == "top" {
-		fade(gtx, alpha(hollow, 0xf0), all, image.Point{}, image.Pt(0, gtx.Dp(110)))
+		for _, r := range []image.Rectangle{
+			image.Rect(0, 0, sharp.Min.X, size.Y), image.Rect(sharp.Max.X, 0, size.X, size.Y),
+		} {
+			if sharp == all { // the form has no panel, so the tabs lie on its world
+				r = all
+			}
+			fade(gtx, alpha(hollow, 0xf0), r, image.Point{}, image.Pt(0, gtx.Dp(110)))
+			if sharp == all {
+				break
+			}
+		}
 	}
 }
 
@@ -446,37 +457,48 @@ func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, acti
 	return c, fg, active
 }
 
-func (a *App) topBar(gtx layout.Context) layout.Dimensions {
+// topBar draws the tabs above the page. With the panel on the left they keep
+// to the right, so that they stay put when it comes and goes.
+func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 	t := a.theme
-	return layout.Inset{Top: 14, Left: 24, Right: 24, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		x := 0 // where the next child goes
-		put := func(w layout.Widget) layout.FlexChild {
-			return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				d := w(gtx)
-				x += d.Size.X
-				return d
-			})
-		}
-		space := func(d unit.Dp) layout.FlexChild { return put(layout.Spacer{Width: d}.Layout) }
-		var mark image.Rectangle
-		children := []layout.FlexChild{
-			put(iconAgave.layout(36, gold)), space(10), put(t.pixel(34, white, "Tequila")), space(24),
-		}
-		for i := range a.tabs {
-			children = append(children, put(func(gtx layout.Context) layout.Dimensions {
-				c, fg, active := a.tab(gtx, i)
-				d := c.layout(gtx, tabs[i].name, pad(10, 12, t.pixel(24, fg, tabs[i].name)))
-				if active {
-					in := gtx.Dp(12)
-					mark = image.Rect(x+in, d.Size.Y-gtx.Dp(2*px), x+d.Size.X-in, d.Size.Y)
-				}
-				return d
-			}))
-		}
-		d := row(gtx, children...)
-		left, right := a.marks[0].to(gtx, float32(mark.Min.X), 20), a.marks[1].to(gtx, float32(mark.Max.X), 20)
-		fill(gtx, gold, image.Rect(int(left), mark.Min.Y, int(right), mark.Max.Y))
-		return d
+	side := layout.W
+	if a.settings.Panel == "left" {
+		side = layout.E
+	}
+	return layout.Inset{Top: 14, Left: 24, Right: 12, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return side.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			x := 0 // where the next child goes
+			put := func(w layout.Widget) layout.FlexChild {
+				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					d := w(gtx)
+					x += d.Size.X
+					return d
+				})
+			}
+			space := func(d unit.Dp) layout.FlexChild { return put(layout.Spacer{Width: d}.Layout) }
+			var mark image.Rectangle
+			children := []layout.FlexChild{
+				put(iconAgave.layout(36, gold)), space(10),
+			}
+			if window >= gtx.Dp(1100) { // a small window needs the room for the tabs
+				children = append(children, put(t.pixel(34, white, "Tequila")), space(24))
+			}
+			for i := range a.tabs {
+				children = append(children, put(func(gtx layout.Context) layout.Dimensions {
+					c, fg, active := a.tab(gtx, i)
+					d := c.layout(gtx, tabs[i].name, pad(10, 12, t.pixel(24, fg, tabs[i].name)))
+					if active {
+						in := gtx.Dp(12)
+						mark = image.Rect(x+in, d.Size.Y-gtx.Dp(2*px), x+d.Size.X-in, d.Size.Y)
+					}
+					return d
+				}))
+			}
+			d := row(gtx, children...)
+			left, right := a.marks[0].to(gtx, float32(mark.Min.X), 20), a.marks[1].to(gtx, float32(mark.Max.X), 20)
+			fill(gtx, gold, image.Rect(int(left), mark.Min.Y, int(right), mark.Max.Y))
+			return d
+		})
 	})
 }
 

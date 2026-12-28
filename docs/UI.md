@@ -39,7 +39,7 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 ### Arrangement
 
-`App.arrange` divides the window into navigation, page and panel from three settings: `tabs`, `panel` and what is selected. Without a selection there is no panel and the page gets the whole width. Pages only see the space they are given, so none of them knows which side it is on.
+`App.arrange` divides the window into navigation, page and panel from three settings: `tabs`, `panel` and what is selected. Without a selection there is no panel and the page gets the whole width. The panel is a column of its own from top to bottom, and the tabs end where it begins. With the panel on the left the tabs keep to the right, so they do not move when it comes and goes. Pages only see the space they are given, so none of them knows which side it is on.
 
 ### Instances page
 
@@ -47,7 +47,7 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 `arrange` turns the instances into lines, each a group heading or a row of tiles, after applying the search. Closed groups are stored in `settings.json`, and searching looks inside them too. `move` walks the same lines for the arrow keys.
 
-Opening the panel moves the tiles. After the first selection it therefore waits as long as a double click may take. A double click is two clicks at the same place, whatever tile is there by then.
+Opening the panel moves the tiles. After the first selection it therefore waits as long as a double click may take.
 
 Shortcuts are ignored while the search field has the focus. Clicking a tile clears the focus, so Enter then means Play.
 

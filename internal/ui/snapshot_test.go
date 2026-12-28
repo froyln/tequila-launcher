@@ -302,7 +302,28 @@ func TestLayouts(t *testing.T) {
 	if left("Edit") < left("Beans") {
 		t.Fatal("the panel should start on the right")
 	}
+	// Panel and tabs must never share space, whatever the side and size.
+	apart := func() {
+		t.Helper()
+		s.frame()
+		_, _, panel := a.arrange(layout.Context{Constraints: layout.Exact(s.size), Now: time.Now(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}})
+		for _, n := range s.router.AppendSemantics(nil) {
+			for _, tab := range tabs {
+				if n.Desc.Label == tab.name && n.Desc.Class == semantic.Button && n.Desc.Bounds.Min.Y < 60 && n.Desc.Bounds.Overlaps(panel) {
+					t.Errorf("window %v: the tab %s lies on the panel", s.size, tab.name)
+				}
+			}
+		}
+	}
+	normal, smallest := s.size, image.Pt(960, 620)
+	for _, size := range []image.Point{normal, smallest} {
+		s.size = size
+		apart()
+	}
 	s.click("Move the panel to the other side")
+	apart()
+	s.size = normal
+	apart()
 	if left("Edit") > left("Beans") {
 		t.Fatal("the panel did not move to the left")
 	}
@@ -555,7 +576,10 @@ func TestSnapshot(t *testing.T) {
 	s.click("Instances")
 	settle()
 	s.save(out, "8-moved")
-	a.settings.Panel, a.settings.Tabs, a.settings.Tiles = "right", "top", "medium"
+	a.settings.Tabs = "top"
+	settle()
+	s.save(out, "8-panel-left")
+	a.settings.Panel, a.settings.Tiles = "right", "medium"
 	s.click("Skyblock")
 	s.saveDuring(out, "8-click")
 
