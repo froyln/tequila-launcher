@@ -215,7 +215,7 @@ Safety rules for all: reject any path that is absolute, contains `..`, or uses a
 
 Prism compares the old and new index, downloads only what changed, and removes files that the old version supplied. Overrides from the old pack are deleted and the new ones always win, so a config edited by the player is lost. Its source carries a TODO about this.
 
-Tequila-Launcher will use a three-way comparison (**Designed**). Each instance keeps `pack.json`, listing the path and hash of every file as the pack installed it. On update, for each path:
+Tequila-Launcher uses a three-way comparison (**Built** in `internal/mods/update.go`). Each instance keeps `pack.json`, listing the path and hash of every file as the pack installed it. On update, for each path:
 
 | On disk, compared with the installed version | In the new pack | Result |
 | --- | --- | --- |
@@ -226,9 +226,17 @@ Tequila-Launcher will use a three-way comparison (**Designed**). Each instance k
 | Edited by the player | Removed | Keep and list it |
 | Deleted by the player | Anything | Leave deleted, and list it if the pack changed it |
 | Not from the pack | Same path added | Keep the player's file, as for an edit |
+| The player's own version of a mod | Another version of the mod added | Keep the player's, as two of one mod do not start |
+| Unchanged, but needed by a mod of the player | Removed | Keep and list it |
 | Not from the pack | Not in the pack | Never touched |
 
-A mod disabled by the player (`.jar.disabled`) counts as the same path, so its update stays disabled. All downloads finish and verify before the first file changes. Replaced files move to a backup folder, and a journal allows an interrupted update to be rolled back at the next start.
+A mod disabled by the player (`.jar.disabled`) counts as the same path, so its update stays disabled. File names of mods change with their versions, so `pack.json` also has the project of each file, and a mod that was removed or disabled is recognised under its new name. FTB does not name the projects, so there a removed or disabled mod comes back with its next version.
+
+All downloads finish and verify in the hidden folder `.update` before the first file changes. Then `plan.json` lists every move, including those of `instance.json`, `content.json` and `pack.json`. Files that are replaced move into the hidden folder. Removing the plan completes the update. If a move fails, or a plan is found at the next start, everything moves back.
+
+`decide` runs once to know what to download and again right before the moves, as the player may have changed something in between.
+
+Mods rewrite their own settings files when the game runs. Such a file counts as edited, so the pack's new one is only put beside it.
 
 ### Feed The Beast
 
