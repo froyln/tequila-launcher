@@ -1,0 +1,487 @@
+// Package mods installs mods, resource packs and shaders into instances, with
+// everything they need, and keeps a list of what came from where.
+package mods
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/froyln/tequila-launcher/internal/content"
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/web"
+)
+
+// Kinds are what can be installed.
+var Kinds = []content.Kind{content.Mod, content.ResourcePack, content.Shader}
+
+// folders are where the game looks for each kind, and what the files end in.
+var folders = map[content.Kind][2]string{
+	content.Mod: {"mods", ".jar"}, content.ResourcePack: {"resourcepacks", ".zip"}, content.Shader: {"shaderpacks", ".zip"},
+}
+
+// disabled is what other launchers add to files that the game should not load,
+// too.
+const disabled = ".disabled"
+
+// Item is something in an instance. Files that the user has put there
+// themselves only have a kind and a file.
+type Item struct {
+	Kind content.Kind `json:"kind"`
+	File string       `json:"file"` // its name when it is turned on
+
+	Site        string    `json:"site,omitempty"`
+	Project     string    `json:"project,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	Icon        string    `json:"icon,omitempty"`
+	Color       uint32    `json:"color,omitempty"`
+	Page        string    `json:"page,omitempty"`
+	Version     string    `json:"version,omitempty"`
+	VersionName string    `json:"versionName,omitempty"`
+	Published   time.Time `json:"published,omitzero"`
+	Needs       []string  `json:"needs,omitempty"` // other projects of the same site
+
+	Off bool `json:"-"`
+}
+
+// Name is the title, or the name of the file if there is none.
+func (i Item) Name() string { return cmp.Or(i.Title, i.File) }
+
+// Same reports whether both are the same project.
+func (i Item) Same(site, project string) bool {
+	return project != "" && i.Site == site && i.Project == project
+}
+
+// NeededBy names the items that are on and need this one.
+func (i Item) NeededBy(all []Item) (names []string) {
+	for _, o := range all {
+		if !o.Off && o.Site == i.Site && slices.Contains(o.Needs, i.Project) {
+			names = append(names, o.Name())
+		}
+	}
+	return names
+}
+
+func (i Item) path(d core.Dir, id string) string {
+	name := i.File
+	if i.Off {
+		name += disabled
+	}
+	return filepath.Join(d.GameDir(id), folders[i.Kind][0], name)
+}
+
+// busy lets one change at a time happen, as each reads the list and writes it
+// back.
+var busy sync.Mutex
+
+// List returns what an instance has, sorted by name. The folders decide: what
+// the user removed there is gone, and what they added is listed.
+func List(d core.Dir, id string) ([]Item, error) {
+	var known []Item
+	if err := core.ReadJSON(d.ContentFile(id), &known); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("the list of installed mods cannot be read: %w", err)
+	}
+	var list []Item
+	for _, kind := range Kinds {
+		files, err := os.ReadDir(filepath.Join(d.GameDir(id), folders[kind][0]))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		for _, f := range files {
+			name, off := strings.CutSuffix(f.Name(), disabled)
+			if f.IsDir() || !strings.EqualFold(filepath.Ext(name), folders[kind][1]) {
+				continue
+			}
+			it := Item{Kind: kind, File: name}
+			if i := slices.IndexFunc(known, func(k Item) bool { return k.Kind == kind && k.File == name }); i >= 0 {
+				it = known[i]
+			}
+			it.Off = off
+			list = append(list, it)
+		}
+	}
+	slices.SortStableFunc(list, func(a, b Item) int {
+		return strings.Compare(strings.ToLower(a.Name()), strings.ToLower(b.Name()))
+	})
+	return list, nil
+}
+
+// save writes down where things came from. Files of the user need no entry.
+func save(d core.Dir, id string, list []Item) error {
+	list = slices.DeleteFunc(slices.Clone(list), func(i Item) bool { return i.Project == "" })
+	return core.WriteJSON(d.ContentFile(id), list)
+}
+
+// Turn switches an item on or off.
+func Turn(d core.Dir, id string, it Item, on bool) error {
+	busy.Lock()
+	defer busy.Unlock()
+	return turn(d, id, it, on)
+}
+
+func turn(d core.Dir, id string, it Item, on bool) error {
+	to := it
+	to.Off = !on
+	if to.Off == it.Off {
+		return nil
+	}
+	if _, err := os.Lstat(to.path(d, id)); err == nil {
+		return fmt.Errorf("there is a second file for %s in the folder. Remove one of them first", it.Name())
+	}
+	return os.Rename(it.path(d, id), to.path(d, id))
+}
+
+// Remove moves an item to the trash.
+func Remove(d core.Dir, id string, it Item) error {
+	busy.Lock()
+	defer busy.Unlock()
+	if err := d.TrashFile(it.path(d, id)); err != nil {
+		return err
+	}
+	list, err := List(d, id)
+	if err != nil {
+		return err
+	}
+	return save(d, id, list)
+}
+
+// loadersFor returns the loaders whose files an instance can use, best first.
+func loadersFor(in core.Instance, kind content.Kind) []string {
+	if kind != content.Mod {
+		return []string{""}
+	}
+	switch {
+	case in.Loader == core.Quilt:
+		return []string{string(core.Quilt), string(core.Fabric)}
+	case in.Loader == core.NeoForge && in.GameVersion == "1.20.1": // it had just left Forge
+		return []string{string(core.NeoForge), string(core.Forge)}
+	}
+	return []string{string(in.Loader)}
+}
+
+// Fits reports whether a version is made for an instance.
+func Fits(v content.Version, kind content.Kind, in core.Instance) bool {
+	if !slices.Contains(v.GameVersions, in.GameVersion) {
+		return false
+	}
+	return kind != content.Mod || slices.ContainsFunc(loadersFor(in, kind), func(l string) bool { return slices.Contains(v.Loaders, l) })
+}
+
+// fitting lists the versions of a project for an instance, newest first.
+func fitting(ctx context.Context, src content.Source, in core.Instance, kind content.Kind, project string) ([]content.Version, error) {
+	for _, l := range loadersFor(in, kind) {
+		list, err := src.Versions(ctx, project, in.GameVersion, l)
+		if err != nil || len(list) > 0 {
+			return list, err
+		}
+	}
+	return nil, nil
+}
+
+// best returns the newest finished version, or else the newest one.
+func best(list []content.Version) content.Version {
+	return list[max(slices.IndexFunc(list, func(v content.Version) bool { return v.Channel == "release" }), 0)]
+}
+
+// Want is what the user asks for.
+type Want struct {
+	Kind    content.Kind
+	Project content.Project
+	Version *content.Version // nil for the best one
+}
+
+// step is one file to get.
+type step struct {
+	kind    content.Kind
+	project content.Project
+	version content.Version
+}
+
+// plan finds the versions to install for what is wanted and everything it
+// needs. What is there already stays, unless a newer version is asked for.
+func plan(ctx context.Context, src content.Source, in core.Instance, have []Item, wants []Want) ([]step, error) {
+	var steps []step
+	type need struct {
+		Want
+		pin string // the version that is asked for, if it matters
+		by  string // what needs it
+	}
+	var queue []need
+	for _, w := range wants {
+		queue = append(queue, need{Want: w})
+	}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		id := n.Project.ID
+		at := slices.IndexFunc(steps, func(s step) bool { return s.project.ID == id })
+		there := slices.IndexFunc(have, func(i Item) bool { return i.Same(src.Name(), id) })
+		if n.by != "" && n.pin == "" && (at >= 0 || there >= 0) {
+			continue
+		}
+		if n.Kind == content.Mod && in.Loader == core.Vanilla {
+			return nil, fmt.Errorf("%s needs a mod, and %s has no mod loader. Edit it and choose one, such as Fabric", n.by, in.Name)
+		}
+		v := n.Version
+		if v == nil {
+			list, err := fitting(ctx, src, in, n.Kind, id)
+			if err != nil {
+				return nil, err
+			}
+			if len(list) == 0 {
+				if n.Project.Title == "" {
+					n.Project, _ = src.Project(ctx, id) // only for its name
+				}
+				text := fmt.Sprintf("%s has no version for %s", cmp.Or(n.Project.Title, "something it needs"), describe(in, n.Kind))
+				if n.by != "" {
+					text = n.by + " needs another mod. " + text
+				}
+				return nil, errors.New(text)
+			}
+			chosen := best(list)
+			if i := slices.IndexFunc(list, func(v content.Version) bool { return v.ID == n.pin }); i >= 0 {
+				chosen = list[i]
+			}
+			v = &chosen
+		}
+		if n.by != "" && (at >= 0 && !v.Published.After(steps[at].version.Published) ||
+			at < 0 && there >= 0 && !v.Published.After(have[there].Published)) {
+			continue
+		}
+		if n.Project.Title == "" {
+			p, err := src.Project(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			n.Project = p
+		}
+		s := step{n.Kind, n.Project, *v}
+		if at >= 0 {
+			steps[at] = s
+		} else {
+			steps = append(steps, s)
+		}
+		for _, dep := range v.Dependencies {
+			if !dep.Required {
+				continue
+			}
+			if dep.ProjectID == "" {
+				return nil, fmt.Errorf("%s needs something that %s does not name. Look at its page", n.Project.Title, src.Name())
+			}
+			queue = append(queue, need{Want{Kind: content.Mod, Project: content.Project{ID: dep.ProjectID}}, dep.VersionID, n.Project.Title})
+		}
+	}
+	return steps, nil
+}
+
+func describe(in core.Instance, kind content.Kind) string {
+	if kind != content.Mod {
+		return "Minecraft " + in.GameVersion
+	}
+	return in.Loader.String() + " " + in.GameVersion
+}
+
+// Job tells how far an installation is.
+type Job struct{ done, total atomic.Int64 }
+
+// Part goes from 0 to 1.
+func (j *Job) Part() float32 {
+	total := j.total.Load()
+	if total <= 0 {
+		return 0
+	}
+	return min(float32(j.done.Load())/float32(total), 1)
+}
+
+// scheme is how all files have to be sent.
+var scheme = "https://"
+
+// check makes sure that a file can be downloaded, and that its name does not
+// lead out of the folder.
+func (s step) check(site string) error {
+	f, end := s.version.File, folders[s.kind][1]
+	switch {
+	case f.URL == "":
+		return &WebOnly{Title: s.project.Title, Site: site, Page: s.project.Page}
+	case !strings.HasPrefix(f.URL, scheme):
+		return fmt.Errorf("the address of %s is not safe", s.project.Title)
+	case !filepath.IsLocal(f.Name) || filepath.Base(f.Name) != f.Name || strings.ContainsAny(f.Name, `/\:`) || strings.HasPrefix(f.Name, "."):
+		return fmt.Errorf("the file of %s has a name that is not allowed", s.project.Title)
+	case !strings.EqualFold(filepath.Ext(f.Name), end):
+		return fmt.Errorf("%s is not a %s file, so the game could not use it", f.Name, end)
+	}
+	return nil
+}
+
+// WebOnly means that the author only allows downloads from the web page.
+type WebOnly struct{ Title, Site, Page string }
+
+func (e *WebOnly) Error() string {
+	return fmt.Sprintf("%s can only be downloaded from its page on %s. Put the file into the instance's folder yourself", e.Title, e.Site)
+}
+
+// Install gets what is wanted and everything it needs, and returns what is new.
+// Until all files have arrived, the instance stays as it is.
+func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instance, wants []Want, j *Job) ([]Item, error) {
+	busy.Lock()
+	defer busy.Unlock()
+	for _, w := range wants {
+		if w.Kind == content.Mod && in.Loader == core.Vanilla {
+			return nil, fmt.Errorf("%s has no mod loader. Edit it and choose one, such as Fabric", in.Name)
+		}
+	}
+	have, err := List(d, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := plan(ctx, src, in, have, wants)
+	if err != nil {
+		return nil, err
+	}
+	// Something it needs may already be there from another site, or by hand.
+	steps = slices.DeleteFunc(steps, func(s step) bool {
+		asked := slices.ContainsFunc(wants, func(w Want) bool { return w.Project.ID == s.project.ID })
+		return !asked && slices.ContainsFunc(have, func(i Item) bool {
+			return i.Kind == s.kind && i.File == s.version.File.Name && !i.Same(src.Name(), s.project.ID)
+		})
+	})
+	var total int64
+	for _, s := range steps {
+		if err := s.check(src.Name()); err != nil {
+			return nil, err
+		}
+		total += s.version.File.Size
+	}
+	j.total.Store(total)
+
+	incoming, err := os.MkdirTemp(d.InstanceDir(in.ID), ".incoming-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(incoming)
+	if err := download(ctx, steps, incoming, j); err != nil {
+		return nil, err
+	}
+
+	var added []Item
+	for i, s := range steps {
+		it := Item{Kind: s.kind, File: s.version.File.Name, Site: src.Name(), Project: s.project.ID, Title: s.project.Title,
+			Icon: s.project.Icon, Color: s.project.Color, Page: s.project.Page,
+			Version: s.version.ID, VersionName: s.version.Name, Published: s.version.Published}
+		for _, dep := range s.version.Dependencies {
+			if dep.Required {
+				it.Needs = append(it.Needs, dep.ProjectID)
+			}
+		}
+		// The old version goes, wherever it came from.
+		have = slices.DeleteFunc(have, func(old Item) bool {
+			if old.Kind != it.Kind || !old.Same(it.Site, it.Project) && old.File != it.File {
+				return false
+			}
+			it.Off = it.Off || old.Off && len(wants) > 0 && wanted(wants, it.Project)
+			drop := os.Remove
+			if old.Project == "" { // it is the user's own
+				drop = d.TrashFile
+			}
+			if err2 := drop(old.path(d, in.ID)); err2 != nil && !errors.Is(err2, os.ErrNotExist) {
+				err = err2
+			}
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+		to := it.path(d, in.ID)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), os.Rename(filepath.Join(incoming, fmt.Sprint(i)), to)); err != nil {
+			return nil, err
+		}
+		have, added = append(have, it), append(added, it)
+		if err := save(d, in.ID, have); err != nil {
+			return nil, err
+		}
+	}
+	return added, wake(d, in.ID, have, added)
+}
+
+func wanted(wants []Want, project string) bool {
+	return slices.ContainsFunc(wants, func(w Want) bool { return w.Project.ID == project })
+}
+
+// wake turns on what the new items need.
+func wake(d core.Dir, id string, have, added []Item) error {
+	for _, it := range have {
+		if it.Off && !slices.ContainsFunc(added, func(a Item) bool { return a.Same(it.Site, it.Project) }) && len(it.NeededBy(added)) > 0 {
+			if err := turn(d, id, it, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// download saves the files under their numbers.
+func download(ctx context.Context, steps []step, to string, j *Job) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	slots := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i, s := range steps {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			f := s.version.File
+			if err := web.SaveWith(ctx, f.URL, f.Header, filepath.Join(to, fmt.Sprint(i)), f.SHA1, func(n int64) { j.done.Add(n) }); err != nil {
+				cancel(err)
+			}
+		})
+	}
+	wg.Wait()
+	return context.Cause(ctx)
+}
+
+// Updates finds newer versions for what is installed. The result has a Want for
+// each, by site. What the sites do not answer for is told in the error, next to
+// what was found.
+func Updates(ctx context.Context, sources []content.Source, in core.Instance, items []Item) (map[string][]Want, error) {
+	found := map[string][]Want{}
+	var errs []error
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 6)
+	for _, it := range items {
+		at := slices.IndexFunc(sources, func(s content.Source) bool { return s.Name() == it.Site })
+		if at < 0 || it.Project == "" {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			list, err := fitting(ctx, sources[at], in, it.Kind, it.Project)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, err)
+				return
+			}
+			if len(list) == 0 {
+				return
+			}
+			if v := best(list); v.ID != it.Version && v.Published.After(it.Published) {
+				found[it.Site] = append(found[it.Site], Want{it.Kind, content.Project{ID: it.Project, Title: it.Title, Icon: it.Icon, Color: it.Color, Page: it.Page}, &v})
+			}
+		})
+	}
+	wg.Wait()
+	if len(errs) > 0 {
+		return found, errs[0]
+	}
+	return found, nil
+}

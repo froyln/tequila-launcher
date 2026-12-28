@@ -111,7 +111,18 @@ func (d Dir) CopyInstance(in Instance) (Instance, error) {
 	from := d.GameDir(in.ID)
 	in.Name += " copy"
 	in.Played = time.Time{}
-	return d.addInstance(in, func(game string) error { return os.CopyFS(game, os.DirFS(from)) })
+	list, err := os.ReadFile(d.ContentFile(in.ID))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return in, err
+	}
+	return d.addInstance(in, func(game string) error {
+		if list != nil {
+			if err := WriteFile(filepath.Join(filepath.Dir(game), "content.json"), list); err != nil {
+				return err
+			}
+		}
+		return os.CopyFS(game, os.DirFS(from))
+	})
 }
 
 // addInstance stores an instance in a new folder. The game folder is made by
@@ -226,6 +237,9 @@ func (d Dir) Contents(id string) (mods, worlds int) {
 	}
 	return mods, worlds
 }
+
+// ContentFile lists what the launcher has installed in an instance.
+func (d Dir) ContentFile(id string) string { return filepath.Join(d.InstanceDir(id), "content.json") }
 
 // checkID makes sure an ID is a single folder name. Anything else could lead
 // out of the data folder.
