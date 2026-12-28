@@ -1,3 +1,3 @@
 module github.com/froyln/tequila-launcher
 
-go 1.27.5
+go 1.25.0
