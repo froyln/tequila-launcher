@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"cmp"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ type screen struct {
 	ops    op.Ops
 	size   image.Point
 	scale  float32
+	button pointer.Buttons // the primary one if not set
 }
 
 func (s *screen) frame() {
@@ -45,7 +48,7 @@ func (s *screen) frame() {
 // waitFor draws frames until ok is true.
 func (s *screen) waitFor(what string, ok func() bool) {
 	s.t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		s.frame()
 		if ok() {
 			s.frame()
@@ -55,11 +58,16 @@ func (s *screen) waitFor(what string, ok func() bool) {
 	s.t.Fatalf("timed out waiting for %s", what)
 }
 
-// point sends mouse events to the control with the given accessible label.
+// point sends mouse events to what has the given accessible label. A control
+// comes before plain text.
 func (s *screen) point(label string, kinds ...pointer.Kind) {
 	s.t.Helper()
 	s.frame()
-	for _, n := range s.router.AppendSemantics(nil) {
+	nodes := s.router.AppendSemantics(nil)
+	slices.SortStableFunc(nodes, func(a, b input.SemanticNode) int {
+		return cmp.Compare(b.Desc.Class, a.Desc.Class) // unknown is the lowest
+	})
+	for _, n := range nodes {
 		if n.Desc.Label != label {
 			continue
 		}
@@ -69,6 +77,9 @@ func (s *screen) point(label string, kinds ...pointer.Kind) {
 			var buttons pointer.Buttons
 			if k == pointer.Press {
 				buttons = pointer.ButtonPrimary
+				if s.button != 0 {
+					buttons = s.button
+				}
 			}
 			s.router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: buttons, Position: at})
 		}
@@ -126,11 +137,11 @@ func newScreen(t *testing.T, scale float32) *screen {
 	return s
 }
 
-// TestCreateAndTrash uses the interface as a person would.
-func TestCreateAndTrash(t *testing.T) {
+// TestLibrary uses the main page as a person would.
+func TestLibrary(t *testing.T) {
 	s := newScreen(t, 1)
-	a := s.app
-	// A cached version list lets the dialog work without a network.
+	a, l := s.app, &s.app.library
+	// A cached version list lets the form work without a network.
 	cache := map[string]any{
 		"latest":   map[string]string{"release": "1.21.1"},
 		"versions": []map[string]string{{"id": "1.21.1", "type": "release"}, {"id": "24w33a", "type": "snapshot"}},
@@ -144,58 +155,105 @@ func TestCreateAndTrash(t *testing.T) {
 	s.click("Fabric")
 	s.click("Frozen night")
 	s.click("Create instance")
-	s.waitFor("the instance", func() bool { return a.page == pagePlay && a.library.current() != nil })
-	got := a.library.current()
-	if got.Name != "Beans" || got.Loader != core.Fabric || got.Scene != "frost" {
-		t.Fatalf("created %+v", got.Instance)
-	}
-	if a.settings.Hotbar[0] != got.ID {
-		t.Fatalf("hotbar = %q", a.settings.Hotbar)
+	s.waitFor("the instance", func() bool { return a.page == pageLibrary && l.current() != nil })
+	beans := l.current().Instance
+	if beans.Name != "Beans" || beans.Loader != core.Fabric || beans.Scene != "frost" {
+		t.Fatalf("created %+v", beans)
 	}
 
-	// In the inventory, a number moves the instance under the pointer.
-	s.press("E")
-	if a.page != pageInstances {
-		t.Fatal("E did not open the instances")
+	// Editing starts from the current values and changes only what was touched.
+	s.click("Edit")
+	s.waitFor("versions", func() bool { return s.has("1.21.1") })
+	s.click("Group")
+	s.write("Farm")
+	s.click("More memory")
+	s.click("Save changes")
+	s.waitFor("the change", func() bool { return a.page == pageLibrary && l.current().Group == "Farm" })
+	beans.Group, beans.MemoryMB = "Farm", beans.MemoryMB+memoryStep
+	if got := l.current().Instance; got != beans {
+		t.Fatalf("edited to %+v, want %+v", got, beans)
 	}
-	s.point("Beans", pointer.Move)
-	s.press("4")
-	if a.settings.Hotbar[0] != "" || a.settings.Hotbar[3] != got.ID {
-		t.Fatalf("hotbar = %q", a.settings.Hotbar)
+
+	s.press("D", key.ModShortcut)
+	s.waitFor("the copy", func() bool { return len(l.items) == 2 && l.current().Name == "Beans copy" })
+	s.press(key.NameLeftArrow)
+	if l.current().Name != "Beans" {
+		t.Fatal("the left arrow did not select the first instance")
+	}
+	s.press(key.NameRightArrow)
+	if l.current().Name != "Beans copy" {
+		t.Fatal("the right arrow did not select the next instance")
+	}
+
+	// Keys typed into the search field must not act on the instance.
+	s.press("F", key.ModShortcut)
+	s.write("copy")
+	if !s.has("Beans copy") || s.has("Beans") {
+		t.Fatal("the search did not filter")
+	}
+	s.press(key.NameDeleteForward)
+	if a.modal != nil {
+		t.Fatal("Delete in the search field asked to remove an instance")
+	}
+	s.press(key.NameEscape)
+	if !s.has("Beans") {
+		t.Fatal("Escape did not clear the search")
+	}
+
+	s.click("Group Farm")
+	if s.has("Beans") {
+		t.Fatal("the group did not close")
+	}
+	s.click("Group Farm")
+
+	s.click("Beans")
+	if l.current().Name != "Beans" || a.toast.text == notReady {
+		t.Fatal("one click should only select")
 	}
 	s.click("Beans")
-	if a.page != pagePlay {
-		t.Fatal("choosing an instance did not show it")
+	if a.toast.text != notReady {
+		t.Fatal("a double click did not start the game")
+	}
+	a.toast = toast{}
+	s.press(key.NameReturn)
+	if a.toast.text != notReady {
+		t.Fatal("Enter did not start the game")
 	}
 
-	s.click("Move to trash")
-	if a.modal == nil {
+	s.rightClick("Beans copy")
+	if a.modal == nil || l.current().Name != "Beans copy" {
+		t.Fatal("a right click did not open the menu")
+	}
+	l.menu[3].Click() // the panel has a button with the same name
+	s.frame()
+	s.frame()
+	if a.modal == nil || a.modalAt != nil {
 		t.Fatal("no confirmation shown")
 	}
 	s.press(key.NameEscape)
-	if a.modal != nil || len(a.library.items) != 1 {
+	if a.modal != nil || len(l.items) != 2 {
 		t.Fatal("Escape did not cancel")
 	}
-	s.click("Move to trash")
-	a.library.confirm.Click() // both buttons have the same label
-	s.waitFor("an empty library", func() bool { return a.modal == nil && len(a.library.items) == 0 })
-	if a.settings.Hotbar != [9]string{} {
-		t.Fatalf("hotbar = %q", a.settings.Hotbar)
-	}
+	s.press(key.NameDeleteForward)
+	l.confirm.Click()
+	s.waitFor("the copy to go", func() bool { return a.modal == nil && len(l.items) == 1 && l.current() != nil })
 }
 
-func TestAssignTradesPlaces(t *testing.T) {
-	a := &App{dir: core.Dir(t.TempDir())}
-	a.settings.Hotbar = [9]string{"a", "b"}
-	a.assign("a", 1)
-	a.assign("c", 0)
-	if a.settings.Hotbar != [9]string{"c", "a"} {
-		t.Fatalf("hotbar = %q", a.settings.Hotbar)
-	}
+func (s *screen) rightClick(label string) {
+	s.t.Helper()
+	s.button = pointer.ButtonSecondary
+	s.click(label)
+	s.button = 0
 }
 
-func (s *screen) press(name key.Name) {
-	s.router.Queue(key.Event{Name: name, State: key.Press}, key.Event{Name: name, State: key.Release})
+func (s *screen) press(name key.Name, mod ...key.Modifiers) {
+	e := key.Event{Name: name, State: key.Press}
+	for _, m := range mod {
+		e.Modifiers |= m
+	}
+	s.router.Queue(e)
+	e.State = key.Release
+	s.router.Queue(e)
 	s.frame()
 	s.frame()
 }
@@ -232,7 +290,7 @@ func TestSnapshot(t *testing.T) {
 		_, err := os.Stat(filepath.Join(a.dir.Cache(), "versions.json"))
 		return err == nil
 	})
-	a.create.seed, a.create.scene = 1, 2
+	a.form.seed, a.form.scene = 1, 2
 	settle()
 	s.save(out, "2-create")
 	s.click("Cancel")
@@ -260,25 +318,42 @@ func TestSnapshot(t *testing.T) {
 		}
 	}
 	a.library.reload(a)
+	settle()
+	s.save(out, "3-no-groups")
+	for id, group := range map[string]string{
+		"cobblemon-with-friends": "With friends", "better-mc": "With friends", "rlcraft": "Hard ones", "skyblock": "Hard ones",
+	} {
+		for _, it := range a.library.items {
+			if it.ID == id {
+				it.Group = group
+				if err := a.dir.SaveInstance(it.Instance); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	a.library.reload(a)
 	for i, name := range []string{"Vanilla", "Cobblemon with friends", "Create: Above and Beyond, my long winter world"} {
 		s.click(name)
+		s.point("Duplicate", pointer.Move)
 		settle()
-		s.save(out, "3-play-"+string(rune('a'+i)))
+		s.save(out, "3-library-"+string(rune('a'+i)))
 	}
-	s.click("RLCraft")
-	s.click("Play") // the tab
 	a.library.play.Click()
-	settle()
-	s.point("Open folder", pointer.Move)
+	s.frame()
 	settle()
 	s.save(out, "4-toast")
-	s.click("Move to trash")
+	s.rightClick("Better MC")
+	settle()
+	s.save(out, "4-menu")
+	s.press(key.NameEscape)
+	s.press(key.NameDeleteForward)
 	s.save(out, "4-trash")
 	s.press(key.NameEscape)
-
-	s.click("Instances")
+	s.click("Edit")
 	settle()
-	s.save(out, "5-instances")
+	s.save(out, "5-edit")
+	s.click("Cancel")
 
 	s.click("Discover")
 	s.waitFor("results", func() bool { return len(a.discover.hits) > 0 })
@@ -294,11 +369,14 @@ func TestSnapshot(t *testing.T) {
 
 	// The smallest window allowed.
 	s.size = image.Pt(960, 620)
-	s.click("Play")
-	settle()
-	s.save(out, "9-small-play")
 	s.click("Instances")
+	settle()
+	s.save(out, "9-small-library")
 	s.click("New instance")
 	settle()
 	s.save(out, "9-small-create")
+	s.size = image.Pt(1920, 1080)
+	s.click("Cancel")
+	settle()
+	s.save(out, "9-large-library")
 }

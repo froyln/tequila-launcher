@@ -2,12 +2,16 @@ package ui
 
 import (
 	"image"
+	"image/color"
+	"slices"
 	"strconv"
-	"unicode/utf8"
+	"strings"
+	"time"
 
-	"gioui.org/f32"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -17,33 +21,49 @@ import (
 	"github.com/froyln/tequila-launcher/internal/core"
 )
 
-// library holds the user's instances. Nine of them sit in the hotbar on the
-// Play page, and the Instances page shows all.
+// posterWidth is the column on the right of the library. It shows the world
+// of the selected instance and everything that can be done with it.
+const posterWidth = unit.Dp(340)
+
+// doubleClick is more patient than the toolkit's own 200 ms.
+const doubleClick = 450 * time.Millisecond
+
+// library is the main page: all instances on the left, the selected one on
+// the right.
 type library struct {
 	items    []*instanceItem
 	selected string // instance ID
 	loaded   bool
 
-	slots         [9]clickable
-	wheel         struct{} // event tag for scrolling through the hotbar
-	scrolled      float32
-	play          clickable
-	folder, trash clickable
-	all           clickable
-	marker        glide // position of the frame around the selected slot
-	first         clickable
-	confirm, keep clickable
-
-	list   widget.List
+	search widget.Editor
 	create clickable
+	first  clickable
+	list   widget.List
+	last   string // instance clicked last, to notice a double click
+	lastAt time.Time
+	heads  map[string]*clickable // group headings
+	lines  []line                // what the last frame showed
+
+	play          clickable
+	panel, menu   [4]clickable // the same actions beside the grid and on right-click
+	confirm, keep clickable
 }
 
 type instanceItem struct {
 	core.Instance
 	world world
 	click clickable
+	right struct{ _ byte } // event tag for the right mouse button
 	mods  int
 	saves int
+}
+
+// line is one row of the grid: a group heading or some instances.
+type line struct {
+	heading bool
+	group   string
+	count   int
+	items   []*instanceItem
 }
 
 // reload reads the instances from disk again.
@@ -57,8 +77,18 @@ func (l *library) reload(a *App) {
 			items[i] = it
 		}
 		return func() {
+			// Keep what is on screen, or a click under way would be lost.
+			for i, it := range items {
+				if j := slices.IndexFunc(l.items, func(old *instanceItem) bool { return old.ID == it.ID }); j >= 0 {
+					old := l.items[j]
+					old.Instance, old.world, old.mods, old.saves = it.Instance, it.world, it.mods, it.saves
+					items[i] = old
+				}
+			}
 			l.items, l.loaded = items, true
-			l.tidyHotbar(a)
+			if l.current() == nil && len(items) > 0 {
+				l.selected = items[0].ID
+			}
 			if err != nil {
 				a.fail(err.Error())
 			}
@@ -66,180 +96,443 @@ func (l *library) reload(a *App) {
 	})
 }
 
-func (l *library) find(id string) *instanceItem {
+func (l *library) current() *instanceItem {
 	for _, it := range l.items {
-		if it.ID == id {
+		if it.ID == l.selected {
 			return it
 		}
 	}
 	return nil
 }
 
-func (l *library) current() *instanceItem { return l.find(l.selected) }
-
-// slotOf returns the hotbar slot holding an instance, or -1.
-func (a *App) slotOf(id string) int {
-	for i, s := range a.settings.Hotbar {
-		if s == id {
-			return i
+// groups returns the names of all groups in use, sorted.
+func (l *library) groups() []string {
+	var names []string
+	for _, it := range l.items {
+		if it.Group != "" && !slices.Contains(names, it.Group) {
+			names = append(names, it.Group)
 		}
 	}
-	return -1
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return names
 }
 
-// tidyHotbar clears slots whose instance is gone, puts new instances in free
-// slots and makes sure something is selected.
-func (l *library) tidyHotbar(a *App) {
-	before := a.settings.Hotbar
-	bar := &a.settings.Hotbar
-	for i, id := range bar {
-		if l.find(id) == nil {
-			bar[i] = ""
+// arrange sorts the instances that match the search into lines. Headings
+// appear once there is a group. Searching looks inside closed groups too.
+func (l *library) arrange(cols int, closed []string) {
+	text := strings.ToLower(strings.TrimSpace(l.search.Text()))
+	groups := l.groups()
+	l.lines = l.lines[:0]
+	for _, g := range append(groups, "") {
+		var in []*instanceItem
+		for _, it := range l.items {
+			if it.Group == g && strings.Contains(strings.ToLower(it.Name+" "+describe(it.Instance)), text) {
+				in = append(in, it)
+			}
+		}
+		if len(in) == 0 {
+			continue
+		}
+		if len(groups) > 0 {
+			l.lines = append(l.lines, line{heading: true, group: g, count: len(in)})
+			if text == "" && slices.Contains(closed, g) {
+				continue
+			}
+		}
+		for some := range slices.Chunk(in, cols) {
+			l.lines = append(l.lines, line{items: some})
+		}
+	}
+}
+
+// move changes the selection with the arrow keys and keeps it in view.
+func (l *library) move(dx, dy int) {
+	var rows []int // indices of lines holding instances
+	r, c := -1, 0
+	for i, ln := range l.lines {
+		if ln.heading {
+			continue
+		}
+		for j, it := range ln.items {
+			if it.ID == l.selected {
+				r, c = len(rows), j
+			}
+		}
+		rows = append(rows, i)
+	}
+	if len(rows) == 0 {
+		return
+	}
+	if r < 0 { // the selection is hidden: start at the top
+		r = 0
+	} else if c += dx; c < 0 && r > 0 {
+		r--
+		c = len(l.lines[rows[r]].items) - 1
+	} else if c >= len(l.lines[rows[r]].items) && r < len(rows)-1 {
+		r, c = r+1, 0
+	} else {
+		r = min(max(r+dy, 0), len(rows)-1)
+	}
+	at := rows[r]
+	items := l.lines[at].items
+	l.selected = items[min(max(c, 0), len(items)-1)].ID
+	if p := l.list.Position; at <= p.First {
+		l.list.ScrollTo(max(at-1, 0)) // with its heading
+	} else if last := p.First + p.Count - 1; at >= last {
+		l.list.ScrollTo(p.First + at - last + 1)
+	}
+}
+
+// action is something that can be done with an instance.
+type action struct {
+	name, keys string
+	icon       *icon
+	do         func()
+}
+
+func (l *library) actions(a *App, it *instanceItem) [4]action {
+	return [4]action{
+		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
+		{"Open folder", "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
+		{"Duplicate", "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
+		{"Move to trash", "Delete", &iconTrash, func() {
+			a.showModal(func(gtx layout.Context) layout.Dimensions { return l.confirmTrash(gtx, a, it) })
+		}},
+	}
+}
+
+const notReady = "The launcher cannot start the game yet. That is the next thing being built."
+
+func (l *library) launch(a *App) {
+	a.say(notReady)
+}
+
+func (l *library) duplicate(a *App, it *instanceItem) {
+	a.say("Copying " + it.Name + ".")
+	a.async(func() func() {
+		in, err := a.dir.CopyInstance(it.Instance)
+		return func() {
+			if err != nil {
+				a.fail("Could not copy " + it.Name + ". " + err.Error())
+				return
+			}
+			a.say("Made " + in.Name + ".")
+			l.selected = in.ID
+			l.reload(a)
+		}
+	})
+}
+
+func (l *library) update(gtx layout.Context, a *App) {
+	if l.create.Clicked(gtx) || l.first.Clicked(gtx) {
+		openForm(a, nil)
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
+	for name, c := range l.heads {
+		if c.Clicked(gtx) {
+			closed := &a.settings.Collapsed
+			if i := slices.Index(*closed, name); i >= 0 {
+				*closed = slices.Delete(slices.Clone(*closed), i, i+1)
+			} else {
+				*closed = append(slices.Clone(*closed), name)
+			}
+			a.saveSettings()
 		}
 	}
 	for _, it := range l.items {
-		if free := a.slotOf(""); free >= 0 && a.slotOf(it.ID) < 0 {
-			bar[free] = it.ID
+		for it.click.Clicked(gtx) {
+			l.selected = it.ID
+			gtx.Execute(key.FocusCmd{}) // so that Enter means Play from here on
+			if l.last == it.ID && gtx.Now.Sub(l.lastAt) < doubleClick {
+				l.launch(a)
+				l.last = "" // a third click starts over
+			} else {
+				l.last, l.lastAt = it.ID, gtx.Now
+			}
 		}
-	}
-	if *bar != before {
-		a.saveSettings()
-	}
-	if l.current() == nil {
-		l.selected = ""
-		for _, id := range bar {
-			if id != "" {
-				l.selected = id
+		for {
+			ev, ok := gtx.Event(pointer.Filter{Target: &it.right, Kinds: pointer.Press})
+			if !ok {
 				break
+			}
+			if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonSecondary {
+				l.selected = it.ID
+				a.showMenu(func(gtx layout.Context) layout.Dimensions { return l.layoutMenu(gtx, a, it) })
 			}
 		}
 	}
-}
 
-// assign puts an instance in a slot, trading places with what was there.
-func (a *App) assign(id string, slot int) {
-	bar := &a.settings.Hotbar
-	if from := a.slotOf(id); from >= 0 {
-		bar[from] = bar[slot]
-	}
-	bar[slot] = id
-	a.saveSettings()
-}
-
-// step moves the selection to the next filled slot in a direction.
-func (l *library) step(a *App, dir int) {
-	n := len(a.settings.Hotbar)
-	at := max(a.slotOf(l.selected), 0)
-	for i := 1; i <= n; i++ {
-		if id := a.settings.Hotbar[((at+dir*i)%n+n)%n]; id != "" {
-			l.selected = id
-			return
-		}
-	}
-}
-
-func (l *library) updatePlay(gtx layout.Context, a *App) {
-	pick := func(i int) {
-		if id := a.settings.Hotbar[i]; id != "" {
-			l.selected = id
-		} else {
-			openCreate(a)
-		}
-	}
-	for i := range l.slots {
-		if l.slots[i].Clicked(gtx) {
-			pick(i)
-		}
-	}
-	switch k := pressed(gtx, append(digits, "E")...); k {
-	case "":
-	case "E":
-		a.goTo(pageInstances)
-	default:
-		if i := int(k[0] - '1'); a.settings.Hotbar[i] != "" {
-			pick(i)
-		}
-	}
+	l.search.SingleLine, l.search.Submit = true, true
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &l.wheel, Kinds: pointer.Scroll, ScrollY: pointer.ScrollRange{Min: -1000, Max: 1000}})
+		ev, ok := l.search.Update(gtx)
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok {
-			l.scrolled += e.Scroll.Y
+		if _, ok := ev.(widget.SubmitEvent); ok {
+			gtx.Execute(key.FocusCmd{})
+			l.selected = "" // the first match
+			l.move(0, 0)
 		}
 	}
-	// A notch of the wheel is large; a touchpad sends many small steps.
-	if notch := float32(gtx.Dp(40)); l.scrolled > notch || l.scrolled < -notch {
-		if l.scrolled > 0 {
-			l.step(a, 1)
-		} else {
-			l.step(a, -1)
-		}
-		l.scrolled = 0
+	if chord(gtx, "F") {
+		gtx.Execute(key.FocusCmd{Tag: &l.search})
 	}
-	if l.all.Clicked(gtx) {
-		a.goTo(pageInstances)
-		gtx.Execute(op.InvalidateCmd{})
+	if pressed(gtx, key.NameEscape) != "" {
+		l.search.SetText("")
+		gtx.Execute(key.FocusCmd{})
 	}
-	if l.first.Clicked(gtx) {
-		openCreate(a)
-	}
+
 	it := l.current()
 	if it == nil {
 		return
 	}
+	do := l.actions(a, it)
+	for i := range do {
+		if l.panel[i].Clicked(gtx) {
+			do[i].do()
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
 	if l.play.Clicked(gtx) {
-		a.say("The launcher cannot start the game yet. That is the next thing being built.")
+		l.launch(a)
 	}
-	if l.folder.Clicked(gtx) {
-		a.open(a.dir.GameDir(it.ID))
+	if gtx.Focused(&l.search) {
+		return // the keys below belong to the text
 	}
-	if l.trash.Clicked(gtx) {
-		a.modal = func(gtx layout.Context) layout.Dimensions { return l.confirmTrash(gtx, a, it) }
+	switch pressed(gtx, key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow,
+		key.NameReturn, key.NameEnter, key.NameF2, key.NameDeleteForward) {
+	case key.NameLeftArrow:
+		l.move(-1, 0)
+	case key.NameRightArrow:
+		l.move(1, 0)
+	case key.NameUpArrow:
+		l.move(0, -1)
+	case key.NameDownArrow:
+		l.move(0, 1)
+	case key.NameReturn, key.NameEnter:
+		l.launch(a)
+	case key.NameF2:
+		do[0].do()
+	case key.NameDeleteForward:
+		do[3].do()
+	}
+	if chord(gtx, "O") {
+		do[1].do()
+	}
+	if chord(gtx, "D") {
+		do[2].do()
 	}
 }
 
-func (l *library) layoutPlay(gtx layout.Context, a *App) layout.Dimensions {
-	l.updatePlay(gtx, a)
+func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
+	l.update(gtx, a)
 	size := gtx.Constraints.Max
-	area := clip.Rect{Max: size}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &l.wheel)
-	area.Pop()
-	if !l.loaded {
+	if !l.loaded || a.page != pageLibrary {
 		return layout.Dimensions{Size: size}
 	}
-	t := a.theme
-	layout.Flex{Axis: layout.Vertical, Spacing: layout.SpaceStart}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 32, Right: 32, Bottom: 34}.Layout(gtx, width(620, func(gtx layout.Context) layout.Dimensions {
-				if it := l.current(); it != nil {
-					return l.hero(gtx, a, it)
-				}
+	return layout.Flex{}.Layout(gtx,
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return column(gtx,
-					layout.Rigid(t.pixel(hero, white, "Start digging")),
-					gap(10),
-					layout.Rigid(width(460, t.lines(0, 17, medium, white, "An instance is its own copy of Minecraft, with its own version, mods and saves. Your first one goes in slot 1."))),
-					gap(20),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = 0
-						return t.bigButton(gtx, &l.first, &iconPlus, "New instance")
-					}))
-			}))
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Bottom: 22}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return l.hotbar(gtx, a) })
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return l.toolbar(gtx, a) }),
+					gap(16),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return l.grid(gtx, a) }))
 			})
 		}),
+		layout.Rigid(width(posterWidth, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = gtx.Constraints.Max
+			if it := l.current(); it != nil {
+				l.poster(gtx, a, it)
+			}
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		})),
 	)
-	return layout.Dimensions{Size: size}
 }
 
-func (t *theme) bigButton(gtx layout.Context, c *clickable, ic *icon, name string) layout.Dimensions {
-	return c.block(gtx, name, gold, 11, 30, func(gtx layout.Context) layout.Dimensions {
-		return row(gtx, layout.Rigid(ic.layout(24, umber)), gap(14), layout.Rigid(t.pixel(38, umber, name)))
+func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
+	t := a.theme
+	return row(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &l.create, gold, &iconPlus, "New instance")
+		}),
+		gap(12),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return t.input(gtx, &l.search, &iconSearch, "Search instances")
+		}),
+		gap(12),
+	)
+}
+
+func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
+	t := a.theme
+	if len(l.items) == 0 {
+		return t.message(gtx, "Start digging", "An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one.", func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &l.first, gold, &iconPlus, "Make an instance")
+		})
+	}
+	space := gtx.Dp(12)
+	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(168)+space), 1)
+	w := gtx.Constraints.Max.X/cols - space // leaves room before the scrollbar
+	l.arrange(cols, a.settings.Collapsed)
+	if len(l.lines) == 0 {
+		return t.message(gtx, "Nothing matches", "No instance has that name, version or loader.", nil)
+	}
+	return t.list(gtx, &l.list, len(l.lines), func(gtx layout.Context, i int) layout.Dimensions {
+		ln := l.lines[i]
+		if ln.heading {
+			return l.heading(gtx, a, ln)
+		}
+		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			children := make([]layout.FlexChild, len(ln.items))
+			for i, it := range ln.items {
+				children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+					return l.tile(gtx, a, it)
+				})
+			}
+			return layout.Flex{Gap: space}.Layout(gtx, children...)
+		})
+	})
+}
+
+func (l *library) heading(gtx layout.Context, a *App, ln line) layout.Dimensions {
+	t := a.theme
+	if l.heads == nil {
+		l.heads = map[string]*clickable{}
+	}
+	c := l.heads[ln.group]
+	if c == nil {
+		c = new(clickable)
+		l.heads[ln.group] = c
+	}
+	name, arrow := ln.group, &iconOpen
+	if name == "" {
+		name = "Other instances"
+	}
+	if slices.Contains(a.settings.Collapsed, ln.group) {
+		arrow = &iconClosed
+	}
+	fg := rgb(0xe6e0ef)
+	if c.Hovered() {
+		fg = white
+	}
+	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return c.layout(gtx, "Group "+name, pad(4, 0, func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Rigid(arrow.layout(12, gold)), gap(10),
+				layout.Rigid(t.pixel(24, fg, name)), gap(10),
+				layout.Rigid(t.lit(small, mist, strconv.Itoa(ln.count))), gap(12))
+		}))
+	})
+}
+
+func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
+	t := a.theme
+	chosen := it.ID == l.selected
+	return it.click.layout(gtx, it.Name, func(gtx layout.Context) layout.Dimensions {
+		semantic.SelectedOp(chosen).Add(gtx.Ops)
+		m := op.Record(gtx.Ops)
+		d := column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.X/2)
+				if p := a.thumb(it.world, true); p != nil {
+					return cover(gtx, p.img, size)
+				}
+				return layout.Dimensions{Size: size}
+			}),
+			layout.Rigid(pad(5, 9, func(gtx layout.Context) layout.Dimensions {
+				return column(gtx,
+					layout.Rigid(t.pixel(label, white, it.Name)),
+					layout.Rigid(t.text(small, regular, mist, describe(it.Instance))))
+			})),
+		)
+		call := m.Stop()
+		box := image.Rectangle{Max: d.Size}
+		face, edge, thick := obsidian, hollow, gtx.Dp(px)
+		if it.click.Hovered() {
+			face, edge = pebble, stone
+		}
+		if chosen {
+			face, edge, thick = pebble, gold, 2*thick
+		}
+		fill(gtx, face, box)
+		call.Add(gtx.Ops)
+		frame(gtx, edge, box, thick)
+		defer clip.Rect(box).Push(gtx.Ops).Pop()
+		event.Op(gtx.Ops, &it.right)
+		return d
+	})
+}
+
+// poster lists the selected instance's details and actions. The backdrop has
+// already drawn its world behind them.
+func (l *library) poster(gtx layout.Context, a *App, it *instanceItem) {
+	t := a.theme
+	layout.S.Layout(gtx, pad(20, 24, func(gtx layout.Context) layout.Dimensions {
+		do := l.actions(a, it)
+		children := []layout.FlexChild{
+			layout.Rigid(t.pixels(3, 38, white, it.Name)),
+			gap(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return row(gtx, fact(t, &iconCube, describe(it.Instance)), fact(t, &iconMemory, memory(it.MemoryMB)))
+			}),
+			gap(4),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return row(gtx, fact(t, &iconJar, plural(it.mods, "mod")), fact(t, &iconGlobe, plural(it.saves, "world")))
+			}),
+			gap(16),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return l.play.block(gtx, "Play "+it.Name, gold, 9, 30, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Rigid(iconPlay.layout(24, umber)), gap(14), layout.Rigid(t.pixel(38, umber, "Play")))
+				})
+			}),
+			gap(10),
+		}
+		for i := range do {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return t.actionRow(gtx, &l.panel[i], do[i], alpha(obsidian, 0xd8))
+			}))
+		}
+		return column(gtx, children...)
+	}))
+}
+
+// layoutMenu is what a right-click on an instance opens.
+func (l *library) layoutMenu(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
+	do := l.actions(a, it)
+	for i := range do {
+		if l.menu[i].Clicked(gtx) {
+			a.modal = nil
+			do[i].do()
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
+	return width(230, func(gtx layout.Context) layout.Dimensions {
+		children := make([]layout.FlexChild, len(do))
+		for i := range do {
+			children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.theme.actionRow(gtx, &l.menu[i], do[i], obsidian)
+			})
+		}
+		return column(gtx, children...)
+	})(gtx)
+}
+
+// actionRow draws an action as an icon, its name and its keyboard shortcut.
+func (t *theme) actionRow(gtx layout.Context, c *clickable, do action, face color.NRGBA) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return c.layout(gtx, do.name, func(gtx layout.Context) layout.Dimensions {
+		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if c.Hovered() {
+				face = stone
+			}
+			fill(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
+			return layout.Dimensions{Size: gtx.Constraints.Min}
+		}, pad(7, 14, func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Rigid(do.icon.layout(12, gold)), gap(14),
+				layout.Flexed(1, t.pixel(label, white, do.name)),
+				layout.Rigid(t.text(small, regular, mist, do.keys)))
+		}))
 	})
 }
 
@@ -254,52 +547,10 @@ func memory(mb int) string {
 	return strconv.FormatFloat(float64(mb)/1024, 'f', -1, 64) + " GB"
 }
 
-func (l *library) hero(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
-	t := a.theme
-	size := hero
-	if utf8.RuneCountInString(it.Name) > 22 {
-		size = 54
-	}
-	return column(gtx,
-		layout.Rigid(t.pixels(2, size, white, it.Name)),
-		gap(8),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return row(gtx,
-				fact(t, &iconCube, describe(it.Instance)), gap(22),
-				fact(t, &iconJar, plural(it.mods, "mod")), gap(22),
-				fact(t, &iconGlobe, plural(it.saves, "world")), gap(22),
-				fact(t, &iconMemory, memory(it.MemoryMB)))
-		}),
-		gap(20),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return row(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.bigButton(gtx, &l.play, &iconPlay, "Play")
-				}), gap(12),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.bigIconButton(gtx, &l.folder, &iconFolder, "Open folder")
-				}), gap(8),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.bigIconButton(gtx, &l.trash, &iconTrash, "Move to trash")
-				}), gap(16),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					// Names the button under the pointer.
-					switch {
-					case l.folder.Hovered():
-						return t.pixel(label, white, "Open folder")(gtx)
-					case l.trash.Hovered():
-						return t.pixel(label, white, "Move to trash")(gtx)
-					}
-					return layout.Dimensions{}
-				}))
-		}),
-	)
-}
-
-// fact is a small icon with a few words.
+// fact is a small icon with a few words. Facts share a row equally.
 func fact(t *theme, ic *icon, s string) layout.FlexChild {
-	return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return row(gtx, layout.Rigid(ic.layout(12, gold)), gap(8), layout.Rigid(t.lit(16, white, s)))
+	return layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return row(gtx, layout.Rigid(ic.layout(12, gold)), gap(8), layout.Flexed(1, t.lit(16, white, s)))
 	})
 }
 
@@ -311,86 +562,6 @@ func plural(n int, noun string) string {
 		return "1 " + noun
 	}
 	return strconv.Itoa(n) + " " + noun + "s"
-}
-
-// hotbar draws the nine slots. The selected one gets a thick white frame.
-func (l *library) hotbar(gtx layout.Context, a *App) layout.Dimensions {
-	t := a.theme
-	side, edge := gtx.Dp(76), gtx.Dp(px)
-	bar := side*len(l.slots) + 2*edge
-	total := image.Pt(bar+gtx.Dp(12)+side, side+2*edge)
-	fill(gtx, alpha(hollow, 0xd8), image.Rect(0, 0, bar, total.Y))
-
-	var selected image.Point
-	hovered, hoveredAt := "", image.Point{}
-	for i := range l.slots {
-		c, it := &l.slots[i], l.find(a.settings.Hotbar[i])
-		at := image.Pt(edge+i*side, edge)
-		name := "Empty slot " + strconv.Itoa(i+1)
-		if it != nil {
-			name = it.Name
-			if it.ID == l.selected {
-				selected = at
-			}
-		}
-		if c.Hovered() {
-			hovered, hoveredAt = name, at
-			if it == nil {
-				hovered = "New instance"
-			} else if it.ID == l.selected {
-				hovered = "" // its name is already the headline
-			}
-		}
-		off := op.Offset(at).Push(gtx.Ops)
-		gtx := gtx
-		gtx.Constraints = layout.Exact(image.Pt(side, side))
-		c.layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
-			box := image.Rectangle{Max: image.Pt(side, side)}
-			sunken(gtx, box.Max, c.Hovered())
-			in := box.Inset(2 * edge)
-			if it != nil {
-				o := op.Offset(in.Min).Push(gtx.Ops)
-				if p := a.thumb(it.world, true); p != nil {
-					coverAt(gtx, p.img, in.Size(), landmark, 1, f32.Point{})
-				}
-				o.Pop()
-			} else if c.Hovered() {
-				n := gtx.Dp(24)
-				o := op.Offset(image.Pt((side-n)/2, (side-n)/2)).Push(gtx.Ops)
-				iconPlus.layout(24, gold)(gtx)
-				o.Pop()
-			}
-			fg := white
-			if it == nil {
-				fg = alpha(mist, 0x60)
-			}
-			o := op.Offset(in.Min.Add(image.Pt(gtx.Dp(4), -gtx.Dp(1)))).Push(gtx.Ops)
-			gtx.Constraints.Min = image.Point{}
-			t.pixel(label, fg, strconv.Itoa(i+1))(gtx)
-			o.Pop()
-			return layout.Dimensions{Size: box.Max}
-		})
-		off.Pop()
-	}
-	if l.current() != nil && a.slotOf(l.selected) >= 0 {
-		selected.X = int(l.marker.to(gtx, float32(selected.X), 26))
-		box := image.Rectangle{Max: image.Pt(side, side)}.Add(selected)
-		frame(gtx, hollow, box.Inset(-4*edge), edge)
-		frame(gtx, white, box.Inset(-3*edge), 3*edge)
-	}
-	// Beside the hotbar, a chest opens the rest.
-	off := op.Offset(image.Pt(bar+gtx.Dp(12), edge)).Push(gtx.Ops)
-	chest := gtx
-	chest.Constraints = layout.Exact(image.Pt(side, side))
-	l.all.block(chest, "All instances", stone, 0, 0, iconChest.layout(36, white))
-	off.Pop()
-	if l.all.Hovered() {
-		hovered, hoveredAt = "All instances (E)", image.Pt(bar+gtx.Dp(12), edge)
-	}
-	if hovered != "" {
-		t.tooltip(gtx, hovered, hoveredAt.X+side/2, 0, total.X)
-	}
-	return layout.Dimensions{Size: total}
 }
 
 func (l *library) confirmTrash(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
@@ -414,108 +585,4 @@ func (l *library) confirmTrash(gtx layout.Context, a *App, it *instanceItem) lay
 	return a.dialog(gtx, "Move "+it.Name+" to the trash?",
 		"Its worlds, mods and settings go with it. You can still get them back from the trash folder in the launcher's data folder.",
 		&l.keep, "Keep it", &l.confirm, "Move to trash")
-}
-
-// layoutAll draws the Instances page. Pressing a number while pointing at an
-// instance moves it to that hotbar slot, as in the game's inventory.
-func (l *library) layoutAll(gtx layout.Context, a *App) layout.Dimensions {
-	k := pressed(gtx, append(digits, "E")...)
-	if k == "E" {
-		a.goTo(pagePlay)
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	for _, it := range l.items {
-		if it.click.Clicked(gtx) {
-			l.selected = it.ID
-			a.goTo(pagePlay)
-			gtx.Execute(op.InvalidateCmd{})
-		}
-		if k != "" && k != "E" && (it.click.Hovered() || gtx.Focused(&it.click.Clickable)) {
-			a.assign(it.ID, int(k[0]-'1'))
-			k = ""
-		}
-	}
-	if l.create.Clicked(gtx) {
-		openCreate(a)
-		return layout.Dimensions{Size: gtx.Constraints.Max}
-	}
-	t := a.theme
-	return layout.Inset{Top: 14, Left: 32, Right: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return column(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.header(gtx, "Instances", layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.button(gtx, &l.create, gold, &iconPlus, "New instance")
-				}), gap(12))
-			}),
-			gap(4),
-			layout.Rigid(t.text(body, regular, mist, "Point at an instance and press 1 to 9 to put it in that hotbar slot.")),
-			gap(18),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				if len(l.items) == 0 {
-					return t.message(gtx, "No instances yet", "Make one and it will show up here and in your hotbar.", nil)
-				}
-				return t.grid(gtx, &l.list, len(l.items), 230, func(gtx layout.Context, i int) layout.Dimensions {
-					return l.card(gtx, a, l.items[i])
-				})
-			}),
-		)
-	})
-}
-
-func (l *library) card(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
-	t := a.theme
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.X*10/16)
-	return it.click.layout(gtx, it.Name, func(gtx layout.Context) layout.Dimensions {
-		if p := a.thumb(it.world, true); p != nil {
-			cover(gtx, p.img, size)
-		} else {
-			fill(gtx, pebble, image.Rectangle{Max: size})
-		}
-		all := image.Rectangle{Max: size}
-		fade(gtx, hollow, all, image.Pt(0, size.Y*9/10), image.Pt(0, size.Y/3))
-		edge := hollow
-		if it.click.Hovered() {
-			edge = white
-		} else if it.ID == l.selected {
-			edge = gold
-		}
-		frame(gtx, edge, all, gtx.Dp(px))
-		if n := a.slotOf(it.ID); n >= 0 {
-			o := op.Offset(image.Pt(gtx.Dp(8), gtx.Dp(8))).Push(gtx.Ops)
-			box := image.Pt(gtx.Dp(26), gtx.Dp(28))
-			bevel(gtx, obsidian, box, false)
-			gtx := gtx
-			gtx.Constraints = layout.Exact(box)
-			layout.Center.Layout(gtx, t.pixel(label, white, strconv.Itoa(n+1)))
-			o.Pop()
-		}
-		gtx.Constraints = layout.Exact(size)
-		layout.SW.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return pad(10, 12, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx,
-					layout.Rigid(t.pixel(heading, white, it.Name)),
-					layout.Rigid(t.lit(small, white, describe(it.Instance))))
-			})(gtx)
-		})
-		return layout.Dimensions{Size: size}
-	})
-}
-
-// grid lays out n equal cells at least as wide as given, scrolling downwards.
-func (t *theme) grid(gtx layout.Context, l *widget.List, n int, least unit.Dp, cell func(gtx layout.Context, i int) layout.Dimensions) layout.Dimensions {
-	space := gtx.Dp(12)
-	cols := max((gtx.Constraints.Max.X+space)/(gtx.Dp(least)+space), 1)
-	return t.list(gtx, l, (n+cols-1)/cols, func(gtx layout.Context, r int) layout.Dimensions {
-		w := (gtx.Constraints.Max.X - space*cols) / cols // leaves room before the scrollbar
-		children := make([]layout.FlexChild, 0, cols)
-		for i := r * cols; i < min((r+1)*cols, n); i++ {
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
-				return cell(gtx, i)
-			}))
-		}
-		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Gap: space}.Layout(gtx, children...)
-		})
-	})
 }

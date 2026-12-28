@@ -1,0 +1,394 @@
+package ui
+
+import (
+	"context"
+	"image"
+	"math/rand/v2"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"gioui.org/f32"
+	"gioui.org/io/key"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/widget"
+
+	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/mojang"
+	"github.com/froyln/tequila-launcher/internal/scene"
+)
+
+// instanceForm is the page for making or editing an instance. The world being chosen
+// fills the window behind it.
+type instanceForm struct {
+	app       *App
+	old       *core.Instance // the one being edited, nil for a new one
+	group     widget.Editor
+	groups    []string // already in use, offered as buttons
+	picks     []clickable
+	memory    stepper
+	mb        int
+	name      widget.Editor
+	filter    widget.Editor
+	loader    choice
+	scenes    []clickable
+	scene     int
+	seed      uint32
+	shuffle   clickable
+	snapshots clickable
+	list      widget.List
+
+	manifest mojang.Manifest
+	err      error
+	shown    []*versionItem // versions matching the filter
+	version  string
+
+	focused        bool
+	saving         bool
+	cancel, submit clickable
+	retry          clickable
+}
+
+type versionItem struct {
+	mojang.Version
+	click clickable
+}
+
+// openForm shows the form for a new instance, or for changing an old one.
+func openForm(a *App, old *core.Instance) {
+	n := rand.Uint32()
+	f := &instanceForm{app: a, old: old, seed: n, scene: int(n % uint32(len(scene.All))), scenes: make([]clickable, len(scene.All))}
+	f.mb = a.settings.MemoryMB
+	f.groups = a.library.groups()
+	f.picks = make([]clickable, len(f.groups))
+	f.name.SingleLine, f.name.MaxLen = true, 80
+	f.group.SingleLine, f.group.MaxLen = true, 40
+	f.filter.SingleLine = true
+	if old != nil {
+		f.name.SetText(old.Name)
+		f.name.SetCaret(f.name.Len(), f.name.Len())
+		f.group.SetText(old.Group)
+		f.mb, f.version = old.MemoryMB, old.GameVersion
+		f.loader.index = max(slices.Index(core.Loaders, old.Loader), 0)
+		w := worldOf(*old)
+		f.seed = w.seed
+		f.scene = max(slices.IndexFunc(scene.All, func(s scene.Scene) bool { return s.ID == w.scene }), 0)
+	}
+	f.load()
+	a.form, a.page = f, pageForm
+}
+
+func (f *instanceForm) world() world { return world{scene.All[f.scene].ID, f.seed} }
+
+// load shows the cached version list at once, then the current one.
+func (f *instanceForm) load() {
+	f.err = nil
+	a := f.app
+	path := filepath.Join(a.dir.Cache(), "versions.json")
+	a.async(func() func() {
+		var m mojang.Manifest
+		if core.ReadJSON(path, &m) != nil {
+			return nil // nothing cached yet
+		}
+		return func() {
+			if len(f.manifest.Versions) == 0 {
+				f.setManifest(m)
+			}
+		}
+	})
+	a.async(func() func() {
+		m, err := mojang.FetchManifest(context.Background())
+		if err == nil {
+			// Only a cache: if this fails the list is fetched again next time.
+			_ = core.WriteJSON(path, m)
+		}
+		return func() {
+			if err != nil {
+				f.err = err
+				return
+			}
+			f.setManifest(m)
+		}
+	})
+}
+
+func (f *instanceForm) setManifest(m mojang.Manifest) {
+	f.manifest = m
+	if f.version == "" {
+		f.version = m.Latest.Release
+	}
+	f.refilter()
+	// Bring the chosen version into view.
+	if i := slices.IndexFunc(f.shown, func(v *versionItem) bool { return v.ID == f.version }); i > 0 {
+		f.list.ScrollTo(i)
+	}
+}
+
+func (f *instanceForm) refilter() {
+	text := strings.ToLower(strings.TrimSpace(f.filter.Text()))
+	f.shown = f.shown[:0]
+	for _, v := range f.manifest.Versions {
+		if (v.Type == mojang.Release || f.app.settings.Snapshots) && strings.Contains(strings.ToLower(v.ID), text) {
+			f.shown = append(f.shown, &versionItem{Version: v})
+		}
+	}
+}
+
+func (f *instanceForm) update(gtx layout.Context) {
+	a := f.app
+	if !f.focused {
+		f.focused = true
+		gtx.Execute(key.FocusCmd{Tag: &f.name})
+	}
+	changed(gtx, &f.name)
+	changed(gtx, &f.group)
+	for i, g := range f.groups {
+		if f.picks[i].Clicked(gtx) {
+			if f.group.Text() == g {
+				g = ""
+			}
+			f.group.SetText(g)
+		}
+	}
+	f.mb = f.memory.update(gtx, f.mb)
+	if changed(gtx, &f.filter) {
+		f.refilter()
+		f.list.Position = layout.Position{}
+	}
+	if f.snapshots.Clicked(gtx) {
+		a.settings.Snapshots = !a.settings.Snapshots
+		a.saveSettings()
+		f.refilter()
+	}
+	f.loader.update(gtx, len(core.Loaders))
+	for _, v := range f.shown {
+		if v.click.Clicked(gtx) {
+			f.version = v.ID
+		}
+	}
+	if f.retry.Clicked(gtx) {
+		f.load()
+	}
+	for i := range f.scenes {
+		if f.scenes[i].Clicked(gtx) {
+			f.scene = i
+		}
+	}
+	if f.shuffle.Clicked(gtx) {
+		f.seed = rand.Uint32()
+	}
+	if f.cancel.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
+		a.goTo(pageLibrary)
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	if f.submit.Clicked(gtx) && f.ready() {
+		f.saving = true
+		var in core.Instance
+		if f.old != nil {
+			in = *f.old
+		}
+		in.Name, in.Group = f.instanceName(), f.group.Text()
+		in.GameVersion, in.Loader = f.version, core.Loaders[f.loader.index]
+		in.MemoryMB = f.mb
+		in.Scene, in.Seed = scene.All[f.scene].ID, f.seed
+		a.async(func() func() {
+			var err error
+			if f.old != nil {
+				err = a.dir.SaveInstance(in)
+			} else {
+				in, err = a.dir.CreateInstance(in)
+			}
+			return func() {
+				f.saving = false
+				if err != nil {
+					a.fail("Could not save " + in.Name + ". " + err.Error())
+					return
+				}
+				if a.form == f { // the user may have gone elsewhere
+					a.goTo(pageLibrary)
+				}
+				a.library.selected = in.ID
+				a.library.reload(a)
+			}
+		})
+	}
+}
+
+func (f *instanceForm) ready() bool { return f.version != "" && !f.saving }
+
+// instanceName falls back to a description when the user typed no name.
+func (f *instanceForm) instanceName() string {
+	if n := strings.TrimSpace(f.name.Text()); n != "" {
+		return n
+	}
+	return describe(core.Instance{GameVersion: f.version, Loader: core.Loaders[f.loader.index]})
+}
+
+func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
+	f.update(gtx)
+	t := f.app.theme
+	names := make([]string, len(core.Loaders))
+	for i, l := range core.Loaders {
+		names[i] = l.String()
+	}
+	head, done := "New instance", "Create instance"
+	if f.old != nil {
+		head, done = "Edit instance", "Save changes"
+	}
+	size := gtx.Constraints.Max
+	layout.Inset{Top: 8, Left: 24, Bottom: 24}.Layout(gtx, width(560, func(gtx layout.Context) layout.Dimensions {
+		return panel(gtx, pad(18, 22, func(gtx layout.Context) layout.Dimensions {
+			return column(gtx,
+				layout.Rigid(t.pixel(title, white, head)),
+				gap(10),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					hint := "Name"
+					if f.version != "" {
+						hint = f.instanceName()
+					}
+					return row(gtx,
+						layout.Flexed(0.62, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.name, nil, hint) }),
+						gap(8),
+						layout.Flexed(0.38, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.group, nil, "Group") }))
+				}),
+				layout.Rigid(f.groupPicks),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Flexed(1, t.pixel(label, white, scene.All[f.scene].Name)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &f.shuffle, stone, &iconDice, "Shuffle")
+						}))
+				}),
+				gap(6),
+				layout.Rigid(f.worlds),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Flexed(1, t.pixel(label, white, "Mod loader")),
+						layout.Rigid(width(156, t.pixel(label, white, "Memory"))))
+				}),
+				gap(6),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.loader.layout(gtx, t, names...) }),
+						layout.Flexed(1, layout.Spacer{}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.memory.layout(gtx, t, f.mb) }))
+				}),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return t.input(gtx, &f.filter, &iconSearch, "Find a Minecraft version")
+						}), gap(12),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
+						}))
+				}),
+				gap(6),
+				layout.Flexed(1, f.versions),
+				gap(14),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return row(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &f.cancel, stone, nil, "Cancel")
+						}), gap(8),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							if !f.ready() {
+								gtx = gtx.Disabled()
+							}
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							return t.button(gtx, &f.submit, gold, nil, done)
+						}))
+				}),
+			)
+		}))
+	}))
+	return layout.Dimensions{Size: size}
+}
+
+// groupPicks offers the groups that exist already.
+func (f *instanceForm) groupPicks(gtx layout.Context) layout.Dimensions {
+	if len(f.groups) == 0 {
+		return layout.Dimensions{}
+	}
+	t := f.app.theme
+	return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+		children := []layout.FlexChild{layout.Rigid(t.text(small, regular, mist, "Put it in")), gap(4)}
+		for i, g := range f.groups {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				face, fg := pebble, mist
+				if strings.TrimSpace(f.group.Text()) == g {
+					face, fg = gold, umber
+				}
+				return f.picks[i].block(gtx, "Group "+g, face, 2, 10, t.pixel(18, fg, g))
+			}))
+		}
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(4)}.Layout(gtx, children...)
+	})
+}
+
+// worlds draws one small picture per scene, all grown from the same seed.
+func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
+	space, n := gtx.Dp(6), len(f.scenes)
+	side := (gtx.Constraints.Max.X - space*(n-1)) / n
+	children := make([]layout.FlexChild, n)
+	for i := range f.scenes {
+		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			c, size := &f.scenes[i], image.Pt(side, side)
+			return c.layout(gtx, scene.All[i].Name, func(gtx layout.Context) layout.Dimensions {
+				semantic.SelectedOp(i == f.scene).Add(gtx.Ops)
+				fill(gtx, hollow, image.Rectangle{Max: size})
+				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
+					coverAt(gtx, p.img, size, landmark, 1, f32.Point{})
+				}
+				edge, w := hollow, gtx.Dp(px)
+				if i == f.scene {
+					edge, w = gold, 2*w
+				} else if c.Hovered() {
+					edge = white
+				}
+				frame(gtx, edge, image.Rectangle{Max: size}, w)
+				return layout.Dimensions{Size: size}
+			})
+		})
+	}
+	return layout.Flex{Gap: space}.Layout(gtx, children...)
+}
+
+func (f *instanceForm) versions(gtx layout.Context) layout.Dimensions {
+	t := f.app.theme
+	gtx.Constraints.Min = gtx.Constraints.Max
+	switch {
+	case len(f.manifest.Versions) == 0 && f.err != nil:
+		return t.message(gtx, "The version list did not load", f.err.Error(), func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &f.retry, stone, nil, "Try again")
+		})
+	case len(f.manifest.Versions) == 0:
+		return t.message(gtx, "Loading versions", "Asking Mojang for the current list.", nil)
+	case len(f.shown) == 0:
+		return t.message(gtx, "No version matches", "Check the number, or turn on snapshots to include test versions.", nil)
+	}
+	return t.list(gtx, &f.list, len(f.shown), func(gtx layout.Context, i int) layout.Dimensions {
+		v := f.shown[i]
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return v.click.layout(gtx, v.ID, func(gtx layout.Context) layout.Dimensions {
+			return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				r := image.Rectangle{Max: gtx.Constraints.Min}
+				if v.ID == f.version {
+					fill(gtx, stone, r)
+					fill(gtx, gold, image.Rect(0, 0, gtx.Dp(2*px), r.Max.Y))
+				} else if v.click.Hovered() {
+					fill(gtx, pebble, r)
+				}
+				return layout.Dimensions{Size: r.Max}
+			}, pad(6, 14, func(gtx layout.Context) layout.Dimensions {
+				return row(gtx,
+					layout.Flexed(1, t.text(body, medium, white, v.ID)),
+					layout.Rigid(t.text(small, regular, mist, v.ReleaseTime.Format("2 Jan 2006"))))
+			}))
+		})
+	})
+}

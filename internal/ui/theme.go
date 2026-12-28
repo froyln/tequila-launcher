@@ -40,7 +40,6 @@ const (
 	label   = unit.Sp(20) // pixel face: buttons, tabs, field names
 	heading = unit.Sp(26) // pixel face: card and panel titles
 	title   = unit.Sp(40) // pixel face: page titles
-	hero    = unit.Sp(76) // pixel face: the selected instance
 )
 
 const (
@@ -78,11 +77,14 @@ var fontFiles embed.FS
 type theme struct {
 	shaper *text.Shaper
 	scroll material.Theme
+	// covered is set while a dialog or menu is open. Controls beneath it are
+	// out of reach, but should not look switched off.
+	covered bool
 }
 
 func newTheme() (*theme, error) {
 	var faces []font.FontFace
-	for _, name := range []string{"Barlow-Regular", "Barlow-Medium", "Barlow-SemiBold", "Jersey15-Regular"} {
+	for _, name := range []string{"Barlow-Regular", "Barlow-Medium", "Jersey15-Regular"} {
 		data, err := fontFiles.ReadFile("fonts/" + name + ".ttf")
 		if err != nil {
 			return nil, err

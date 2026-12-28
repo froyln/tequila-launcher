@@ -1,37 +1,28 @@
 package ui
 
-import (
-	"gioui.org/layout"
-
-	"github.com/froyln/tequila-launcher/internal/core"
-)
-
-const memoryStep = 512
+import "gioui.org/layout"
 
 // prefs is the settings view.
 type prefs struct {
-	less, more clickable
-	snapshots  clickable
-	moving     clickable
-	folder     clickable
+	memory    stepper
+	snapshots clickable
+	moving    clickable
+	folder    clickable
 }
 
 func (p *prefs) update(gtx layout.Context, a *App) {
-	s := a.settings
-	if p.less.Clicked(gtx) {
-		s.MemoryMB = max(s.MemoryMB-memoryStep, core.MinMemory)
-	}
-	if p.more.Clicked(gtx) {
-		s.MemoryMB = min(s.MemoryMB+memoryStep, core.MaxMemory)
+	s := &a.settings
+	save := false
+	if mb := p.memory.update(gtx, s.MemoryMB); mb != s.MemoryMB {
+		s.MemoryMB, save = mb, true
 	}
 	if p.snapshots.Clicked(gtx) {
-		s.Snapshots = !s.Snapshots
+		s.Snapshots, save = !s.Snapshots, true
 	}
 	if p.moving.Clicked(gtx) {
-		s.Still = !s.Still
+		s.Still, save = !s.Still, true
 	}
-	if s != a.settings {
-		a.settings = s
+	if save {
 		a.saveSettings()
 	}
 	if p.folder.Clicked(gtx) {
@@ -62,7 +53,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 				return panel(gtx, pad(10, 24, func(gtx layout.Context) layout.Dimensions {
 					return column(gtx,
 						setting("Memory for new instances", "Instances you already have keep their own amount.", func(gtx layout.Context) layout.Dimensions {
-							return p.stepper(gtx, a)
+							return p.memory.layout(gtx, t, a.settings.MemoryMB)
 						}),
 						setting("Snapshots", "Test versions of Minecraft. They can damage worlds, so keep backups.", func(gtx layout.Context) layout.Dimensions {
 							return t.checkbox(gtx, &p.snapshots, a.settings.Snapshots, "Show snapshots")
@@ -79,22 +70,4 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		)
 	}))
 	return layout.Dimensions{Size: size}
-}
-
-func (p *prefs) stepper(gtx layout.Context, a *App) layout.Dimensions {
-	t, mb := a.theme, a.settings.MemoryMB
-	step := func(c *clickable, ic *icon, name string, on bool) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if !on {
-				gtx = gtx.Disabled()
-			}
-			return t.iconButton(gtx, c, ic, name)
-		})
-	}
-	return row(gtx,
-		step(&p.less, &iconMinus, "Less memory", mb > core.MinMemory),
-		layout.Rigid(width(92, func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, t.pixel(24, white, memory(mb)))
-		})),
-		step(&p.more, &iconPlus, "More memory", mb < core.MaxMemory))
 }

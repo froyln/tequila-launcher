@@ -13,6 +13,8 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 	"gioui.org/widget"
+
+	"github.com/froyln/tequila-launcher/internal/core"
 )
 
 // clickable is a widget.Clickable that shows a focus ring for keyboard users
@@ -68,7 +70,7 @@ func (t *theme) button(gtx layout.Context, c *clickable, face color.NRGBA, ic *i
 	if face == gold {
 		fg = umber
 	}
-	if !gtx.Enabled() {
+	if !gtx.Enabled() && !t.covered {
 		face, fg = pebble, alpha(mist, 0x70)
 	}
 	return c.block(gtx, name, face, 8, 16, func(gtx layout.Context) layout.Dimensions {
@@ -85,28 +87,6 @@ func (t *theme) iconButton(gtx layout.Context, c *clickable, ic *icon, name stri
 		fg = alpha(mist, 0x50)
 	}
 	return c.block(gtx, name, stone, 11, 12, ic.layout(12, fg))
-}
-
-// bigIconButton is as tall as bigButton.
-func (t *theme) bigIconButton(gtx layout.Context, c *clickable, ic *icon, name string) layout.Dimensions {
-	return c.block(gtx, name, stone, 17, 17, ic.layout(24, white))
-}
-
-// tooltip draws a name above the current position, centred on x but kept
-// between left and right.
-func (t *theme) tooltip(gtx layout.Context, name string, x, left, right int) {
-	m := op.Record(gtx.Ops)
-	gtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(320), gtx.Dp(60))}
-	d := pad(6, 12, t.pixel(label, white, name))(gtx)
-	call := m.Stop()
-	at := min(max(x-d.Size.X/2, left), max(right-d.Size.X, left))
-	// Deferred, so that it is drawn over whatever comes later.
-	m = op.Record(gtx.Ops)
-	off := op.Offset(image.Pt(at, -d.Size.Y-gtx.Dp(12))).Push(gtx.Ops)
-	bevel(gtx, obsidian, d.Size, false)
-	call.Add(gtx.Ops)
-	off.Pop()
-	op.Defer(gtx.Ops, m.Stop())
 }
 
 // choice is a row of options of which exactly one is selected.
@@ -187,8 +167,8 @@ func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint strin
 		return layout.Dimensions{Size: size}
 	}, pad(10, 12, func(gtx layout.Context) layout.Dimensions {
 		field := layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			semantic.LabelOp(hint).Add(gtx.Ops)
-			return layout.Stack{}.Layout(gtx,
+			m := op.Record(gtx.Ops)
+			d := layout.Stack{}.Layout(gtx,
 				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 					if e.Len() > 0 {
 						return layout.Dimensions{}
@@ -201,6 +181,11 @@ func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint strin
 					return e.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow"}, body, brush(gtx, white), brush(gtx, stone))
 				}),
 			)
+			call := m.Stop()
+			defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
+			semantic.LabelOp(hint).Add(gtx.Ops)
+			call.Add(gtx.Ops)
+			return d
 		})
 		if ic == nil {
 			return row(gtx, field)
@@ -241,7 +226,52 @@ func pressed(gtx layout.Context, names ...key.Name) key.Name {
 	return hit
 }
 
-var digits = []key.Name{"1", "2", "3", "4", "5", "6", "7", "8", "9"}
+// chord reports whether a letter was pressed together with Ctrl, or Command
+// on macOS.
+func chord(gtx layout.Context, letter key.Name) bool {
+	hit := false
+	for {
+		ev, ok := gtx.Event(key.Filter{Required: key.ModShortcut, Name: letter})
+		if !ok {
+			return hit
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			hit = true
+		}
+	}
+}
+
+// stepper changes an amount of memory.
+type stepper struct{ less, more clickable }
+
+const memoryStep = 512
+
+func (s *stepper) update(gtx layout.Context, mb int) int {
+	if s.less.Clicked(gtx) {
+		mb = max(mb-memoryStep, core.MinMemory)
+	}
+	if s.more.Clicked(gtx) {
+		mb = min(mb+memoryStep, core.MaxMemory)
+	}
+	return mb
+}
+
+func (s *stepper) layout(gtx layout.Context, t *theme, mb int) layout.Dimensions {
+	step := func(c *clickable, ic *icon, name string, on bool) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !on {
+				gtx = gtx.Disabled()
+			}
+			return t.iconButton(gtx, c, ic, name)
+		})
+	}
+	return row(gtx,
+		step(&s.less, &iconMinus, "Less memory", mb > core.MinMemory),
+		layout.Rigid(width(84, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, t.pixel(24, white, memory(mb)))
+		})),
+		step(&s.more, &iconPlus, "More memory", mb < core.MaxMemory))
+}
 
 // message fills a view that has nothing to list: loading, empty or failed.
 func (t *theme) message(gtx layout.Context, head, detail string, action layout.Widget) layout.Dimensions {
@@ -260,4 +290,23 @@ func (t *theme) message(gtx layout.Context, head, detail string, action layout.W
 			}),
 		)
 	}))
+}
+
+// grid lays out n equal cells at least as wide as given, scrolling downwards.
+func (t *theme) grid(gtx layout.Context, l *widget.List, n int, least unit.Dp, cell func(gtx layout.Context, i int) layout.Dimensions) layout.Dimensions {
+	space := gtx.Dp(12)
+	cols := max((gtx.Constraints.Max.X+space)/(gtx.Dp(least)+space), 1)
+	return t.list(gtx, l, (n+cols-1)/cols, func(gtx layout.Context, r int) layout.Dimensions {
+		w := (gtx.Constraints.Max.X - space*cols) / cols // leaves room before the scrollbar
+		children := make([]layout.FlexChild, 0, cols)
+		for i := r * cols; i < min((r+1)*cols, n); i++ {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+				return cell(gtx, i)
+			}))
+		}
+		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Gap: space}.Layout(gtx, children...)
+		})
+	})
 }

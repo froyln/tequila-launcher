@@ -18,6 +18,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 
 	"github.com/froyln/tequila-launcher/internal/core"
 )
@@ -25,12 +26,11 @@ import (
 type page int
 
 const (
-	pagePlay page = iota
-	pageInstances
+	pageLibrary page = iota
 	pageDiscover
 	pageSettings
 	pageCount // the pages above have a tab
-	pageCreate
+	pageForm
 )
 
 // App is the state of the whole window.
@@ -49,11 +49,12 @@ type App struct {
 	library  library
 	discover discover
 	prefs    prefs
-	create   *createForm
+	form     *instanceForm
 
 	// modal, when set, is drawn above everything and takes all input.
 	modal     layout.Widget
 	modalArea struct{ outside, inside int }
+	modalAt   *image.Point // set for a menu, which opens at the mouse
 
 	toast toast
 
@@ -168,6 +169,7 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 
 	size := gtx.Constraints.Max
 	base := gtx
+	a.theme.covered = a.modal != nil
 	if a.modal != nil {
 		base = gtx.Disabled()
 	}
@@ -179,20 +181,19 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(a.topBar),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			switch a.page {
-			case pageInstances:
-				return a.library.layoutAll(gtx, a)
 			case pageDiscover:
 				return a.discover.layout(gtx, a)
 			case pageSettings:
 				return a.prefs.layout(gtx, a)
-			case pageCreate:
-				return a.create.layout(gtx)
+			case pageForm:
+				return a.form.layout(gtx)
 			}
-			return a.library.layoutPlay(gtx, a)
+			return a.library.layout(gtx, a)
 		}),
 	)
 	a.layoutToast(gtx)
 	if a.modal != nil {
+		a.theme.covered = false
 		a.layoutModal(gtx)
 	}
 	area.Pop()
@@ -205,7 +206,8 @@ type backdrop struct {
 	now, old *picture
 	changed  time.Time
 	tag      struct{ _ byte } // event tag for the pointer
-	mouse    f32.Point        // from -1 to 1 on both axes
+	mouse    f32.Point
+	moved    bool // the mouse has been over the window
 	x, y     glide
 }
 
@@ -218,44 +220,60 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 	size := gtx.Constraints.Max
 	b := &a.backdrop
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &b.tag, Kinds: pointer.Move})
+		ev, ok := gtx.Event(pointer.Filter{Target: &b.tag, Kinds: pointer.Move | pointer.Press})
 		if !ok {
 			break
 		}
 		if e, ok := ev.(pointer.Event); ok {
-			b.mouse = f32.Pt(e.Position.X/float32(size.X)*2-1, e.Position.Y/float32(size.Y)*2-1)
+			b.mouse, b.moved = e.Position, true
 		}
 	}
 	want, keep := world{scene: "agave", seed: 1}, true
 	if it := a.library.current(); it != nil {
 		want = it.world
 	}
-	if a.page == pageCreate {
-		want, keep = a.create.world(), false
+	if a.page == pageForm {
+		want, keep = a.form.world(), false
 	}
 	if a.library.loaded {
 		if p := a.view(want, keep); p != nil && p != b.now {
 			b.old, b.now, b.changed = b.now, p, gtx.Now
 		}
 	}
-	clear := a.page == pagePlay || a.page == pageCreate
+	// The page for an instance shows its world everywhere, the library only
+	// behind the selected one, and the others just hint at it.
+	all := image.Rectangle{Max: size}
+	sharp := image.Rectangle{}
+	switch a.page {
+	case pageLibrary:
+		sharp = image.Rect(size.X-gtx.Dp(posterWidth), 0, size.X, size.Y)
+	case pageForm:
+		sharp = all
+	}
 	var move f32.Point
-	if clear && !a.settings.Still {
+	if b.moved && !sharp.Empty() && !a.settings.Still {
 		reach := depth * float32(size.X)
-		move.X = b.x.to(gtx, -b.mouse.X*reach, 5)
-		move.Y = b.y.to(gtx, -b.mouse.Y*reach*0.5, 5)
+		move.X = b.x.to(gtx, (1-2*b.mouse.X/float32(size.X))*reach, 5)
+		move.Y = b.y.to(gtx, (1-2*b.mouse.Y/float32(size.Y))*reach*0.5, 5)
 	}
 	draw := func(p *picture) {
 		if p == nil {
 			return
 		}
-		img := p.img
-		if !clear {
-			img = p.soft
+		if sharp != all {
+			cover(gtx, p.soft, size)
+			fill(gtx, alpha(hollow, 0x98), all)
 		}
-		coverAt(gtx, img, size, 0.5, 1+2*depth, move)
+		if !sharp.Empty() {
+			defer op.Offset(sharp.Min).Push(gtx.Ops).Pop()
+			focus := float32(landmark)
+			if sharp == all {
+				focus = 0.5
+			}
+			coverAt(gtx, p.img, sharp.Size(), focus, 1+2*depth, move)
+		}
 	}
-	fill(gtx, obsidian, image.Rectangle{Max: size})
+	fill(gtx, obsidian, all)
 	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 {
 		draw(b.old)
 		o := paint.PushOpacity(gtx.Ops, t)
@@ -266,27 +284,25 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 		b.old = nil
 		draw(b.now)
 	}
-
-	all := image.Rectangle{Max: size}
-	switch a.page {
-	case pagePlay: // dark only where there is text
-		fade(gtx, alpha(hollow, 0xf4), all, image.Pt(0, size.Y*4/5), image.Pt(size.X/2, size.Y/4))
-		fade(gtx, alpha(hollow, 0xd0), all, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
-	case pageCreate:
-	default:
-		fill(gtx, alpha(hollow, 0x98), all)
+	if a.page == pageLibrary { // dark behind the details
+		fade(gtx, alpha(hollow, 0xf0), sharp, image.Pt(0, size.Y-gtx.Dp(250)), image.Pt(0, size.Y-gtx.Dp(480)))
+		fill(gtx, hollow, image.Rect(sharp.Min.X-gtx.Dp(px), 0, sharp.Min.X, size.Y))
 	}
-	fade(gtx, alpha(hollow, 0xf0), all, image.Point{}, image.Pt(0, gtx.Dp(130)))
+	top := all
+	if a.page == pageLibrary {
+		top.Max.X = sharp.Min.X
+	}
+	fade(gtx, alpha(hollow, 0xf0), top, image.Point{}, image.Pt(0, gtx.Dp(130)))
 }
 
 func (a *App) goTo(p page) {
 	a.page = p
-	a.create = nil
+	a.form = nil
 }
 
 func (a *App) topBar(gtx layout.Context) layout.Dimensions {
 	t := a.theme
-	names := [pageCount]string{"Play", "Instances", "Discover", "Settings"}
+	names := [pageCount]string{"Instances", "Discover", "Settings"}
 	for i := range a.tabs {
 		if a.tabs[i].Clicked(gtx) {
 			a.goTo(page(i))
@@ -300,7 +316,7 @@ func (a *App) topBar(gtx layout.Context) layout.Dimensions {
 		for i := range a.tabs {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				c := &a.tabs[i]
-				active := a.page == page(i) || a.page == pageCreate && page(i) == pageInstances
+				active := a.page == page(i) || a.page == pageForm && page(i) == pageLibrary
 				fg := rgb(0xe6e0ef)
 				if active || c.Hovered() {
 					fg = white
@@ -319,7 +335,7 @@ func (a *App) topBar(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// toast is a message that slides in at the bottom right, clear of buttons.
+// toast is a message that slides in from below, clear of buttons.
 type toast struct {
 	text  string
 	bad   bool
@@ -338,7 +354,7 @@ func (a *App) layoutToast(gtx layout.Context) {
 	if n.text == "" {
 		return
 	}
-	hidden := float32(gtx.Dp(400))
+	hidden := float32(gtx.Dp(220))
 	if n.since.IsZero() {
 		n.since = gtx.Now
 		n.slide.to(gtx, hidden, 1) // start outside the window
@@ -355,7 +371,7 @@ func (a *App) layoutToast(gtx layout.Context) {
 			target = hidden
 		}
 	}
-	x := n.slide.to(gtx, target, 11)
+	y := n.slide.to(gtx, target, 11)
 
 	mark, ic := gold, &iconAgave
 	if n.bad {
@@ -363,9 +379,9 @@ func (a *App) layoutToast(gtx layout.Context) {
 	}
 	w := gtx.Dp(360)
 	window := gtx.Constraints.Max
-	bottom := gtx.Dp(20)
-	if a.page == pagePlay {
-		bottom = gtx.Dp(124) // above the hotbar
+	right := gtx.Dp(20)
+	if a.page == pageLibrary {
+		right += gtx.Dp(posterWidth)
 	}
 	gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, window.Y)}
 	m := op.Record(gtx.Ops)
@@ -379,8 +395,17 @@ func (a *App) layoutToast(gtx layout.Context) {
 		}))
 	})
 	call := m.Stop()
-	defer op.Offset(image.Pt(window.X-w-gtx.Dp(20)+int(x), window.Y-d.Size.Y-bottom)).Push(gtx.Ops).Pop()
+	defer op.Offset(image.Pt(window.X-w-right, window.Y-d.Size.Y-gtx.Dp(20)+int(y))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
+}
+
+// showModal opens a dialog in the middle of the window.
+func (a *App) showModal(w layout.Widget) { a.modal, a.modalAt = w, nil }
+
+// showMenu opens a menu where the mouse is.
+func (a *App) showMenu(w layout.Widget) {
+	at := a.backdrop.mouse.Round()
+	a.modal, a.modalAt = w, &at
 }
 
 // layoutModal draws the dialog. Escape or a click outside closes it.
@@ -403,19 +428,26 @@ func (a *App) layoutModal(gtx layout.Context) {
 	area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.modalArea.outside)
 	area.Pop()
-	paint.Fill(gtx.Ops, alpha(hollow, 0xb0))
-
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		m := op.Record(gtx.Ops)
-		d := layout.UniformInset(24).Layout(gtx, a.modal)
-		call := m.Stop()
-		bevel(gtx, obsidian, d.Size, false)
-		// The dialog has its own area so that clicks on it stay inside.
-		defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
-		event.Op(gtx.Ops, &a.modalArea.inside)
-		call.Add(gtx.Ops)
-		return d
-	})
+	window, inset := gtx.Constraints.Max, unit.Dp(24)
+	if a.modalAt != nil {
+		inset = px
+	} else {
+		paint.Fill(gtx.Ops, alpha(hollow, 0xb0))
+	}
+	gtx.Constraints.Min = image.Point{}
+	m := op.Record(gtx.Ops)
+	d := layout.UniformInset(inset).Layout(gtx, a.modal)
+	call := m.Stop()
+	at := window.Sub(d.Size).Div(2)
+	if a.modalAt != nil { // keep the menu inside the window
+		at = image.Pt(min(a.modalAt.X, window.X-d.Size.X), min(a.modalAt.Y, window.Y-d.Size.Y))
+	}
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	bevel(gtx, obsidian, d.Size, false)
+	// The dialog has its own area so that clicks on it stay inside.
+	defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &a.modalArea.inside)
+	call.Add(gtx.Ops)
 }
 
 // dialog draws a question with two answers.
