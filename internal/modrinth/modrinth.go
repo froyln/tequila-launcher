@@ -46,6 +46,9 @@ type Project struct {
 	Author      string   `json:"author"`
 	IconURL     string   `json:"icon_url"`
 	Downloads   int      `json:"downloads"`
+	Gallery     []string `json:"gallery"`
+	Featured    string   `json:"featured_gallery"` // the author's favourite picture
+	Color       uint32   `json:"color"`            // average colour of the icon, 0xRRGGBB
 	Categories  []string `json:"display_categories"`
 }
 
