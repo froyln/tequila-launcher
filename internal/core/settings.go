@@ -23,7 +23,8 @@ type Settings struct {
 	Design string `json:"design"`
 	// Tabs is where the main navigation goes: "top", "left" or "right".
 	Tabs string `json:"tabs"`
-	// Tiles is the size of instances in the grid: "small", "medium" or "large".
+	// Tiles is the size of instances in the grid: "tiny", "small",
+	// "medium", "large" or "huge".
 	Tiles string `json:"tiles"`
 	// Scale is the size of the interface in percent.
 	Scale int `json:"scale"`

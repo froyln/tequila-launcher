@@ -27,10 +27,14 @@ func (a *App) small(w world, keep bool) *picture {
 
 func (a *App) iconSize() unit.Dp {
 	switch a.settings.Tiles {
+	case "tiny":
+		return 36
 	case "small":
 		return 52
 	case "large":
 		return 104
+	case "huge":
+		return 140
 	}
 	return 76
 }

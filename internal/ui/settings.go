@@ -80,7 +80,7 @@ func (p *prefs) options(a *App) []option {
 		list = add(list, "Tabs", "Where the main navigation goes.", &p.tabs, &s.Tabs,
 			[]string{"left", "top", "right"}, []string{"Left", "Top", "Right"})
 		list = add(list, "Instance size", "Smaller ones show more at once.", &p.tiles, &s.Tiles,
-			[]string{"small", "medium", "large"}, []string{"Small", "Medium", "Large"})
+			[]string{"tiny", "small", "medium", "large", "huge"}, []string{"Tiny", "Small", "Medium", "Large", "Huge"})
 		list = append(list, option{"Interface size", "Text, buttons and pictures. A small window limits it.", &p.scale,
 			[]string{"90", "100", "115", "130", "150"}, []string{"90%", "100%", "115%", "130%", "150%"},
 			func() string { return strconv.Itoa(s.Scale) }, func(v string) { s.Scale, _ = strconv.Atoi(v) }})

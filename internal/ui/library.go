@@ -428,12 +428,15 @@ func (a *App) tileWidth() unit.Dp {
 	if a.minimal() {
 		return a.iconSize() + 44
 	}
-	size := a.settings.Tiles
-	switch size {
+	switch a.settings.Tiles {
+	case "tiny":
+		return 88
 	case "small":
 		return 124
 	case "large":
-		return 236
+		return 228
+	case "huge":
+		return 300
 	}
 	return 168
 }
@@ -516,7 +519,12 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 		gtx.Constraints.Min = image.Point{}
 		d := column(gtx,
 			layout.Rigid(t.strong(label, white, it.Name)),
-			layout.Rigid(t.text(small, regular, mist, describe(it.Instance))))
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if a.settings.Tiles == "tiny" {
+					return layout.Dimensions{} // too narrow to read
+				}
+				return t.text(small, regular, mist, describe(it.Instance))(gtx)
+			}))
 		off.Pop()
 		box := image.Rect(0, 0, size.X, size.Y+d.Size.Y+gtx.Dp(12))
 		defer clip.Rect(box).Push(gtx.Ops).Pop()
@@ -537,6 +545,9 @@ func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.P
 	}
 	if bad {
 		p = a.thumb(it.world, true)
+		if a.settings.Tiles == "huge" && !a.minimal() {
+			p = a.small(it.world, true)
+		}
 		if size.X < size.Y*3/2 {
 			focus = landmark // a narrow part should have the building
 		}
@@ -557,10 +568,10 @@ func (a *App) corner(gtx layout.Context, it *instanceItem, size image.Point, cho
 	if a.settings.Panel != "hidden" || !chosen && !it.click.Hovered() {
 		return
 	}
-	side, edge := gtx.Dp(34), gtx.Dp(6)
+	side, edge := min(gtx.Dp(34), size.Y*3/5), min(gtx.Dp(6), size.Y/12)
 	defer op.Offset(size.Sub(image.Pt(side+edge, side+edge))).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(image.Pt(side, side))
-	it.play.block(gtx, "Play "+it.Name, gold, 0, 0, iconPlay.layout(24, umber))
+	it.play.block(gtx, "Play "+it.Name, gold, 0, 0, iconPlay.layout(gtx.Metric.PxToDp(side*7/10), umber))
 }
 
 // layoutPanel lists the selected instance's details and actions below its

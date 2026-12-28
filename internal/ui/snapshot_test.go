@@ -413,6 +413,9 @@ func TestLayouts(t *testing.T) {
 	}
 	s.click("Gold")
 	s.click("Animate")
+	if !a.settings.Calm {
+		t.Fatal("the checkbox for animations was out of reach")
+	}
 	s.click("Instances")
 	s.router.WakeupTime() // forget requests from before
 	s.frame()
@@ -683,6 +686,46 @@ func (s *screen) seven() {
 }
 
 // TestSnapshotMinimal saves pictures of the plain design.
+// TestInstanceSizes goes through the sizes in both designs.
+func TestInstanceSizes(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.settings.Panel = "hidden"
+	s.seven()
+	a.library.reload(a)
+	s.waitFor("the instances", func() bool { return len(a.library.items) == 7 })
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	for _, design := range []string{"Worlds", "Minimal"} {
+		last := 0
+		for _, size := range []string{"Tiny", "Small", "Medium", "Large", "Huge"} {
+			s.click("Settings")
+			s.click("Look")
+			s.click(design)
+			s.click(size)
+			s.click("Instances")
+			s.click("RLCraft")
+			for _, n := range s.router.AppendSemantics(nil) {
+				if n.Desc.Label == "RLCraft" && n.Desc.Class == semantic.Button {
+					if n.Desc.Bounds.Dx() <= last {
+						t.Errorf("%s, %s: not larger than the size before", design, size)
+					}
+					last = n.Desc.Bounds.Dx()
+				}
+			}
+			a.toast = toast{}
+			s.click("Play RLCraft")
+			if a.toast.text != notReady {
+				t.Errorf("%s, %s: Play does nothing", design, size)
+			}
+			if out != "" {
+				a.toast = toast{}
+				s.waitFor("pictures", func() bool { return a.worlds.loading == 0 && time.Since(a.backdrop.changed) > blend })
+				s.save(out, "s-"+design+"-"+size)
+			}
+		}
+	}
+}
+
 func TestSnapshotMinimal(t *testing.T) {
 	out := os.Getenv("TEQUILA_SNAPSHOT")
 	if out == "" {
