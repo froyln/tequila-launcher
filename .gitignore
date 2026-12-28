@@ -1,0 +1,36 @@
+# AI workflow files: never committed
+.ai/
+.claude/
+.skills/
+.agents/
+.cursor/
+.cursorrules
+.windsurf/
+.aider*
+.mcp.json
+ai-docs/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.github/copilot-instructions.md
+
+# Go build output
+/bin/
+/dist/
+/tequila-launcher
+*.exe
+*.test
+*.out
+*.prof
+*.syso
+go.work
+go.work.sum
+vendor/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
