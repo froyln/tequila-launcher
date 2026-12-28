@@ -70,7 +70,8 @@ Three things keep memory low beyond that:
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
 | `internal/mods` | Built | Installing modpacks, and mods, resource packs, shaders and data packs with what they need. The list of them, updates |
-| `internal/migrate` | Built | Finds the instances of Prism Launcher and MultiMC, and copies them |
+| `internal/migrate` | Built | Finds the instances of Prism Launcher, MultiMC and the Modrinth App, and copies them |
+| `internal/sqlite` | Built | Reads tables of SQLite databases, for the Modrinth App |
 | `internal/store` | Designed | Mod files shared between instances |
 
 A package is added when its first feature is. There are no empty placeholders in the tree.
@@ -224,6 +225,8 @@ A pack can also come from a file on the computer (**Built** in `packfile.go`). T
 ### Instances from other launchers
 
 **Built** in `internal/migrate`. Prism Launcher, PolyMC and MultiMC share one format: `instance.cfg` has the name, memory and last start, and `mmc-pack.json` the versions of the game and its loader. `Find` looks in the usual folders of each system, or in one that the player chooses. Nothing is ever written there, and `accounts.json` is not read.
+
+The Modrinth App has the game folders in `profiles/`, and all else in `app.db`. Since the summer of 2026 the version and loader are in `instance_content_sets`, before that in `profiles`; both are read (`modrinth.go`). A complete SQLite would make the launcher several megabytes larger for a handful of rows, so `internal/sqlite` reads just enough of the format: whole tables, also when their latest changes are still in the log of a running app. It opens only the tables with settings and instances, not those with accounts. The memory set for one instance only comes along from the older form.
 
 `Copy` builds the new instance in a hidden folder, like all others. Where the file system can, as on Btrfs, the system shares the data of both copies, so they take no extra space. The size alone does not tell whether there is room, so the free space is checked before each file, and copying stops when less than 1 GB is left. Links are replaced with what they lead to, because a copied link would let the game change the original.
 
