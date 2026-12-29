@@ -192,6 +192,21 @@ Still to come: a warning about `incompatible` pairs.
 
 It is not a constraint solver. Neither API publishes version ranges, so there is nothing to solve; exact ranges exist only inside the jars and are checked by the loader at start.
 
+### Mods that do not go together
+
+**Built** (`mods/check.go`). Before a game starts, and on the page with the mods, the launcher reads what each file says about itself: `fabric.mod.json`, `quilt.mod.json`, `mods.toml`, `neoforge.mods.toml` or `mcmod.info`, and those of the files inside it. It looks for:
+
+- mods that are missing, turned off, or there in a version that will not do
+- mods that name each other as incompatible
+- the same mod in two files
+- mods for another loader, or another version of Minecraft or the loader
+
+A wrong warning is worse than none, so only what is certain counts. A range or a version that cannot be read is no problem (`mods/ranges.go`), snapshots are not compared, and `config/fabric_loader_dependencies.json`, with which players overrule Fabric, turns off all but the last two. If a second mod stands in for one, as Sodium 0.6 does for Indium, Fabric leaves one of them out, so its needs are not looked at. Forge up to 1.12 has the needs of mods in their code, so only the same mod twice and other loaders are found there, and mods of LiteLoader are not read.
+
+If the player starts the game anyway, a hash of the warnings goes to `accepted` in `instance.json`, and the question comes back only when they change. What was read is kept in memory by path, size and time, as the first look at a hundred mods takes up to a second.
+
+`TestRealCheck` reads real instances, given in `TEQUILA_CHECK`. One that starts must give no warnings.
+
 ### Mod loaders
 
 Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge also need an installer to run.
