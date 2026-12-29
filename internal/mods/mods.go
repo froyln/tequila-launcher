@@ -210,10 +210,12 @@ func loadersFor(in core.Instance, kind content.Kind) []string {
 		return []string{""}
 	case in.Loader == core.Quilt:
 		return []string{string(core.Quilt), string(core.Fabric)}
+	case in.Loader == core.Babric:
+		return []string{string(core.Babric), string(core.Fabric)}
 	case in.Loader == core.NeoForge && in.GameVersion == "1.20.1": // it had just left Forge
 		return []string{string(core.NeoForge), string(core.Forge)}
 	}
-	return []string{string(in.Loader)}
+	return []string{string(in.Loader.ModsFor())}
 }
 
 // Fits reports whether a version is made for an instance.

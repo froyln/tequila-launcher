@@ -94,10 +94,12 @@ func manifestOf(name string, wanted []string) manifest {
 func descriptions(in core.Instance) []string {
 	newer := func(version string) bool { return content.CompareGames(in.GameVersion, version) >= 0 }
 	switch in.Loader {
-	case core.Fabric, core.LegacyFabric, core.Ornithe:
+	case core.Fabric, core.LegacyFabric, core.Ornithe, core.Babric:
 		return []string{fabricFile}
 	case core.Quilt:
 		return []string{quiltFile, fabricFile}
+	case core.Cleanroom:
+		return []string{oldForgeFile}
 	case core.Forge:
 		if newer("1.13") {
 			return []string{forgeFile}
@@ -121,7 +123,7 @@ func platform(in core.Instance) map[string]string {
 	}
 	p := map[string]string{"minecraft": game, "java": ""}
 	switch in.Loader {
-	case core.Fabric, core.LegacyFabric, core.Ornithe:
+	case core.Fabric, core.LegacyFabric, core.Ornithe, core.Babric:
 		p["fabricloader"], p["mixinextras"] = in.LoaderVersion, ""
 	case core.Quilt:
 		p["quilt_loader"], p["fabricloader"], p["mixinextras"] = in.LoaderVersion, "", ""
@@ -265,14 +267,14 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 // loads reports whether an instance can load what is for a loader.
 func loads(in core.Instance, loader string) bool {
 	switch in.Loader {
-	case core.Fabric, core.LegacyFabric, core.Ornithe:
+	case core.Fabric, core.LegacyFabric, core.Ornithe, core.Babric:
 		return loader == "Fabric"
 	case core.Quilt:
 		return loader == "Quilt" || loader == "Fabric"
 	case core.NeoForge:
 		return loader == "NeoForge" || loader == "Forge" && content.CompareGames(in.GameVersion, "1.20.5") < 0
 	}
-	return loader == in.Loader.String()
+	return loader == in.Loader.ModsFor().String()
 }
 
 // known is the name of a mod that is missing. Only its ID is known then, and

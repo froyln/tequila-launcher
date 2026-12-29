@@ -28,10 +28,14 @@ const (
 	Ornithe Loader = "ornithe"
 	// LegacyFabric is Fabric for Minecraft 1.3 to 1.13.2.
 	LegacyFabric Loader = "legacy-fabric"
+	// Babric is Fabric for Minecraft Beta 1.7.3.
+	Babric Loader = "babric"
+	// Cleanroom goes on with Forge for Minecraft 1.12.2, on a new Java.
+	Cleanroom Loader = "cleanroom"
 )
 
 // Loaders lists every loader in display order.
-var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, LegacyFabric, Ornithe, LiteLoader}
+var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, Cleanroom, LegacyFabric, Ornithe, Babric, LiteLoader}
 
 func (l Loader) String() string {
 	switch l {
@@ -51,8 +55,21 @@ func (l Loader) String() string {
 		return "Ornithe"
 	case LegacyFabric:
 		return "Legacy Fabric"
+	case Babric:
+		return "Babric"
+	case Cleanroom:
+		return "Cleanroom"
 	}
 	return string(l)
+}
+
+// ModsFor is the loader that sites file the mods under. Cleanroom loads those
+// of Forge.
+func (l Loader) ModsFor() Loader {
+	if l == Cleanroom {
+		return Forge
+	}
+	return l
 }
 
 const instanceFormat = 1
@@ -289,7 +306,7 @@ func (in Instance) ModFolders() []string {
 	var minor int
 	fmt.Sscanf(in.GameVersion, "1.%d", &minor)
 	// Forge gave this up with 1.13.
-	if minor > 0 && minor < 13 && (in.Loader == Forge || in.Loader == LiteLoader) && filepath.IsLocal(in.GameVersion) {
+	if minor > 0 && minor < 13 && (in.Loader.ModsFor() == Forge || in.Loader == LiteLoader) && filepath.IsLocal(in.GameVersion) {
 		return []string{"", in.GameVersion}
 	}
 	return []string{""}

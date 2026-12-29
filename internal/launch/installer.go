@@ -21,6 +21,7 @@ import (
 // installerProfile is the plan inside the installers of Forge and NeoForge.
 type installerProfile struct {
 	JSON      string    `json:"json"`
+	JVM       []string  `json:"jvmArgs"` // for Cleanroom
 	Path      string    `json:"path"`
 	Libraries []library `json:"libraries"`
 	Data      map[string]struct {
@@ -36,6 +37,14 @@ type installerProfile struct {
 	} `json:"install"`
 }
 
+// onMac makes the game use the first thread, as LWJGL 3 has to on macOS.
+// Mojang's own versions say so themselves.
+var onMac = func() (a argument) {
+	a.Rules, a.Value = []rule{{Action: "allow"}}, []string{"-XstartOnFirstThread"}
+	a.Rules[0].OS.Name = "osx"
+	return a
+}()
+
 // processor is a program that makes part of the patched game.
 type processor struct {
 	Sides     []string `json:"sides"`
@@ -50,7 +59,10 @@ type processor struct {
 func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number string, s setup, p *Progress) (installed, error) {
 	var done installed
 	base, artifact := forgeMaven+"net/minecraftforge/", "forge"
-	if l == core.NeoForge {
+	switch l {
+	case core.Cleanroom:
+		base, artifact = cleanMaven+"releases/com/cleanroommc/", "cleanroom"
+	case core.NeoForge:
 		base = neoForgeMaven + "net/neoforged/"
 		artifact, _ = neoForgeFor(game)
 	}
@@ -92,6 +104,13 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 	if err := readZipJSON(&z.Reader, plan.JSON, &done.Version); err != nil {
 		return done, err
 	}
+	if l == core.Cleanroom {
+		if done.Version.Parent != "" {
+			return done, fmt.Errorf("%s %s is too old to install. Choose a newer version of it", l, number)
+		}
+		done.Version.Whole = true
+		done.Version.Arguments.JVM = append(done.Version.Arguments.JVM, argument{Value: plan.JVM}, onMac)
+	}
 
 	// Some libraries are in the installer itself.
 	for _, f := range z.File {
@@ -111,6 +130,12 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 			// Without an address it is one that a processor is going to make.
 			if f.url != "" {
 				need = append(need, f.file)
+			} else if l == core.Cleanroom { // or it was in the installer
+				at, err := filepath.Rel(libraries(d), f.path)
+				if err != nil {
+					return done, err
+				}
+				done.Made = append(done.Made, at)
 			}
 		}
 	}

@@ -345,8 +345,13 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 		})
 	}
 	if d.loaderFor.Clicked(gtx) {
-		ids := append([]string{""}, loaderIDs()[1:]...)
-		a.pickFrom(append([]string{"Any loader"}, loaderNames()[1:]...), slices.Index(ids, d.loader), func(i int) {
+		ids, names := []string{""}, []string{"Any loader"}
+		for _, l := range core.Loaders {
+			if l != core.Vanilla && l == l.ModsFor() {
+				ids, names = append(ids, string(l)), append(names, l.String())
+			}
+		}
+		a.pickFrom(names, slices.Index(ids, d.loader), func(i int) {
 			d.loader = ids[i]
 			d.restart(a)
 		})
@@ -372,7 +377,7 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 func (d *discover) fit(a *App, it *instanceItem) {
 	d.version, d.loader, d.target = it.GameVersion, "", it.ID
 	if it.Loader != core.Vanilla {
-		d.loader = string(it.Loader)
+		d.loader = string(it.Loader.ModsFor())
 	}
 	d.recall(a)
 }

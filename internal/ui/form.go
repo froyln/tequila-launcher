@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"image"
 	"math/rand/v2"
@@ -143,10 +144,14 @@ func (a *App) gameVersions(got func(mojang.Manifest, error)) {
 func (f *instanceForm) setManifest(m mojang.Manifest) {
 	f.manifest = m
 	if f.version == "" {
-		f.version = m.Latest.Release
+		f.version = cmp.Or(launch.OnlyFor(f.loader), m.Latest.Release)
 	}
 	f.refilter()
-	// Bring the chosen version into view.
+	f.reveal()
+}
+
+// reveal brings the chosen version into view.
+func (f *instanceForm) reveal() {
 	if i := slices.IndexFunc(f.shown, func(v *versionItem) bool { return v.ID == f.version }); i > 0 {
 		f.list.ScrollTo(i)
 	}
@@ -156,7 +161,7 @@ func (f *instanceForm) refilter() {
 	text := strings.ToLower(strings.TrimSpace(f.filter.Text()))
 	f.shown = f.shown[:0]
 	for _, v := range f.manifest.Versions {
-		if (v.Type == mojang.Release || f.app.settings.Snapshots) && strings.Contains(strings.ToLower(v.ID), text) {
+		if (v.Type == mojang.Release || f.app.settings.Snapshots || v.ID == f.version) && strings.Contains(strings.ToLower(v.ID), text) {
 			f.shown = append(f.shown, &versionItem{Version: v})
 		}
 	}
@@ -191,7 +196,12 @@ func (f *instanceForm) update(gtx layout.Context) {
 		f.refilter()
 	}
 	if f.pickLoad.Clicked(gtx) {
-		a.pickFrom(loaderNames(), slices.Index(core.Loaders, f.loader), func(i int) { f.choose(core.Loaders[i], f.version) })
+		a.pickFrom(loaderNames(), slices.Index(core.Loaders, f.loader), func(i int) {
+			l := core.Loaders[i]
+			f.choose(l, cmp.Or(launch.OnlyFor(l), f.version))
+			f.refilter()
+			f.reveal()
+		})
 	}
 	if f.pickNum.Clicked(gtx) && !f.asking {
 		f.askNumber()

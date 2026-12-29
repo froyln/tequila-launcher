@@ -30,9 +30,24 @@ var liteLoaders = map[string]struct {
 // asmHashes are for the versions of ASM that LiteLoader uses.
 var asmHashes = map[string]string{"5.2": "2ea49e08b876bbd33e0a7ce75c8f371d29e1f10a", "5.0.3": "4333508b8dd8ee72aa4e39afa713b3a74579b773"}
 
+// OnlyFor is the version of Minecraft that a loader is made for, if there is
+// just one.
+func OnlyFor(l core.Loader) string {
+	switch l {
+	case core.Babric:
+		return "b1.7.3"
+	case core.Cleanroom:
+		return "1.12.2"
+	}
+	return ""
+}
+
 // Supports tells whether a loader can be used with a version of Minecraft, as
 // far as that is known without asking its site.
 func Supports(l core.Loader, game string) error {
+	if only := OnlyFor(l); only != "" && only != game {
+		return fmt.Errorf("%s is only for Minecraft %s. Choose that version or another mod loader", l, only)
+	}
 	if _, ok := liteLoaders[game]; l != core.LiteLoader || ok {
 		return nil
 	}

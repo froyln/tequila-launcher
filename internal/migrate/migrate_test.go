@@ -228,9 +228,11 @@ func TestOrnithe(t *testing.T) {
 		{"org.quiltmc.quilt-loader", "net.ornithemc:calamus-intermediary-gen2:1.12.2", "Ornithe  lacks Mine+Quilt mods next to Ornithe"},
 		{"net.fabricmc.fabric-loader", "net.fabricmc:intermediary:1.12.2", "Fabric 0.18 lacks slf4j+Mine"},
 		{"net.fabricmc.fabric-loader", "net.legacyfabric:intermediary:1.12.2", "Legacy Fabric 0.18 lacks slf4j+Mine"},
+		{"net.fabricmc.fabric-loader", "babric:intermediary-upstream:b1.7.3", "Babric 0.18 lacks slf4j+Mine"},
+		{"net.minecraftforge", "com.cleanroommc:cleanroom:0.7.21-alpha", "Cleanroom 0.18 lacks slf4j+Mine"},
 	} {
 		dir := t.TempDir()
-		write(t, dir, map[string]string{"instance.cfg": "name=x\n", "minecraft/a": "", "patches/net.fabricmc.intermediary.json": names(c.names),
+		write(t, dir, map[string]string{"instance.cfg": "name=x\n", "minecraft/a": "", "patches/net.fabricmc.intermediary.json": names(c.names), "patches/net.minecraftforge.json": names(c.names),
 			"patches/org.slf4j.slf4j-api.json": newer, "patches/mine.json": `{"libraries":[{"name":"a:b:1","url":"https://example.com/"}]}`,
 			"mmc-pack.json": pack(`{"uid":"net.minecraft","version":"1.12.2"},{"uid":"net.fabricmc.intermediary","version":"1.12.2","dependencyOnly":true},{"uid":"` + c.loader +
 				`","version":"0.18"},{"uid":"org.slf4j.slf4j-api","cachedName":"slf4j"},{"uid":"net.ornithemc.flap","cachedName":"Flap"},{"uid":"mine","cachedName":"Mine"}`)})

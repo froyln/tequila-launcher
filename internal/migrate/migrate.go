@@ -200,6 +200,14 @@ func read(dir string) (o Old, ok bool) {
 	if strings.HasPrefix(names, "net.legacyfabric:") && o.In.Loader == core.Fabric {
 		o.In.Loader = core.LegacyFabric
 	}
+	if strings.HasPrefix(names, "babric:") && o.In.Loader == core.Fabric {
+		o.In.Loader = core.Babric
+	}
+	if o.In.Loader == core.Forge && slices.ContainsFunc(patch(dir, "net.minecraftforge"), func(l struct{ Name, URL string }) bool {
+		return strings.HasPrefix(l.Name, "com.cleanroommc:cleanroom:")
+	}) {
+		o.In.Loader = core.Cleanroom
+	}
 	switch {
 	case !lite:
 	case o.In.Loader == core.Vanilla && launch.Supports(core.LiteLoader, o.In.GameVersion) == nil:

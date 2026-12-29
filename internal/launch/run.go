@@ -102,7 +102,7 @@ func (g *Game) command(p Player, natives string) (args, game []string) {
 		args = append(args, "-Djava.library.path="+natives)
 		add(&args, g.version.Arguments.JVM)
 		args = append(args, "-cp", values["classpath"])
-		if p.Demo {
+		if p.Demo && strings.Contains(old, "--username") { // before 1.3 there is none
 			// First, as old versions of Forge overlook it at the end and would
 			// start the whole game.
 			game = append(game, "--demo")

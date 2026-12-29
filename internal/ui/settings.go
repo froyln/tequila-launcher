@@ -119,14 +119,6 @@ func (p *prefs) options(a *App) []option {
 	return list
 }
 
-func loaderIDs() []string {
-	ids := make([]string, len(core.Loaders))
-	for i, l := range core.Loaders {
-		ids[i] = string(l)
-	}
-	return ids
-}
-
 func loaderNames() []string {
 	names := make([]string, len(core.Loaders))
 	for i, l := range core.Loaders {

@@ -3,6 +3,7 @@ package migrate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -36,7 +37,7 @@ func TestModrinth(t *testing.T) {
 		farm.In.Loader != core.Fabric || farm.In.LoaderVersion != "0.18.5" || farm.In.Played.Year() != 2026 || len(farm.Lacks) > 0 {
 		t.Errorf("farm: %+v", farm)
 	}
-	if odd.In.Loader != core.Vanilla || odd.In.LoaderVersion != "" || len(odd.Lacks) != 1 || odd.Lacks[0] != "babric" {
+	if odd.In.Loader != core.Babric || odd.In.LoaderVersion != "3" || len(odd.Lacks) > 0 {
 		t.Errorf("odd: %+v", odd)
 	}
 	if plain.In.Loader != core.Vanilla || !plain.In.Played.IsZero() || len(plain.Lacks) > 0 {
@@ -72,6 +73,14 @@ func TestModrinth2025(t *testing.T) {
 	if len(list) != 1 || list[0].In.Name != "Castle" || list[0].In.Group != "Old ones" || list[0].In.Loader != core.NeoForge ||
 		list[0].In.LoaderVersion != "47.1.106" || list[0].In.PlayedSeconds != 3600 || list[0].In.MemoryMB != min(3000, core.MemoryLimit()) {
 		t.Errorf("%+v", list)
+	}
+	data, err := os.ReadFile(filepath.Join(app, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, app, map[string]string{"app.db": strings.ReplaceAll(string(data), "neoforge", "newforge")})
+	if list := Find([]string{app}); len(list) != 1 || list[0].In.Loader != core.Vanilla || list[0].In.LoaderVersion != "" || len(list[0].Lacks) != 1 || list[0].Lacks[0] != "newforge" {
+		t.Errorf("with an unknown loader: %+v", list)
 	}
 	write(t, app, map[string]string{"app.db": "not a database"})
 	if list := Find([]string{app}); len(list) != 0 {

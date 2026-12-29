@@ -512,6 +512,41 @@ func TestImport(t *testing.T) {
 	}
 }
 
+// TestOnlyFor chooses loaders that are for one version of the game.
+func TestOnlyFor(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	cache := map[string]any{"latest": map[string]string{"release": "1.21.1"},
+		"versions": []map[string]string{{"id": "1.21.1", "type": "release"}, {"id": "1.12.2", "type": "release"}, {"id": "b1.8", "type": "old_beta"}, {"id": "b1.7.3", "type": "old_beta"}}}
+	if err := core.WriteJSON(filepath.Join(a.dir.Cache(), "versions.json"), cache); err != nil {
+		t.Fatal(err)
+	}
+	openForm(a, nil)
+	s.waitFor("versions", func() bool { return a.form.version == "1.21.1" })
+	s.click("Mod loader: None")
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.save(out, "loaders")
+	}
+	s.click("Babric")
+	if a.form.version != "b1.7.3" || !s.has("b1.7.3") || s.has("b1.8") {
+		t.Errorf("chose %q", a.form.version)
+	}
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "babric-form")
+	}
+	s.click("Mod loader: Babric")
+	s.click("Cleanroom")
+	s.click("Create instance")
+	s.waitFor("the instance", func() bool {
+		return len(a.library.items) == 1 && a.library.items[0].Loader == core.Cleanroom && a.library.items[0].GameVersion == "1.12.2"
+	})
+	a.discover.fit(a, a.library.items[0])
+	if a.discover.loader != "forge" {
+		t.Errorf("looks for mods of %q", a.discover.loader)
+	}
+}
+
 func TestLiteLoader(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app

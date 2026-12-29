@@ -139,6 +139,52 @@ func TestCommand(t *testing.T) {
 	}
 }
 
+// TestWith puts loaders on top of games that have another ASM and LWJGL.
+func TestWith(t *testing.T) {
+	var game, fabric, whole version
+	natives := `"natives":{"linux":"n","windows":"n","osx":"n"},"downloads":{"classifiers":{"n":{"url":"https://example.org/n"}}}`
+	for text, v := range map[string]*version{
+		`{"mainClass":"a","javaVersion":{"majorVersion":8},"libraries":[{"name":"org.ow2.asm:asm-all:4.1"},{"name":"x:jopt:1"},{"name":"x:lwjgl:1"},{"name":"x:lwjgl:1",` + natives + `},{"name":"x:jinput:1",` + natives + `}]}`: &game,
+		`{"mainClass":"b","libraries":[{"name":"org.ow2.asm:asm:9.1"},{"name":"x:lwjgl:2",` + natives + `}]}`:                                                                                                                     &fabric,
+		`{"mainClass":"c","whole":true,"javaVersion":{"majorVersion":25},"libraries":[{"name":"x:sdl:3"}]}`:                                                                                                                       &whole,
+	} {
+		if err := json.Unmarshal([]byte(text), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(v version) (list []string) {
+		for _, l := range v.Libraries {
+			files, err := l.files("/data")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range files {
+				list = append(list, filepath.Base(f.path))
+			}
+		}
+		return list
+	}
+	if got := strings.Join(names(game.with(fabric)), " "); got != "asm-9.1.jar lwjgl-2-n.jar jopt-1.jar jinput-1-n.jar" {
+		t.Errorf("Fabric's kind runs on %s", got)
+	}
+	v := game.with(whole)
+	if got := strings.Join(names(v), " "); got != "sdl-3.jar" || v.Java.Major != 25 {
+		t.Errorf("Cleanroom runs on %s and Java %d", got, v.Java.Major)
+	}
+}
+
+// TestOnly refuses loaders that are for one version of the game.
+func TestOnly(t *testing.T) {
+	for l, game := range map[core.Loader]string{core.Babric: "b1.7.3", core.Cleanroom: "1.12.2"} {
+		if err := Supports(l, game); err != nil {
+			t.Error(err)
+		}
+		if err := Supports(l, "1.21.1"); err == nil || !strings.Contains(err.Error(), game) {
+			t.Errorf("%s: %v", l, err)
+		}
+	}
+}
+
 func TestLog(t *testing.T) {
 	r := ring{secret: "a-long-secret"}
 	r.read(strings.NewReader(`Starting with a-long-secret
@@ -265,6 +311,7 @@ func TestOffered(t *testing.T) {
 	}
 	for l, game := range map[core.Loader]string{
 		core.Fabric: "1.21.1", core.Quilt: "1.21.1", core.LegacyFabric: "1.8.9", core.Ornithe: "1.12.2", core.NeoForge: "1.21.1", core.Forge: "1.20.1",
+		core.Babric: "b1.7.3", core.Cleanroom: "1.12.2",
 	} {
 		list, best, err := LoaderVersions(t.Context(), l, game)
 		if err != nil || len(list) < 5 || !slices.Contains(list, best) || compare(list[0], list[len(list)-1]) <= 0 {

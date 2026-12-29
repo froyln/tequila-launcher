@@ -26,6 +26,9 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	if in.Loader == core.LiteLoader {
 		return liteLoader(in.GameVersion)
 	}
+	if err := Supports(in.Loader, in.GameVersion); err != nil {
+		return version{}, "", err
+	}
 	number := in.LoaderVersion
 	if number == "" {
 		p.Begin("Choosing the version of "+in.Loader.String(), 0)
@@ -48,10 +51,13 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 		return have.Version, number, nil
 	}
 	switch in.Loader {
-	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe:
+	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe, core.Babric:
 		err = web.JSON(ctx, fmt.Sprintf("%s%s/%s/profile/json", metaOf[in.Loader], url.PathEscape(in.GameVersion), url.PathEscape(number)), &have.Version)
 		if err == nil && in.Loader == core.Ornithe {
 			err = addOrnithe(ctx, &have.Version, in.GameVersion)
+		}
+		if in.Loader == core.Babric { // it repeats those of the game
+			have.Version.Arguments.Game, have.Version.Arguments.JVM = nil, nil
 		}
 	default:
 		have, err = runInstaller(ctx, d, in.Loader, in.GameVersion, number, s, p)
@@ -115,6 +121,7 @@ func addOrnithe(ctx context.Context, v *version, game string) error {
 var metaOf = map[core.Loader]string{
 	core.LegacyFabric: "https://meta.legacyfabric.net/v2/versions/loader/",
 	core.Fabric:       "https://meta.fabricmc.net/v2/versions/loader/",
+	core.Babric:       "https://meta.babric.glass-launcher.net/v2/versions/loader/",
 	core.Quilt:        "https://meta.quiltmc.org/v3/versions/loader/",
 	core.Ornithe:      ornitheMeta + "fabric-loader/",
 }
@@ -122,13 +129,17 @@ var metaOf = map[core.Loader]string{
 const (
 	forgeMaven    = "https://maven.minecraftforge.net/"
 	neoForgeMaven = "https://maven.neoforged.net/releases/"
+	cleanMaven    = "https://repo.cleanroommc.com/"
 )
 
 // LoaderVersions lists the versions of a loader for one of Minecraft, newest
 // first, and tells which is the best.
 func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []string, best string, err error) {
+	if err := Supports(l, game); err != nil {
+		return nil, "", err
+	}
 	switch l {
-	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe:
+	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe, core.Babric:
 		if l == core.Ornithe { // it lists loaders for any version, but not names for its code
 			var names []struct{}
 			if err := web.JSON(ctx, ornitheMeta+"intermediary/"+url.PathEscape(game), &names); err != nil {
@@ -164,6 +175,18 @@ func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []str
 		}
 		list = startingWith(found.Versions, prefix)
 		newestFirst(list)
+	case core.Cleanroom:
+		var found struct {
+			Versions []string `json:"versions"`
+		}
+		if err := web.JSON(ctx, cleanMaven+"api/maven/versions/releases/com/cleanroommc/cleanroom", &found); err != nil {
+			return nil, "", err
+		}
+		list = slices.DeleteFunc(found.Versions, func(v string) bool { return compare(v, firstCleanroom) < 0 })
+		newestFirst(list)
+		if len(list) > 0 { // nearly all are called alpha, so that says nothing
+			return list, list[0], nil
+		}
 	case core.Forge:
 		if list, err = forges(ctx, game); err != nil {
 			return nil, "", err
@@ -189,6 +212,9 @@ func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []str
 	}
 	return list, best, nil
 }
+
+// firstCleanroom is the first version whose installer describes the whole game.
+const firstCleanroom = "0.7"
 
 func newestFirst(list []string) {
 	slices.SortStableFunc(list, func(a, b string) int { return compare(b, a) })

@@ -21,6 +21,8 @@ import (
 // for what they add.
 type version struct {
 	ID         string `json:"id"`
+	Parent     string `json:"inheritsFrom,omitempty"`
+	Whole      bool   `json:"whole,omitempty"` // a loader that brings all libraries of the game
 	Type       string `json:"type"`
 	MainClass  string `json:"mainClass"`
 	Assets     string `json:"assets"`
@@ -73,7 +75,7 @@ type rule struct {
 func allowed(rules []rule, features map[string]bool) bool {
 	ok := len(rules) == 0
 	for _, r := range rules {
-		fits := (r.OS.Name == "" || r.OS.Name == system()) && (r.OS.Arch == "" || r.OS.Arch == arch())
+		fits := (r.OS.Name == "" || r.OS.Name == system()) && (r.OS.Arch == "" || sameArch(r.OS.Arch))
 		for name, want := range r.Features {
 			fits = fits && features[name] == want
 		}
@@ -90,6 +92,16 @@ func system() string {
 		return "osx"
 	}
 	return runtime.GOOS
+}
+
+func sameArch(name string) bool {
+	switch name { // besides Mojang's, there are the names of other projects
+	case "x86_64", "x64":
+		name = "amd64"
+	case "aarch64", "aarch_64":
+		name = "arm64"
+	}
+	return name == arch()
 }
 
 func arch() string {
@@ -188,7 +200,12 @@ func (l library) files(d core.Dir) ([]libraryFile, error) {
 		return nil, nil
 	}
 	var list []libraryFile
-	add := func(r remote, natives bool) error {
+	add := func(r remote, name string, natives bool) (err error) {
+		if r.Path == "" { // Cleanroom leaves some out
+			if r.Path, err = mavenPath(name); err != nil {
+				return err
+			}
+		}
 		local := filepath.FromSlash(r.Path)
 		if !filepath.IsLocal(local) {
 			return errBroken
@@ -198,14 +215,14 @@ func (l library) files(d core.Dir) ([]libraryFile, error) {
 	}
 	if classifier := strings.ReplaceAll(l.Natives[system()], "${arch}", strconv.Itoa(strconv.IntSize)); classifier != "" && l.Downloads != nil {
 		if r, ok := l.Downloads.Classifiers[classifier]; ok {
-			if err := add(r, true); err != nil {
+			if err := add(r, l.Name+":"+classifier, true); err != nil {
 				return nil, err
 			}
 		}
 	}
 	switch {
 	case l.Downloads != nil && l.Downloads.Artifact != nil:
-		return list, add(*l.Downloads.Artifact, false)
+		return list, add(*l.Downloads.Artifact, l.Name, false)
 	case l.Downloads == nil && l.Natives == nil:
 		p, err := mavenPath(l.Name)
 		if err != nil {
@@ -215,7 +232,7 @@ func (l library) files(d core.Dir) ([]libraryFile, error) {
 		if base == "" {
 			base = mojangLibraries
 		}
-		return list, add(remote{p, strings.TrimSuffix(base, "/") + "/" + p, l.SHA1, l.Size}, false)
+		return list, add(remote{p, strings.TrimSuffix(base, "/") + "/" + p, l.SHA1, l.Size}, l.Name, false)
 	}
 	return list, nil
 }
@@ -223,13 +240,21 @@ func (l library) files(d core.Dir) ([]libraryFile, error) {
 // with puts a mod loader on top of a version. Its libraries replace others of
 // the same name.
 func (v version) with(loader version) version {
-	replaced := map[string]bool{}
+	replaced, natives := map[string]bool{}, map[string]bool{}
 	for _, l := range loader.Libraries {
 		replaced[l.key()] = true
+		if l.Natives[system()] != "" {
+			natives[l.key()] = true
+		}
 	}
+	// Fabric's loader does not start if a second copy of ASM is there.
+	replaced["org.ow2.asm:asm-all"] = replaced["org.ow2.asm:asm"]
 	all := slices.Clone(loader.Libraries)
+	if loader.Whole {
+		v.Libraries, v.Java = nil, loader.Java
+	}
 	for _, l := range v.Libraries {
-		if !replaced[l.key()] || l.Natives != nil {
+		if !replaced[l.key()] && l.Natives == nil || l.Natives != nil && !natives[l.key()] {
 			all = append(all, l)
 		}
 	}

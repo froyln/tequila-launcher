@@ -219,11 +219,17 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 | Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions only bring a version file (`oldInstaller`). Before 1.13 it refuses to run as the demo |
 | Legacy Fabric | `meta.legacyfabric.net/v2` | Same shape as Fabric, for Minecraft 1.3 to 1.13.2 |
 | Ornithe | meta.ornithemc.net | Its launch profile, newer libraries and Flap |
+| Babric | `meta.babric.glass-launcher.net/v2` | Same shape as Fabric, for Beta 1.7.3 only |
+| Cleanroom | `repo.cleanroommc.com` | Installer jar like Forge's, without processors, for 1.12.2 only. Its version file describes the whole game |
 | LiteLoader | A table in `liteloader.go` | One jar on top of launchwrapper and ASM, started with a tweak class |
 
 MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself (`installer.go`). They are deterministic, so their output goes in `libraries/` and is shared by every instance.
 
 Ornithe is Fabric's loader with names of its own for the code of versions up to 1.14.4. Its service lists loaders for any version of the game, so `LoaderVersions` first asks whether there are names. Like Ornithe's own installer, `addOrnithe` adds newer libraries than the game has, and Flap, a Java agent. Ornithe changed its names once, and Flap translates mods that were made for the old ones, such as Litematica 0.40.1. Flap itself fetches those names the first time an instance starts, so that start needs the network. CurseForge has no loader number for Ornithe, and is not asked for its mods.
+
+Babric is Fabric's loader for Minecraft Beta 1.7.3, with a newer LWJGL 2 that takes the place of the game's. Fabric's loader refuses to start with a second copy of ASM, so `with` leaves out the old one that the game brings.
+
+Cleanroom goes on with Forge for 1.12.2 and runs on Java 25 and LWJGL 3. Its version file lists every library, so those of the game are left out (`version.Whole`), and Java is only chosen once the loader is there. Versions before 0.7 are not offered. All its versions but one are called alpha, so the newest is the recommended one. Sites file its mods under Forge (`Loader.ModsFor`).
 
 LiteLoader ended in 2017 and its download site answers with errors, but its author's Maven repository still has the files. Files there can be replaced, and some were in 2026. So the last build of each version is fixed by its SHA-1, and only the six versions of Minecraft are offered whose file is the same in a second, independent collection: 1.10, 1.11, 1.11.2, 1.12, 1.12.1 and 1.12.2.
 

@@ -95,7 +95,7 @@ func TestLookup(t *testing.T) {
 // know, as it would answer with files for others.
 func TestUnknownLoaders(t *testing.T) {
 	c := Client{Key: "key"}
-	for _, l := range []string{"ornithe", "legacy-fabric"} {
+	for _, l := range []string{"ornithe", "legacy-fabric", "babric"} {
 		if r, err := c.Search(t.Context(), content.Query{Kind: content.Mod, Loader: l}); err != nil || len(r.Hits) > 0 {
 			t.Error(l, r, err)
 		}
