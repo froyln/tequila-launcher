@@ -148,7 +148,7 @@ func TestModrinthPack(t *testing.T) {
 	if err := core.ReadJSON(d.PackFile(in.ID), &r); err != nil || r.Version != "p1" || r.Files["options.txt"] != hashOf("c") || r.Files["mods/sodium.jar"] != hashOf("sodium") || len(r.Files) != 5 {
 		t.Errorf("record %+v, %v", r, err)
 	}
-	if twin, err := d.CopyInstance(in); err != nil || core.ReadJSON(d.PackFile(twin.ID), &r) != nil {
+	if twin, err := d.CopyInstance(t.Context(), in); err != nil || core.ReadJSON(d.PackFile(twin.ID), &r) != nil {
 		t.Errorf("the copy does not know its pack: %v", err)
 	}
 

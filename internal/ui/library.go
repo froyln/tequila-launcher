@@ -279,10 +279,10 @@ func (l *library) duplicate(a *App, it *instanceItem) {
 	}
 	a.say("Copying " + it.Name + ".")
 	key := jobKey(it.ID, "", "copy")
-	_, j := a.begin(key, "")
+	ctx, j := a.begin(key, "")
 	a.async(func() func() {
 		defer j.cancel()
-		in, err := a.dir.CopyInstance(it.Instance)
+		in, err := a.dir.CopyInstance(ctx, it.Instance)
 		return func() {
 			delete(a.jobs, key)
 			if err != nil {

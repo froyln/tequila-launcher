@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -310,53 +309,9 @@ func unquote(s string) string {
 	return b.String()
 }
 
-// walk visits everything in a folder. Links are followed, as a copy that still
-// leads to the original would change it. What is neither a file nor a folder is
-// left out, and so are links that lead nowhere or in a circle.
-func walk(ctx context.Context, from, rel string, above []os.FileInfo, do func(path, rel string, info os.FileInfo) error) error {
-	entries, err := os.ReadDir(from)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		path, name := filepath.Join(from, e.Name()), filepath.Join(rel, e.Name())
-		info, err := os.Stat(path)
-		if errors.Is(err, fs.ErrNotExist) || e.Type()&fs.ModeSymlink != 0 && err != nil {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() && !info.Mode().IsRegular() ||
-			info.IsDir() && slices.ContainsFunc(above, func(o os.FileInfo) bool { return os.SameFile(o, info) }) {
-			continue
-		}
-		if err := do(path, name, info); err != nil {
-			return err
-		}
-		if info.IsDir() {
-			if err := walk(ctx, path, name, append(slices.Clip(above), info), do); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (o Old) walk(ctx context.Context, do func(path, rel string, info os.FileInfo) error) error {
-	top, err := os.Stat(o.game)
-	if err != nil {
-		return err
-	}
-	return walk(ctx, o.game, "", []os.FileInfo{top}, do)
-}
-
 // Size adds up the files that would be copied.
 func (o Old) Size(ctx context.Context) (n int64, err error) {
-	err = o.walk(ctx, func(_, _ string, info os.FileInfo) error {
+	err = core.Walk(ctx, o.game, func(_, _ string, info os.FileInfo) error {
 		if !info.IsDir() {
 			n += info.Size()
 		}
@@ -376,21 +331,14 @@ func Copy(ctx context.Context, d core.Dir, o Old, site mods.Describer, memoryMB 
 	in := o.In
 	in.MemoryMB = cmp.Or(in.MemoryMB, memoryMB)
 	return d.BuildInstance(in, func(game string) error {
-		if err := os.MkdirAll(game, 0o755); err != nil {
-			return err
-		}
-		err := o.walk(ctx, func(path, rel string, info os.FileInfo) error {
-			to := filepath.Join(game, rel)
-			if info.IsDir() {
-				return os.MkdirAll(to, 0o755)
-			}
+		err := core.CopyFolder(ctx, o.game, game, func(size int64) error {
 			// Many file systems copy without using space, so only the disk
 			// itself can tell.
 			if free := freeBytes(game); free >= 0 && free < reserve {
 				return errors.New("the disk is almost full")
 			}
-			j.Add(info.Size())
-			return copyFile(path, to, info)
+			j.Add(size)
+			return nil
 		})
 		if err != nil {
 			return fmt.Errorf("%s was not copied: %w", in.Name, err)
@@ -401,21 +349,4 @@ func Copy(ctx context.Context, d core.Dir, o Old, site mods.Describer, memoryMB 
 		}
 		return core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), items)
 	})
-}
-
-func copyFile(from, to string, info os.FileInfo) error {
-	r, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	w, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm()|0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(w, r) // both are files, so the system can share their data
-	if err := errors.Join(err, w.Close()); err != nil {
-		return err
-	}
-	return os.Chtimes(to, info.ModTime(), info.ModTime()) // worlds and pictures are sorted by it
 }

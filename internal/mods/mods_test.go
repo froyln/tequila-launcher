@@ -141,7 +141,7 @@ func TestInstall(t *testing.T) {
 	expect("what is needed is turned on and stays new", "api-1.jar", "iris-1.jar", "sodium-2.jar")
 
 	// The copy knows as much as the original.
-	twin, err := d.CopyInstance(in)
+	twin, err := d.CopyInstance(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)
 	}

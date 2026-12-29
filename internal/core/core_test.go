@@ -51,7 +51,7 @@ func TestInstanceLifecycle(t *testing.T) {
 	}
 
 	// A copy takes the files along. Editing it leaves the original alone.
-	c, err := d.CopyInstance(a)
+	c, err := d.CopyInstance(t.Context(), a)
 	if err != nil || c.ID != "sky-pack-copy" {
 		t.Fatalf("copied to %+v, %v", c, err)
 	}
@@ -108,8 +108,8 @@ func TestRejectsPaths(t *testing.T) {
 			t.Errorf("DeleteInstance(%q) succeeded", id)
 		}
 		in := Instance{ID: id, Name: "x", GameVersion: "1", Loader: Fabric, MemoryMB: 4096}
-		if _, err := d.CopyInstance(in); err == nil {
-			t.Errorf("CopyInstance(%q) succeeded", id)
+		if _, err := d.CopyInstance(t.Context(), in); err == nil {
+			t.Errorf("CopyInstance(t.Context(), %q) succeeded", id)
 		}
 		if d.SaveInstance(in) == nil {
 			t.Errorf("SaveInstance(%q) succeeded", id)
@@ -293,5 +293,34 @@ func TestLock(t *testing.T) {
 	}
 	if out := second(); !strings.Contains(out, "got it: false") {
 		t.Errorf("two copies at once: %s", out)
+	}
+}
+
+func TestCopyLinks(t *testing.T) {
+	d := Dir(t.TempDir())
+	in, err := d.CreateInstance(Instance{Name: "A", GameVersion: "1.21", Loader: Vanilla, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := filepath.Join(t.TempDir(), "world")
+	if err := WriteFile(filepath.Join(world, "level.dat"), []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(world, filepath.Join(d.GameDir(in.ID), "saves", "World")); err != nil {
+		t.Skip("no links here: ", err)
+	}
+	twin, err := d.CopyInstance(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(d.GameDir(twin.ID), "saves", "World", "level.dat")
+	if data, err := os.ReadFile(copied); err != nil || string(data) != "old" {
+		t.Fatalf("the copy has %q, %v", data, err)
+	}
+	if err := os.WriteFile(copied, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(world, "level.dat")); string(data) != "old" {
+		t.Error("the copy still has the world of the original")
 	}
 }

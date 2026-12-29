@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -124,8 +125,9 @@ func (d Dir) CreateInstance(in Instance) (Instance, error) {
 	})
 }
 
-// CopyInstance makes a second instance with the same settings and files.
-func (d Dir) CopyInstance(in Instance) (Instance, error) {
+// CopyInstance makes a second instance with the same settings and files. Folders
+// that are links become real ones, so that both have worlds of their own.
+func (d Dir) CopyInstance(ctx context.Context, in Instance) (Instance, error) {
 	if err := checkID(in.ID); err != nil {
 		return in, err
 	}
@@ -143,7 +145,7 @@ func (d Dir) CopyInstance(in Instance) (Instance, error) {
 				return err
 			}
 		}
-		return os.CopyFS(game, os.DirFS(from))
+		return CopyFolder(ctx, from, game, func(int64) error { return nil })
 	})
 }
 
