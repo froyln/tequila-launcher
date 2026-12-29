@@ -251,7 +251,7 @@ func vanilla(ctx context.Context, d core.Dir, id string) (version, error) {
 		return v, fmt.Errorf("invalid Minecraft version %q", id)
 	}
 	path := filepath.Join(versions(d), id, id+".json")
-	if err := core.ReadJSON(path, &v); err == nil && v.ID == id {
+	if err := core.ReadJSON(path, &v); err == nil && v.ID == id && !repairs(ctx) {
 		return v, nil
 	}
 	m, err := mojang.FetchManifest(ctx)
@@ -315,6 +315,11 @@ func getAssets(ctx context.Context, d core.Dir, v version, game string, p *Progr
 		folder = filepath.Join(game, "resources")
 	case list.Virtual:
 		folder = filepath.Join(assets(d), "virtual", id)
+		if repairs(ctx) { // these are other names or copies of the same files
+			if err := os.RemoveAll(folder); err != nil {
+				return "", err
+			}
+		}
 	default:
 		return folder, nil
 	}

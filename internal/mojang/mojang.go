@@ -8,7 +8,8 @@ import (
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
-const manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+// ManifestURL is where the list of versions is. Tests replace it.
+var ManifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
 // Release is the type of a finished version. Others are "snapshot",
 // "old_beta" and "old_alpha".
@@ -35,6 +36,6 @@ type Version struct {
 // FetchManifest downloads the current version list.
 func FetchManifest(ctx context.Context) (Manifest, error) {
 	var m Manifest
-	err := web.JSON(ctx, manifestURL, &m)
+	err := web.JSON(ctx, ManifestURL, &m)
 	return m, err
 }

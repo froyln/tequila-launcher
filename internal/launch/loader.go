@@ -44,7 +44,7 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	}
 	saved := filepath.Join(versions(d), name, name+".json")
 	var have installed
-	if err := core.ReadJSON(saved, &have); err == nil && have.complete(d) {
+	if err := core.ReadJSON(saved, &have); err == nil && have.complete(d) && !repairs(ctx) {
 		return have.Version, number, nil
 	}
 	switch in.Loader {

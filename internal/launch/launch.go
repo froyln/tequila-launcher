@@ -77,6 +77,11 @@ const emptySHA1 = "da39a3ee5e6b4b0d3255bfef95601890afd80709"
 
 // fetch downloads the files that are missing.
 func fetch(ctx context.Context, p *Progress, step string, files []file) error {
+	if repairs(ctx) {
+		if err := discard(ctx, p, files); err != nil {
+			return err
+		}
+	}
 	seen := map[string]bool{}
 	var missing []file
 	var total int64
@@ -102,7 +107,10 @@ func fetch(ctx context.Context, p *Progress, step string, files []file) error {
 	for range min(web.Parallel, len(missing)) {
 		wg.Go(func() {
 			for f := range next {
-				err := web.Save(ctx, f.url, f.path, f.sha1, p.Add)
+				sum, err := f.sum(ctx)
+				if err == nil {
+					err = web.Save(ctx, f.url, f.path, sum, p.Add)
+				}
 				if err == nil && f.exec {
 					err = os.Chmod(f.path, 0o755)
 				}
