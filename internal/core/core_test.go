@@ -150,6 +150,12 @@ func TestSettings(t *testing.T) {
 	if s, err = d.LoadSettings(); err == nil || s.MemoryMB != 4096 {
 		t.Fatalf("damaged file: %+v, %v", s, err)
 	}
+	if err := d.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(string(d), damagedName)); string(data) != "{" {
+		t.Errorf("the damaged file was not kept: %q", data)
+	}
 }
 
 func TestShotsAndSkins(t *testing.T) {

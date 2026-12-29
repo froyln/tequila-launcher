@@ -80,7 +80,7 @@ A package is added when its first feature is. There are no empty placeholders in
 
 ```
 tequila-launcher/
-  settings.json
+  settings.json            a damaged one is kept as settings-damaged.json
   launcher.lock            held by the launcher that is running
   unfinished               only there while a game is being prepared
   instances/

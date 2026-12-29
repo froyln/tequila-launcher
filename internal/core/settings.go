@@ -2,8 +2,13 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 )
+
+const damagedName = "settings-damaged.json"
 
 // Memory limits for an instance, in MiB.
 const (
@@ -92,14 +97,18 @@ func (s *Settings) UseSkin(file string) {
 }
 
 // LoadSettings reads the settings. A missing file gives the defaults. If the
-// file is damaged it returns the defaults together with the error.
+// file is damaged it returns the defaults together with the error, and puts it
+// aside, as the next change would replace it and all that is in it.
 func (d Dir) LoadSettings() (Settings, error) {
 	def := Settings{MemoryMB: 4096, Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", Sort: "name", ShotSort: "instance",
 		PanelWidth: "medium", PanelPicture: "world"}
 	s := def
 	if err := ReadJSON(d.settings(), &s); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
+			return def, nil
+		}
+		if os.Rename(d.settings(), filepath.Join(string(d), damagedName)) == nil {
+			err = fmt.Errorf("%w. The old file is kept as %s", err, damagedName)
 		}
 		return def, err
 	}
