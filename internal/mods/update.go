@@ -255,8 +255,7 @@ func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, 
 	}
 
 	// Downloading may have taken minutes, so look again.
-	busy.Lock()
-	defer busy.Unlock()
+	defer claim(d, id)()
 	if items, err = List(d, id); err != nil {
 		return Report{}, err
 	}

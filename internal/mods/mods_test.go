@@ -232,3 +232,22 @@ func TestLive(t *testing.T) {
 		t.Log(s.project.Title, s.version.Name, s.version.File.Size)
 	}
 }
+
+// TestClaim makes a change in one instance while another is being worked on.
+func TestClaim(t *testing.T) {
+	d, in, _ := setup(t)
+	if err := core.WriteFile(filepath.Join(d.GameDir(in.ID), "mods", "a.jar"), nil); err != nil {
+		t.Fatal(err)
+	}
+	defer claim(d, "another")()
+	done := make(chan error, 1)
+	go func() { done <- Turn(d, in.ID, Item{Kind: content.Mod, File: "a.jar"}, false) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("waits for another instance")
+	}
+}

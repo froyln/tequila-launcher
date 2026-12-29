@@ -102,9 +102,16 @@ func (i Item) path(d core.Dir, id string) string {
 	return filepath.Join(d.GameDir(id), filepath.FromSlash(i.folder()), name)
 }
 
-// busy lets one change at a time happen, as each reads the list and writes it
-// back.
-var busy sync.Mutex
+// busy has a lock for each instance, by its folder.
+var busy sync.Map
+
+// claim lets one change at a time happen in an instance, as each reads the list
+// and writes it back. The function it returns ends the claim.
+func claim(d core.Dir, id string) (release func()) {
+	mu, _ := busy.LoadOrStore(d.InstanceDir(id), new(sync.Mutex))
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
+}
 
 // List returns what an instance has, sorted by name. The folders decide: what
 // the user removed there is gone, and what they added is listed.
@@ -165,8 +172,7 @@ func save(d core.Dir, id string, list []Item) error {
 
 // Turn switches an item on or off.
 func Turn(d core.Dir, id string, it Item, on bool) error {
-	busy.Lock()
-	defer busy.Unlock()
+	defer claim(d, id)()
 	return turn(d, id, it, on)
 }
 
@@ -184,8 +190,7 @@ func turn(d core.Dir, id string, it Item, on bool) error {
 
 // Remove moves an item to the trash.
 func Remove(d core.Dir, id string, it Item) error {
-	busy.Lock()
-	defer busy.Unlock()
+	defer claim(d, id)()
 	if err := d.TrashFile(it.path(d, id)); err != nil {
 		return err
 	}
@@ -408,8 +413,7 @@ func (e *WebOnly) Error() string {
 // Install gets what is wanted and everything it needs, and returns what is new.
 // Until all files have arrived, the instance stays as it is.
 func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instance, wants []Want, j *Job) ([]Item, error) {
-	busy.Lock()
-	defer busy.Unlock()
+	defer claim(d, in.ID)()
 	worlds, err := Worlds(d, in.ID)
 	if err != nil {
 		return nil, err

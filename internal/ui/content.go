@@ -107,6 +107,9 @@ func (a *App) change(it *instanceItem, do func() error) {
 		a.say(it.Name + " is in use. Stop it first.")
 		return
 	}
+	if a.occupied(&it.Instance) {
+		return
+	}
 	a.async(func() func() {
 		err := do()
 		return func() {
