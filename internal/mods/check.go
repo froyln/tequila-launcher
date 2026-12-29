@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -20,8 +21,13 @@ import (
 
 // Problem is a reason why the game may not start, or go without a mod.
 type Problem struct {
-	Item Item // which it is about
+	Item Item // which it is about, or none if it is about the whole instance
 	Text string
+	// Missing is the name of a mod to get, and Page where it is if the sites
+	// that can be searched do not have it.
+	Missing, Page string
+
+	key string // the same in all languages
 }
 
 // Check reads the mods of an instance and tells which do not go together. It
@@ -174,14 +180,14 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 		if list[i].Off {
 			continue
 		}
-		tell := func(text string) {
+		tell := func(text, missing string, about ...string) {
 			if !told[text] {
 				told[text] = true
-				problems = append(problems, Problem{list[i], text})
+				problems = append(problems, Problem{Item: list[i], Text: text, Missing: missing, key: strings.Join(append(about, name(i)), "\t")})
 			}
 		}
 		wrong := func(loader string) {
-			tell(lang.T("%s is for %s, and this instance has %s.", name(i), loader, in.Loader.String()))
+			tell(lang.T("%s is for %s, and this instance has %s.", name(i), loader, in.Loader.String()), "", "loader", string(in.Loader))
 		}
 		if len(f.mods) == 0 {
 			// Those for servers have a description that was understood.
@@ -202,7 +208,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 				}
 			}
 			if len(twins) > 0 {
-				tell(lang.T("%s is there more than once: %s. Keep only one of them.", name(i), listNames(append([]string{filepath.Base(list[i].File)}, twins...))))
+				tell(lang.T("%s is there more than once: %s. Keep only one of them.", name(i), listNames(append([]string{filepath.Base(list[i].File)}, twins...))), "", append(twins, "twice")...)
 			}
 			// If another mod has the same ID or stands in for this one, as newer
 			// versions of Sodium do for Indium, Fabric loads one of the two and
@@ -213,7 +219,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 			}
 			if at := slices.IndexFunc(m.needs, func(n modNeed) bool { return n.id == "minecraft" }); at >= 0 {
 				if n := m.needs[at]; !n.breaks && n.fits(base["minecraft"]) == no {
-					tell(lang.T("%s is not made for Minecraft %s.", name(i), in.GameVersion))
+					tell(lang.T("%s is not made for Minecraft %s.", name(i), in.GameVersion), "", "game", in.GameVersion)
 					continue // the rest would only repeat it
 				}
 			}
@@ -233,9 +239,9 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 						what = in.Loader.String()
 					}
 					if n.breaks {
-						tell(lang.T("%s does not work with %s %s.", name(i), what, version))
+						tell(lang.T("%s does not work with %s %s.", name(i), what, version), "", "breaks", n.id, version)
 					} else {
-						tell(lang.T("%s needs %s %s, and this instance has %s.", name(i), what, readable(n.want), version))
+						tell(lang.T("%s needs %s %s, and this instance has %s.", name(i), what, readable(n.want), version), "", "needs", n.id, version, fmt.Sprint(n.want))
 					}
 					continue
 				}
@@ -243,23 +249,33 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 				if n.breaks {
 					// The loader takes one of them, so all have to be bad.
 					if len(have) > 0 && !slices.ContainsFunc(have, func(c copy) bool { return c.file == i || n.fits(c.version) != yes }) {
-						tell(lang.T("%s does not work with %s.", name(i), strings.TrimSpace(cmp.Or(have[0].name, name(have[0].file))+" "+have[0].version)))
+						tell(lang.T("%s does not work with %s.", name(i), strings.TrimSpace(cmp.Or(have[0].name, name(have[0].file))+" "+have[0].version)), "", "breaks", n.id, have[0].version)
 					}
 					continue
 				}
 				switch {
 				case len(have) > 0:
 					if !slices.ContainsFunc(have, func(c copy) bool { return n.fits(c.version) != no }) {
-						tell(lang.T("%s needs %s %s, and %s is installed.", name(i), have[0].title(), readable(n.want), have[0].version))
+						tell(lang.T("%s needs %s %s, and %s is installed.", name(i), have[0].title(), readable(n.want), have[0].version), "", "needs", n.id, have[0].version, fmt.Sprint(n.want))
 					}
 				case n.free:
 				case loaderIDs[n.id] != "":
 					wrong(loaderIDs[n.id])
 				case len(off[n.id]) > 0:
-					tell(lang.T("%s needs %s, which is turned off.", name(i), name(off[n.id][0].file)))
+					tell(lang.T("%s needs %s, which is turned off.", name(i), name(off[n.id][0].file)), "", "off", n.id)
 				default:
-					tell(lang.T("%s needs %s, which is not installed.", name(i), known(n.id)))
+					tell(lang.T("%s needs %s, which is not installed.", name(i), known(n.id)), known(n.id), "missing", n.id)
 				}
+			}
+		}
+	}
+	if in.Loader == core.Cleanroom && slices.ContainsFunc(list, func(i Item) bool { return !i.Off }) {
+		// Cleanroom shows a warning of its own in the game without these.
+		for _, m := range []Problem{{Missing: "Fugue"}, {Missing: "Scalar", Page: "https://www.curseforge.com/minecraft/mc-mods/scalar-legacy"}} {
+			if len(there[strings.ToLower(m.Missing)]) == 0 {
+				m.Text = lang.T("Cleanroom asks for %s, as some older mods crash without it.", m.Missing)
+				m.key = "asks\t" + m.Missing
+				problems = append(problems, m)
 			}
 		}
 	}
@@ -279,11 +295,27 @@ func loads(in core.Instance, loader string) bool {
 	return loader == in.Loader.ModsFor().String()
 }
 
-// known is the name of a mod that is missing. Only its ID is known then, and
-// that of the most common one is not what players look for.
+// titles are those of common mods whose ID is not what their page is called.
+var titles = map[string]string{
+	"architectury": "Architectury API", "cloth-config": "Cloth Config API", "cloth-config2": "Cloth Config API", "cloth_config": "Cloth Config API",
+	"curios": "Curios API", "fabric": "Fabric API", "fabric-api": "Fabric API", "fabric-language-kotlin": "Fabric Language Kotlin",
+	"forgeconfigapiport": "Forge Config API Port", "fzzy_config": "Fzzy Config", "gcapi3": "Glass Config API", "geckolib": "GeckoLib", "geckolib3": "GeckoLib",
+	"kotlinforforge": "Kotlin for Forge", "libraryferret": "Library Ferret", "malilib": "MaLiLib", "midnightlib": "MidnightLib", "moonlight": "Moonlight Lib",
+	"owo": "owo-lib", "placeholder-api": "Text Placeholder API", "playeranimator": "playerAnimator", "puzzleslib": "Puzzles Lib",
+	"resourcefulconfig": "Resourceful Config", "resourcefullib": "Resourceful Lib", "roughlyenoughitems": "Roughly Enough Items", "stationapi": "StationAPI",
+	"supermartijn642configlib": "SuperMartijn642's Config Lib", "supermartijn642corelib": "SuperMartijn642's Core Lib",
+	"yet_another_config_lib": "YetAnotherConfigLib", "yet_another_config_lib_v3": "YetAnotherConfigLib", "yungsapi": "YUNG's API",
+}
+
+// known is the name of a mod that is missing. Only its ID is known then.
 func known(id string) string {
-	if id == "fabric" || id == "fabric-api" || strings.HasPrefix(id, "fabric-") && strings.Contains(id, "-v") {
+	switch {
+	case titles[id] != "":
+		return titles[id]
+	case strings.HasPrefix(id, "fabric-") && strings.Contains(id, "-v"):
 		return "Fabric API"
+	case strings.HasPrefix(id, "cardinal-components-"):
+		return "Cardinal Components API"
 	}
 	return id
 }
@@ -295,12 +327,13 @@ func listNames(names []string) string {
 	return lang.T("%s and %s", strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
 }
 
-// ProblemsKey is the same for the same problems, whatever their order.
+// ProblemsKey is the same for the same problems, whatever their order and the
+// language.
 func ProblemsKey(list []Problem) string {
-	texts := map[string]bool{}
+	keys := map[string]bool{}
 	for _, p := range list {
-		texts[p.Text] = true
+		keys[p.key] = true
 	}
-	sum := sha1.Sum([]byte(strings.Join(slices.Sorted(maps.Keys(texts)), "\n")))
+	sum := sha1.Sum([]byte(strings.Join(slices.Sorted(maps.Keys(keys)), "\n")))
 	return hex.EncodeToString(sum[:8])
 }

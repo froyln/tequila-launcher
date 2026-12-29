@@ -797,5 +797,7 @@
 	"No options": "无选项",
 	"it leads in circles": "它一直在循环跳转",
 	"it leads to an address without encryption": "它跳转到了未加密的地址",
-	"it leads to another site": "它跳转到了另一个网站"
+	"it leads to another site": "它跳转到了另一个网站",
+	"Find %s": "查找 %s",
+	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroom 需要 %s，因为没有它一些旧模组会崩溃。"
 }

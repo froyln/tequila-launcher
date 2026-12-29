@@ -797,5 +797,7 @@
 	"No options": "Sin opciones",
 	"it leads in circles": "lleva en círculos",
 	"it leads to an address without encryption": "lleva a una dirección sin cifrado",
-	"it leads to another site": "lleva a otro sitio"
+	"it leads to another site": "lleva a otro sitio",
+	"Find %s": "Buscar %s",
+	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroom pide %s, ya que algunos mods antiguos fallan sin él."
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 func TestRanges(t *testing.T) {
@@ -150,8 +151,8 @@ side="SERVER"
 			"a.jar": jar(t, "mcmod.info", `[{"modid":"a","name":"Apple"}]`), "b.jar": jar(t, "mcmod.info", `{"modList":[{"modid":"a","name":"Apple"}]}`),
 			"c.jar": jar(t, "mcmod.info", `[{"modid":"examplemod"}]`), "d.jar": jar(t, "mcmod.info", `[{"modid":"examplemod"}]`),
 		}, []string{"Apple is there more than once: a.jar and b.jar. Keep only one of them."}},
-		"cleanroom": {with(core.Cleanroom, "1.12.2", "0.7.21-alpha"), map[string]string{"a.jar": jar(t, "mcmod.info", `[{"modid":"a"}]`), "f.jar": fabric(`"id":"f"`)},
-			[]string{"f.jar is for Fabric, and this instance has Cleanroom."}},
+		"cleanroom": {with(core.Cleanroom, "1.12.2", "0.7.21-alpha"), map[string]string{"a.jar": jar(t, "mcmod.info", `[{"modid":"a"}]`), "fugue.jar": jar(t, "mcmod.info", `[{"modid":"fugue"}]`), "f.jar": fabric(`"id":"f"`)},
+			[]string{"Cleanroom asks for Scalar, as some older mods crash without it.", "f.jar is for Fabric, and this instance has Cleanroom."}},
 		"babric": {with(core.Babric, "b1.7.3", "0.20.1"), map[string]string{"a.jar": fabric(`"id":"a","name":"Apple","depends":{"minecraft":"1.0.0-beta.7.3","b":"*"}`)},
 			[]string{"Apple needs b, which is not installed."}},
 		"rift": {with(core.Rift, "1.13.2", "x"), map[string]string{
@@ -173,7 +174,7 @@ side="SERVER"
 		}
 		var got []string
 		for _, p := range list {
-			if p.Item.Kind != content.Mod || p.Item.File == "" {
+			if (p.Item.Kind != content.Mod || p.Item.File == "") && p.Page == "" {
 				t.Errorf("%s: about %+v", name, p.Item)
 			}
 			got = append(got, p.Text)
@@ -184,6 +185,12 @@ side="SERVER"
 		}
 		if again, _ := Check(t.Context(), d, c.in); len(again) != len(list) || ProblemsKey(again) != ProblemsKey(list) {
 			t.Errorf("%s: another answer the second time", name)
+		}
+		lang.Use("es")
+		again, _ := Check(t.Context(), d, c.in)
+		lang.Use("en")
+		if ProblemsKey(again) != ProblemsKey(list) || len(list) > 0 && again[0].Text == list[0].Text {
+			t.Errorf("%s: other problems in another language", name)
 		}
 	}
 }

@@ -797,5 +797,7 @@
 	"No options": "なし",
 	"it leads in circles": "同じ場所を回り続けています",
 	"it leads to an address without encryption": "暗号化されていないアドレスに転送されました",
-	"it leads to another site": "別のサイトに転送されました"
+	"it leads to another site": "別のサイトに転送されました",
+	"Find %s": "%sを探す",
+	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroomは%sを求めています。ないと一部の古いModがクラッシュします。"
 }

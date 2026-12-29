@@ -28,6 +28,7 @@ type contents struct {
 	search widget.Editor
 	list   widget.List
 	rows   map[string]*contentRow
+	finds  map[string]*clickable // by the name of a mod that is missing
 
 	back, add, folder, check, all, get clickable
 
@@ -55,7 +56,7 @@ func (l *library) instance(id string) *instanceItem {
 
 // openContents shows what an instance has.
 func (a *App) openContents(it *instanceItem) {
-	a.contents = contents{id: it.ID, rows: map[string]*contentRow{}}
+	a.contents = contents{id: it.ID, rows: map[string]*contentRow{}, finds: map[string]*clickable{}}
 	a.contents.reload(a)
 	a.goTo(pageContents)
 }
@@ -418,6 +419,27 @@ func concerns(p mods.Problem, it mods.Item) bool {
 	return p.Item.Kind == it.Kind && p.Item.File == it.File && p.Item.Off == it.Off
 }
 
+// find is the button to get a mod that is missing.
+func (c *contents) find(p mods.Problem) *clickable {
+	if c.finds[p.Missing] == nil {
+		c.finds[p.Missing] = new(clickable)
+	}
+	return c.finds[p.Missing]
+}
+
+// problem tells what is wrong, and offers to look for what is missing.
+func (c *contents) problem(gtx layout.Context, t *theme, p mods.Problem) layout.Dimensions {
+	text := t.lines(0, small, regular, blush, p.Text)
+	if p.Missing == "" {
+		return text(gtx)
+	}
+	return layout.Inset{Top: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return row(gtx, layout.Flexed(1, text), gap(10), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, c.find(p), stone, &iconSearch, lang.T("Find %s", p.Missing))
+		}))
+	})
+}
+
 func (c *contents) shown() (list []mods.Item) {
 	text := strings.ToLower(strings.TrimSpace(c.search.Text()))
 	for _, it := range c.items {
@@ -506,8 +528,18 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 		}
 	}
 	if c.add.Clicked(gtx) {
-		a.discover.find(a, it, c.kindNow())
+		a.discover.find(a, it, c.kindNow(), "")
 		return
+	}
+	for _, p := range c.problems {
+		if p.Missing != "" && c.find(p).Clicked(gtx) {
+			if p.Page != "" {
+				a.open(p.Page)
+				continue
+			}
+			a.discover.find(a, it, content.Mod, p.Missing)
+			return
+		}
 	}
 	if c.check.Clicked(gtx) && !c.checking {
 		c.lookForUpdates(a, it)
@@ -613,6 +645,21 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.packLine(gtx, a, it) })
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				var lines []layout.FlexChild
+				for _, p := range c.problems {
+					if p.Item.File == "" {
+						lines = append(lines, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.problem(gtx, t, p) }))
+					}
+				}
+				if len(lines) == 0 {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) },
+						pad(9, 12, func(gtx layout.Context) layout.Dimensions { return column(gtx, lines...) }))
+				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
@@ -729,7 +776,7 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 	texts := []layout.FlexChild{layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail))}
 	for _, p := range c.problems {
 		if concerns(p, m) {
-			texts = append(texts, layout.Rigid(t.lines(0, small, regular, blush, p.Text)))
+			texts = append(texts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.problem(gtx, t, p) }))
 		}
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

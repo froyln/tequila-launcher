@@ -383,8 +383,9 @@ func (d *discover) fit(a *App, it *instanceItem) {
 	d.recall(a)
 }
 
-// find opens the page to look for something for an instance.
-func (d *discover) find(a *App, it *instanceItem, kind content.Kind) {
+// find opens the page to look for something for an instance, by name if that is
+// known.
+func (d *discover) find(a *App, it *instanceItem, kind content.Kind, name string) {
 	if !d.opened {
 		d.open(a)
 	}
@@ -392,7 +393,7 @@ func (d *discover) find(a *App, it *instanceItem, kind content.Kind) {
 		d.site = 0
 	}
 	d.kind.index, d.wanted = slices.Index(d.source(a).Kinds(), kind), nil
-	d.query.SetText("")
+	d.query.SetText(name)
 	d.fit(a, it)
 	d.restart(a)
 	a.goTo(pageDiscover)

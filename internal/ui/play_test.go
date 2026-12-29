@@ -19,6 +19,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/launch"
+	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
 // fakeGame is a game that runs until it is told to end.
@@ -566,6 +567,19 @@ func TestModWarnings(t *testing.T) {
 		t.Error("what needs a look is not first")
 	}
 	picture("warn-mods")
+	s.click("Find sodium")
+	if a.page != pageDiscover || a.discover.query.Text() != "sodium" || a.discover.version != "1.21.1" || a.discover.loader != "fabric" {
+		t.Errorf("looks for %q for %s %s", a.discover.query.Text(), a.discover.loader, a.discover.version)
+	}
+	a.openContents(a.library.items[0])
+	// Without its own warning about an item, a problem is above the list.
+	s.waitFor("the problems", func() bool { return a.contents.loaded && len(a.contents.problems) == 2 })
+	a.contents.problems = append(a.contents.problems, mods.Problem{Text: "Cleanroom asks for Scalar, as some older mods crash without it.", Missing: "Scalar", Page: "https://example.com"})
+	s.frame()
+	if !s.has("Find Scalar") {
+		t.Error("does not offer what the instance lacks")
+	}
+	picture("warn-instance")
 
 	s.click("Back to instances")
 	s.click("Play Beans")
