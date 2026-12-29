@@ -47,8 +47,8 @@ Gio only draws when something changes, so an idle launcher uses no CPU.
 
 Three things keep memory low beyond that:
 
-- Two seconds after the last frame, `rest.go` gives unused memory back to the system.
-- The fonts of the system are only searched once there is text that Barlow has no letters for (`theme.need`).
+- Two seconds after the last frame, `rest.go` forgets large pictures that are not on screen, or all of those while another program is in front, and gives unused memory back to the system.
+- The fonts of the system are only searched once there is text that Barlow has no letters for (`letters.go`). Of a font found that way one weight is kept, as those for Chinese and Japanese take about 20 MB each.
 - On Linux, `driver_linux.go` loads only the NVIDIA driver when that is the only graphics card. EGL would otherwise load Mesa and LLVM too.
 
 ## Packages
@@ -310,7 +310,7 @@ The English text in the code is what a translation is looked up by, so the code 
 
 Not translated are names, what authors wrote about their mods, and values in files: `core.Settings` keeps the English identifiers.
 
-`go test ./internal/lang` fails when a language lacks a text, has one that nothing uses, or puts in other values. Where the order of the values differs, write `%[2]s` and `%[1]s`. To add a language, add its code and own name to `lang.Languages` and a file with all texts; `TEQUILA_TEXTS=texts.json go test ./internal/lang` writes the list of them. Chinese and Japanese use fonts of the system, asked for by name in `ui/theme.go`, because they draw the same characters differently.
+`go test ./internal/lang` fails when a language lacks a text, has one that nothing uses, or puts in other values. Where the order of the values differs, write `%[2]s` and `%[1]s`. To add a language, add its code and own name to `lang.Languages` and a file with all texts; `TEQUILA_TEXTS=texts.json go test ./internal/lang` writes the list of them. Chinese and Japanese use fonts of the system, asked for by name in `ui/letters.go`, because they draw the same characters differently.
 
 ## Sign-in
 

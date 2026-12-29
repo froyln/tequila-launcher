@@ -123,6 +123,7 @@ type App struct {
 	movie   *movie
 
 	invalidate func()
+	drawing    sync.Mutex // held for every frame, as rest runs on another goroutine
 	mu         sync.Mutex
 	queue      []func()
 	work       sync.WaitGroup // what async has started
@@ -134,8 +135,8 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 		return nil, err
 	}
 	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
-	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	th.async = a.async
+	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
 	a.values = map[string]any{}
@@ -190,7 +191,7 @@ func Run(dir core.Dir) error {
 	undo := oneDriver()
 	var ops op.Ops
 	focused := true
-	idle := time.AfterFunc(restAfter, rest)
+	idle := time.AfterFunc(restAfter, a.rest)
 	for {
 		ev := w.Event()
 		files.ListenEvents(ev)
@@ -212,10 +213,15 @@ func Run(dir core.Dir) error {
 				a.refresh()
 			}
 			focused = e.Config.Focused
+			a.drawing.Lock()
 			a.away = !focused
+			a.drawing.Unlock()
+			idle.Reset(restAfter)
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
+			a.drawing.Lock()
 			a.layout(gtx)
+			a.drawing.Unlock()
 			e.Frame(gtx.Ops)
 			if undo != nil { // the first frame has loaded the driver
 				undo()

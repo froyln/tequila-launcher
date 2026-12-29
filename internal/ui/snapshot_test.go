@@ -1203,3 +1203,26 @@ func TestSystemFonts(t *testing.T) {
 		t.Errorf("%d faces for one font", found)
 	}
 }
+
+func TestForget(t *testing.T) {
+	a, err := newApp(core.Dir(t.TempDir()), func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.work.Wait)
+	a.web.frame = 9
+	a.web.items = map[string]*picture{
+		"seen": {ready: true, used: 9, bytes: 5 << 20}, "small": {ready: true, used: 3, bytes: 100},
+		"large": {ready: true, used: 3, bytes: 2 << 20}, "loading": {used: 3},
+	}
+	a.web.bytes = 7<<20 + 100
+	a.rest()
+	if a.web.items["large"] != nil || len(a.web.items) != 3 || a.web.bytes != 5<<20+100 {
+		t.Errorf("%d bytes in %d pictures", a.web.bytes, len(a.web.items))
+	}
+	a.away = true
+	a.rest()
+	if a.web.items["small"] != nil || len(a.web.items) != 2 || a.web.bytes != 5<<20 {
+		t.Errorf("away, %d bytes in %d pictures", a.web.bytes, len(a.web.items))
+	}
+}

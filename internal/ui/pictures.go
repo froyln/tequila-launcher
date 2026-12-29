@@ -124,6 +124,21 @@ func (c *pictures) trim() {
 	}
 }
 
+// largePicture is the size in bytes from which a picture is worth forgetting
+// soon. Smaller ones make the way back to a page look instant.
+const largePicture = 1 << 20
+
+// forget drops the large pictures that are not on screen, or with all also the
+// small ones.
+func (c *pictures) forget(all bool) {
+	for name, p := range c.items {
+		if p.ready && p.used < c.frame-1 && (all || p.bytes >= largePicture) {
+			c.bytes -= p.bytes
+			delete(c.items, name)
+		}
+	}
+}
+
 // remote returns a picture from the web, cropped to fill size.
 func (a *App) remote(url string, size image.Point) *picture {
 	if url == "" {
