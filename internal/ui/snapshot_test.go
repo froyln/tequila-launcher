@@ -286,9 +286,8 @@ func TestLibrary(t *testing.T) {
 	if l.current() != nil {
 		t.Fatal("clicking beside the instances did not deselect")
 	}
-	if a.slide.at <= 0 || a.slide.at >= 100 {
-		t.Fatalf("the panel should be on its way out, not at %v", a.slide.at)
-	}
+	// Not at once, as the clock of Windows may not have moved yet.
+	s.waitFor("the panel to be on its way out", func() bool { return a.slide.at > 0 && a.slide.at < 100 })
 	s.waitFor("the panel to leave", func() bool { return !s.has("Edit") })
 	s.quiet()
 }

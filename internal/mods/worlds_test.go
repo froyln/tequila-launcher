@@ -75,7 +75,7 @@ func TestDataPacks(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, i := range list {
-			got = append(got, i.path(d, in.ID)[len(d.GameDir(in.ID))+1:])
+			got = append(got, filepath.ToSlash(i.path(d, in.ID)[len(d.GameDir(in.ID))+1:]))
 		}
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
