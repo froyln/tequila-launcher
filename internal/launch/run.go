@@ -230,6 +230,11 @@ func unpack(jar, folder string) error {
 		if err := unzip(f, folder, f.Name); err != nil {
 			return err
 		}
+		if strings.HasPrefix(f.Name, "liblwjgl") && strings.HasSuffix(f.Name, ".so") {
+			if err := easeJava(filepath.Join(folder, f.Name)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

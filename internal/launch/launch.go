@@ -162,6 +162,11 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	if err := fetch(ctx, p, lang.T("Downloading Minecraft"), []file{client}); err != nil {
 		return nil, err
 	}
+	if in.Loader == core.Babric {
+		// Many mods for it need Java 17, StationAPI among them. The loader and
+		// the game do with 8, so whoever chooses their own Java may use that.
+		v.Java.Component = "java-runtime-delta"
+	}
 	g := &Game{dir: d, instance: in, client: client.path}
 	getJava := func() (err error) {
 		if in.Java != "" {
