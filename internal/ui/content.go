@@ -171,14 +171,18 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 // job is an installation under way.
 type job struct {
 	mods.Job
-	cancel context.CancelFunc
-	pack   string // name of the modpack, if it is one
-	copies bool   // it is an import from another launcher
+	cancel  context.CancelFunc
+	pack    string // name of the modpack, if it is one
+	copies  bool   // it is an import from another launcher
+	exports bool   // it makes a modpack from an instance
 }
 
 func (j *job) verb() string {
-	if j.copies {
+	switch {
+	case j.copies:
 		return "Importing"
+	case j.exports:
+		return "Exporting"
 	}
 	return "Installing"
 }
@@ -314,6 +318,10 @@ func (a *App) showMissing(in core.Instance, list []mods.Missing) {
 
 // stopPack asks before the work of minutes is thrown away.
 func (a *App) stopPack(j *job) {
+	if j.exports {
+		a.ask("Stop exporting "+j.pack+"?", "The unfinished file is removed. The instance stays as it is.", "Keep going", "Stop", j.cancel)
+		return
+	}
 	if j.copies {
 		a.ask("Stop importing "+j.pack+"?", "Instances that are done stay. The originals are not touched.", "Keep going", "Stop", j.cancel)
 		return

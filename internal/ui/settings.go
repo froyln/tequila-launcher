@@ -37,7 +37,7 @@ type prefs struct {
 	loader                                    clickable
 	animate, gifs, snapshots                  clickable
 	choose                                    clickable
-	parts                                     [10]clickable
+	parts                                     [11]clickable
 	memory                                    stepper
 
 	key            widget.Editor
@@ -136,9 +136,9 @@ func loaderNames() []string {
 }
 
 // panelParts are what can be left out of the panel: facts, then actions.
-var panelParts = [10][2]string{
+var panelParts = [11][2]string{
 	{"version", "Version"}, {"memory", "Memory"}, {"mods", "Mods"}, {"worlds", "Worlds"},
-	{"Mods and packs", "Mods and packs"}, {"Edit", "Edit"}, {"Open folder", "Open folder"}, {"Screenshots", "Screenshots"}, {"Duplicate", "Duplicate"}, {"Move to trash", "Move to trash"},
+	{"Mods and packs", "Mods and packs"}, {"Edit", "Edit"}, {"Open folder", "Open folder"}, {"Screenshots", "Screenshots"}, {"Duplicate", "Duplicate"}, {"Export modpack", "Export modpack"}, {"Move to trash", "Move to trash"},
 }
 
 func (p *prefs) update(gtx layout.Context, a *App) {

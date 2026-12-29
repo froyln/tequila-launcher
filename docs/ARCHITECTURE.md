@@ -230,6 +230,8 @@ Safety rules for all: reject any path that is absolute, contains `..`, or uses a
 
 A pack can also come from a file on the computer (**Built** in `packfile.go`). The index inside tells whether it is a Modrinth or a CurseForge pack, and that is read without the network to ask the user first. From then on the same rules apply as for a download. Modrinth is asked for the file's SHA-1: if it knows the pack, the instance can be updated later. An instance exported by Prism Launcher or MultiMC in their own format is recognised, but not accepted.
 
+An instance can become such a file (**Built** in `export.go`). Modrinth is asked for the SHA-1 of everything in `mods`, `resourcepacks` and `shaderpacks`. What it has becomes a link, but only if the version's main file is that very file, and the rest goes into `overrides`. Without an answer there is no pack, as all mods would silently end up inside. Parts of the game folder that may be personal, such as worlds, `options.txt` and logs, only go in if the player marks them. Links on the disk are never followed. The format has names for Fabric, Quilt, Forge and NeoForge only, so instances with other loaders are refused.
+
 ### Instances from other launchers
 
 **Built** in `internal/migrate`. Prism Launcher, PolyMC and MultiMC share one format: `instance.cfg` has the name, memory, options for Java, size of the window and last start, and `mmc-pack.json` the versions of the game and its loader. `Find` looks in the usual folders of each system, or in one that the player chooses. Nothing is ever written there, and `accounts.json` is not read.

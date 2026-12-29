@@ -49,7 +49,7 @@ type library struct {
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	panel, menu [8]clickable     // the same actions beside the grid and on right-click
+	panel, menu [9]clickable     // the same actions beside the grid and on right-click
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
 	lastIn      f32.Point        // where the click that opened the panel was
@@ -240,8 +240,8 @@ type action struct {
 	do         func()
 }
 
-func (l *library) actions(a *App, it *instanceItem) [8]action {
-	return [8]action{
+func (l *library) actions(a *App, it *instanceItem) [9]action {
+	return [9]action{
 		l.playAction(a, it),
 		{"Mods and packs", "Ctrl+M", &iconCube, func() { a.openContents(it) }},
 		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
@@ -251,6 +251,7 @@ func (l *library) actions(a *App, it *instanceItem) [8]action {
 			a.goTo(pageShots)
 		}},
 		{"Duplicate", "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
+		{"Export modpack", "", &iconShare, func() { a.openExport(it) }},
 		{"Log", "", &iconLines, func() { a.showLog(it.ID, "Log of "+it.Name) }},
 		{"Move to trash", "Delete", &iconTrash, func() {
 			if a.active(it.ID) != nil {
@@ -428,7 +429,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 	case key.NameF2:
 		act = 2
 	case key.NameDeleteForward:
-		act = 7
+		act = 8
 	}
 	if chord(gtx, "M") {
 		act = 1

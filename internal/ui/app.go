@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -50,6 +51,7 @@ const (
 	pageContents
 	pageImport
 	pageTrash
+	pageExport
 )
 
 // App is the state of the whole window.
@@ -87,6 +89,7 @@ type App struct {
 	getPack        func(context.Context, core.Dir, content.Source, content.Project, content.Version, int, *mods.Job) (core.Instance, []mods.Missing, error)
 	movePack       func(context.Context, core.Dir, content.Source, string, content.Version, *mods.Job) (mods.Report, error)
 	getPackFile    func(context.Context, core.Dir, []content.Source, mods.PackFile, int, *mods.Job) (core.Instance, []mods.Missing, error)
+	makeExport     func(context.Context, core.Dir, mods.Describer, mods.Export, *os.File, *mods.Job) ([]string, error)
 	repairGame     func(context.Context, core.Dir, core.Instance, *launch.Progress) error
 	getMods        func(context.Context, core.Dir, content.Source, core.Instance, []mods.Want, *mods.Job) ([]mods.Item, error)
 	sites          []content.Source // instead of the real ones, for tests
@@ -103,9 +106,11 @@ type App struct {
 	values  map[string]any
 	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
 	pickDir func() (string, error)
+	saveAs  func(name string) (io.WriteCloser, error)
 	places  func() []string // where other launchers may be
 	imports *imports
 	trash   trash
+	exports *exports
 	picking bool
 	away    bool // another window has the focus
 	leaving bool // the user wants to close whatever is going on
@@ -123,7 +128,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
@@ -167,6 +172,7 @@ func Run(dir core.Dir) error {
 	files := explorer.NewExplorer(w)
 	a.pick = files.ChooseFile
 	a.pickDir = files.ChooseFolder
+	a.saveAs = files.CreateFile
 	a.quit = func() { w.Perform(system.ActionClose) }
 	undo := oneDriver()
 	var ops op.Ops
@@ -511,6 +517,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		return a.imports.layout(gtx, a)
 	case pageTrash:
 		return a.trash.layout(gtx, a)
+	case pageExport:
+		return a.exports.layout(gtx, a)
 	}
 	return a.library.layout(gtx, a)
 }

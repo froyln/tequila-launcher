@@ -39,6 +39,7 @@ var (
 	iconMinus   = icon{icons.ContentRemove}
 	iconCheck   = icon{icons.NavigationCheck}
 	iconClose   = icon{icons.NavigationClose}
+	iconShare   = icon{icons.FileFileUpload}
 )
 
 // widget.Icon remembers only the last size and colour it was drawn in, so each
