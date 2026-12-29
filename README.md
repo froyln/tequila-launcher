@@ -101,4 +101,4 @@ To use a different folder, set the `TEQUILA_HOME` environment variable before st
 
 ---
 
-Tequila-Launcher is not affiliated with Mojang or Microsoft.
+Tequila-Launcher is free software under the [GNU General Public License 3.0](LICENSE). It is not affiliated with Mojang or Microsoft.

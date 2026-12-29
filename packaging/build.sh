@@ -16,8 +16,9 @@ case "$(uname -s)" in
 Linux)
 	arch=$(go env GOARCH)
 	root=$work/$name
-	mkdir -p "$root"/{bin,share/applications,share/icons/hicolor/scalable/apps}
+	mkdir -p "$root"/{bin,share/applications,share/icons/hicolor/scalable/apps,share/doc/$name}
 	build "" "$root/bin/$name"
+	cp LICENSE "$root/share/doc/$name/copyright"
 	cp packaging/$name.desktop "$root/share/applications/"
 	cp packaging/icon.svg "$root/share/icons/hicolor/scalable/apps/$name.svg"
 	tar czf "dist/$name-$version-linux-$arch.tar.gz" --owner=0 --group=0 -C "$work" $name
@@ -47,6 +48,7 @@ Darwin)
 	mkdir -p "$app/Contents/"{MacOS,Resources} "$work/icon.iconset"
 	build "" "$app/Contents/MacOS/$name"
 	sed "s/VERSION/$version/" packaging/Info.plist >"$app/Contents/Info.plist"
+	cp LICENSE "$app/Contents/Resources/"
 	for size in 16 32 128 256 512; do
 		sips -z $size $size packaging/icon-macos.png --out "$work/icon.iconset/icon_${size}x$size.png" >/dev/null
 		sips -z $((size * 2)) $((size * 2)) packaging/icon-macos.png --out "$work/icon.iconset/icon_${size}x$size@2x.png" >/dev/null
