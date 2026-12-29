@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -510,4 +512,77 @@ func TestMissedPlayTime(t *testing.T) {
 	if list, err := d.ListInstances(); err != nil || list[0].PlayedSeconds != 3700 {
 		t.Errorf("saved %+v, %v", list, err)
 	}
+}
+
+func TestModWarnings(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.settings.Account, a.settings.AccountID = "Beans", "0123"
+	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Beans", UUID: "0123"}, Token: "secret"}, time.Now()
+	starts := 0
+	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
+		starts++
+		return newFakeGame(), "0.20.1", nil
+	}
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(file, text string) {
+		t.Helper()
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		w, err := z.Create("fabric.mod.json")
+		if err == nil {
+			_, err = w.Write([]byte(text))
+		}
+		if err := errors.Join(err, z.Close(), core.WriteFile(filepath.Join(a.dir.GameDir(in.ID), "mods", file), b.Bytes())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("apple.jar", `{"id":"apple","name":"Apple"}`)
+	add("sodium.jar", `{"id":"sodium-extra","name":"Sodium Extra","depends":{"sodium":">=0.6","fabric-api":"*"}}`)
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return s.has("Play Beans") })
+	picture := func(name string) {
+		if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+			s.save(out, name)
+		}
+	}
+
+	s.click("Play Beans")
+	s.waitFor("the warning", func() bool { return a.modal != nil })
+	if starts != 0 || a.active(in.ID) != nil {
+		t.Fatal("started without waiting for an answer")
+	}
+	picture("warn-play")
+	s.click("Show mods")
+	s.waitFor("the problems", func() bool {
+		return a.page == pageContents && len(a.contents.items) == 2 && len(a.contents.problems) == 2
+	})
+	if list := a.contents.shown(); list[0].File != "sodium.jar" {
+		t.Error("what needs a look is not first")
+	}
+	picture("warn-mods")
+
+	s.click("Back to instances")
+	s.click("Play Beans")
+	s.waitFor("the warning", func() bool { return a.modal != nil })
+	s.click("Play anyway")
+	if s.played() != "Beans" || starts != 1 {
+		t.Fatal("did not start")
+	}
+	// The same problems are not told twice, not even after a restart, but others are.
+	if list, err := a.dir.ListInstances(); err != nil || list[0].Accepted == "" {
+		t.Errorf("not remembered: %+v, %v", list, err)
+	}
+	s.click("Play Beans")
+	if s.played() != "Beans" || starts != 2 {
+		t.Fatal("asked again")
+	}
+	add("berry.jar", `{"id":"berry","depends":{"minecraft":"~1.20"}}`)
+	s.click("Play Beans")
+	s.waitFor("the warning", func() bool { return a.modal != nil })
 }

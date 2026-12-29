@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/launch"
+	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
 const (
@@ -168,6 +170,17 @@ func (a *App) start(it *instanceItem) {
 	account := auth.Account{Name: a.settings.Account, UUID: a.settings.AccountID}
 	a.async(func() func() {
 		defer cancel()
+		r.progress.Begin("Checking mods", 0)
+		// If the mods cannot be read, the game tells more about it.
+		if list, _ := mods.Check(ctx, a.dir, in); len(list) > 0 && mods.ProblemsKey(list) != in.Accepted {
+			canceled := ctx.Err() != nil // it always is after this function
+			return func() {
+				a.notStarted(it, r, context.Canceled)
+				if !canceled {
+					a.warn(it, list)
+				}
+			}
+		}
 		who := launch.Player{Name: account.Name, UUID: account.UUID, Token: session.Token}
 		note, renewed := "", false
 		switch {
@@ -203,6 +216,27 @@ func (a *App) start(it *instanceItem) {
 			a.follow(in, r)
 		}
 	})
+}
+
+// warn tells what is wrong with the mods of an instance before it starts. It
+// asks again only when something else is wrong.
+func (a *App) warn(it *instanceItem, list []mods.Problem) {
+	const most = 4
+	var lines []string
+	for i, p := range list {
+		if i == most && len(list) > most+1 {
+			lines = append(lines, "And "+strconv.Itoa(len(list)-most)+" more.")
+			break
+		}
+		lines = append(lines, p.Text)
+	}
+	a.offer("The mods of "+it.Name+" may not work together", strings.Join(lines, "\n"), "Play anyway", func() {
+		it.Accepted = mods.ProblemsKey(list)
+		if err := a.dir.SaveInstance(it.Instance); err != nil {
+			a.fail("Could not save " + it.Name + ". " + err.Error())
+		}
+		a.start(it)
+	}, "Show mods", func() { a.openContents(it) })
 }
 
 // follow waits for the end of a game.

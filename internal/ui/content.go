@@ -30,7 +30,8 @@ type contents struct {
 
 	back, add, folder, check, all, get clickable
 
-	missing []mods.Missing // from the modpack
+	missing  []mods.Missing // from the modpack
+	problems []mods.Problem
 
 	pack                 *mods.PackInfo // nil if it has none
 	versions             []content.Version
@@ -60,6 +61,17 @@ func (a *App) openContents(it *instanceItem) {
 
 func (c *contents) reload(a *App) {
 	id := c.id
+	if it := a.library.instance(id); it != nil {
+		in := it.Instance
+		a.async(func() func() { // apart from the list, as it reads all files the first time
+			problems, _ := mods.Check(context.Background(), a.dir, in) // the list tells what cannot be read
+			return func() {
+				if c.id == id {
+					c.problems = problems
+				}
+			}
+		})
+	}
 	a.async(func() func() {
 		list, err := mods.List(a.dir, id)
 		missing, pack := mods.StillMissing(a.dir, id), mods.PackOf(a.dir, id)
@@ -400,6 +412,10 @@ func (c *contents) updatable() bool {
 	return slices.ContainsFunc(c.items, func(i mods.Item) bool { return i.Project != "" && !i.Pack })
 }
 
+func concerns(p mods.Problem, it mods.Item) bool {
+	return p.Item.Kind == it.Kind && p.Item.File == it.File && p.Item.Off == it.Off
+}
+
 func (c *contents) shown() (list []mods.Item) {
 	text := strings.ToLower(strings.TrimSpace(c.search.Text()))
 	for _, it := range c.items {
@@ -407,6 +423,14 @@ func (c *contents) shown() (list []mods.Item) {
 			list = append(list, it)
 		}
 	}
+	// What needs a look comes first.
+	wrong := func(it mods.Item) int {
+		if slices.ContainsFunc(c.problems, func(p mods.Problem) bool { return concerns(p, it) }) {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(list, func(x, y mods.Item) int { return wrong(x) - wrong(y) })
 	return list
 }
 
@@ -700,6 +724,12 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 	if m.Off {
 		detail += ", off"
 	}
+	texts := []layout.FlexChild{layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail))}
+	for _, p := range c.problems {
+		if concerns(p, m) {
+			texts = append(texts, layout.Rigid(t.lines(0, small, regular, blush, p.Text)))
+		}
+	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return flat(gtx, obsidian)
 	}, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
@@ -709,7 +739,7 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 				return projectIcon(gtx, a, m.Icon, m.Color, gtx.Dp(36))
 			}), gap(12),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx, layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail)))
+				return column(gtx, texts...)
 			}), gap(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if text, busy := a.progress(gtx, c.itemKey(m), "Updating"); busy {

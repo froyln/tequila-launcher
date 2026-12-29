@@ -84,6 +84,9 @@ type Instance struct {
 	Played  time.Time `json:"played,omitzero"` // when it was last started
 	// PlayedSeconds is how long it was played in total.
 	PlayedSeconds int64 `json:"playedSeconds,omitempty"`
+	// Accepted stands for the problems with its mods that the user has seen and
+	// wants to play with all the same.
+	Accepted string `json:"accepted,omitempty"`
 	// Group is a heading to list the instance under. Empty means none.
 	Group string `json:"group,omitempty"`
 

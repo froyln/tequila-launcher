@@ -20,6 +20,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Any version.** Pick from every Minecraft release and snapshot, with Fabric, Quilt, Forge, NeoForge, Legacy Fabric, Ornithe, LiteLoader or no mod loader. Leave the version of the loader to the launcher, or choose it yourself.
 - **Modrinth, CurseForge and FTB.** Search mods, modpacks, resource packs, shaders and data packs. Filter by category, Minecraft version and mod loader, or by what fits one of your instances.
 - **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs, shaders and data packs off and on, remove them, or update them all at once. Data packs go into the world you choose.
+- **Warned before it crashes.** Tequila reads your mods, those you added by hand as well, and tells you before the game starts if one is missing, there twice, or made for another loader or Minecraft version.
 - **Modpacks.** Install a pack from Modrinth, CurseForge or FTB and get an instance that is ready to play, or use a pack file that you already have. Update it later without losing the settings you changed.
 - **Bring your instances.** Copy them from Prism Launcher, MultiMC or the Modrinth App with their worlds, mods and settings. The originals stay as they are.
 - **Share your instances.** Export one as a modpack file that Tequila, the Modrinth App and Prism Launcher can install.
