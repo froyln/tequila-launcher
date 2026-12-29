@@ -197,6 +197,9 @@ func read(dir string) (o Old, ok bool) {
 		}
 		o.In.Loader = core.Ornithe
 	}
+	if strings.HasPrefix(names, "net.legacyfabric:") && o.In.Loader == core.Fabric {
+		o.In.Loader = core.LegacyFabric
+	}
 	switch {
 	case !lite:
 	case o.In.Loader == core.Vanilla && launch.Supports(core.LiteLoader, o.In.GameVersion) == nil:

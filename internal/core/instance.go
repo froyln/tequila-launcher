@@ -26,10 +26,12 @@ const (
 	LiteLoader Loader = "liteloader"
 	// Ornithe is Fabric for versions up to 1.14.4, with mods of its own.
 	Ornithe Loader = "ornithe"
+	// LegacyFabric is Fabric for Minecraft 1.3 to 1.13.2.
+	LegacyFabric Loader = "legacy-fabric"
 )
 
 // Loaders lists every loader in display order.
-var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, Ornithe, LiteLoader}
+var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, LegacyFabric, Ornithe, LiteLoader}
 
 func (l Loader) String() string {
 	switch l {
@@ -47,6 +49,8 @@ func (l Loader) String() string {
 		return "LiteLoader"
 	case Ornithe:
 		return "Ornithe"
+	case LegacyFabric:
+		return "Legacy Fabric"
 	}
 	return string(l)
 }

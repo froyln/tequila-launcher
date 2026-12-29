@@ -48,7 +48,7 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 		return have.Version, number, nil
 	}
 	switch in.Loader {
-	case core.Fabric, core.Quilt, core.Ornithe:
+	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe:
 		err = web.JSON(ctx, fmt.Sprintf("%s%s/%s/profile/json", metaOf[in.Loader], url.PathEscape(in.GameVersion), url.PathEscape(number)), &have.Version)
 		if err == nil && in.Loader == core.Ornithe {
 			err = addOrnithe(ctx, &have.Version, in.GameVersion)
@@ -113,9 +113,10 @@ func addOrnithe(ctx context.Context, v *version, game string) error {
 
 // metaOf has the addresses to which the version of the game is added.
 var metaOf = map[core.Loader]string{
-	core.Fabric:  "https://meta.fabricmc.net/v2/versions/loader/",
-	core.Quilt:   "https://meta.quiltmc.org/v3/versions/loader/",
-	core.Ornithe: ornitheMeta + "fabric-loader/",
+	core.LegacyFabric: "https://meta.legacyfabric.net/v2/versions/loader/",
+	core.Fabric:       "https://meta.fabricmc.net/v2/versions/loader/",
+	core.Quilt:        "https://meta.quiltmc.org/v3/versions/loader/",
+	core.Ornithe:      ornitheMeta + "fabric-loader/",
 }
 
 const (
@@ -127,7 +128,7 @@ const (
 // first, and tells which is the best.
 func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []string, best string, err error) {
 	switch l {
-	case core.Fabric, core.Quilt, core.Ornithe:
+	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe:
 		if l == core.Ornithe { // it lists loaders for any version, but not names for its code
 			var names []struct{}
 			if err := web.JSON(ctx, ornitheMeta+"intermediary/"+url.PathEscape(game), &names); err != nil {

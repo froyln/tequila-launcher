@@ -264,12 +264,15 @@ func TestOffered(t *testing.T) {
 		t.Skip("set TEQUILA_LIVE=1 to use the network")
 	}
 	for l, game := range map[core.Loader]string{
-		core.Fabric: "1.21.1", core.Quilt: "1.21.1", core.Ornithe: "1.12.2", core.NeoForge: "1.21.1", core.Forge: "1.20.1",
+		core.Fabric: "1.21.1", core.Quilt: "1.21.1", core.LegacyFabric: "1.8.9", core.Ornithe: "1.12.2", core.NeoForge: "1.21.1", core.Forge: "1.20.1",
 	} {
 		list, best, err := LoaderVersions(t.Context(), l, game)
 		if err != nil || len(list) < 5 || !slices.Contains(list, best) || compare(list[0], list[len(list)-1]) <= 0 {
 			t.Errorf("%s: %d versions, best %q, %v", l, len(list), best, err)
 		}
 		t.Logf("%s: %d versions from %s to %s, best %s", l, len(list), list[0], list[len(list)-1], best)
+	}
+	if _, v, err := LoaderVersions(t.Context(), core.LegacyFabric, "1.21.1"); err == nil {
+		t.Errorf("there is %s for a version without Legacy Fabric", v)
 	}
 }

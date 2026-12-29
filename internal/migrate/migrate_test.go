@@ -227,6 +227,7 @@ func TestOrnithe(t *testing.T) {
 		{"net.fabricmc.fabric-loader", "net.ornithemc:calamus-intermediary:1.12.2", "Ornithe 0.18 lacks Mine"},
 		{"org.quiltmc.quilt-loader", "net.ornithemc:calamus-intermediary-gen2:1.12.2", "Ornithe  lacks Mine+Quilt mods next to Ornithe"},
 		{"net.fabricmc.fabric-loader", "net.fabricmc:intermediary:1.12.2", "Fabric 0.18 lacks slf4j+Mine"},
+		{"net.fabricmc.fabric-loader", "net.legacyfabric:intermediary:1.12.2", "Legacy Fabric 0.18 lacks slf4j+Mine"},
 	} {
 		dir := t.TempDir()
 		write(t, dir, map[string]string{"instance.cfg": "name=x\n", "minecraft/a": "", "patches/net.fabricmc.intermediary.json": names(c.names),

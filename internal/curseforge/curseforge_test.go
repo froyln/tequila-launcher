@@ -91,14 +91,16 @@ func TestLookup(t *testing.T) {
 	}
 }
 
-// TestOrnithe checks that the site is not asked for a loader it does not know,
-// as it would answer with files for others.
-func TestOrnithe(t *testing.T) {
+// TestUnknownLoaders checks that the site is not asked for a loader it does not
+// know, as it would answer with files for others.
+func TestUnknownLoaders(t *testing.T) {
 	c := Client{Key: "key"}
-	if r, err := c.Search(t.Context(), content.Query{Kind: content.Mod, Loader: "ornithe"}); err != nil || len(r.Hits) > 0 {
-		t.Error(r, err)
-	}
-	if v, err := c.Versions(t.Context(), "1", "1.12.2", "ornithe"); err != nil || len(v) > 0 {
-		t.Error(v, err)
+	for _, l := range []string{"ornithe", "legacy-fabric"} {
+		if r, err := c.Search(t.Context(), content.Query{Kind: content.Mod, Loader: l}); err != nil || len(r.Hits) > 0 {
+			t.Error(l, r, err)
+		}
+		if v, err := c.Versions(t.Context(), "1", "1.12.2", l); err != nil || len(v) > 0 {
+			t.Error(l, v, err)
+		}
 	}
 }

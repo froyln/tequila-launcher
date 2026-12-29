@@ -200,6 +200,7 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 | Quilt | `meta.quiltmc.org/v3` | Same shape as Fabric |
 | NeoForge | `maven.neoforged.net` | Installer jar with `install_profile.json`: download libraries, then run its processors in Java to patch the client |
 | Forge | `files.minecraftforge.net`, Maven | As NeoForge for 1.13 and later. Older versions only bring a version file (`oldInstaller`). Before 1.13 it refuses to run as the demo |
+| Legacy Fabric | `meta.legacyfabric.net/v2` | Same shape as Fabric, for Minecraft 1.3 to 1.13.2 |
 | Ornithe | meta.ornithemc.net | Its launch profile, newer libraries and Flap |
 | LiteLoader | A table in `liteloader.go` | One jar on top of launchwrapper and ASM, started with a tweak class |
 
