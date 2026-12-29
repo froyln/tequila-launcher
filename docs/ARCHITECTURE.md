@@ -81,9 +81,10 @@ A package is added when its first feature is. There are no empty placeholders in
 ```
 tequila-launcher/
   settings.json
+  launcher.lock            held by the launcher that is running
   instances/
     sky-factory/
-      instance.json        name, versions, loader, memory, world picture
+      instance.json        name, versions, loader, memory, Java, window, world picture
       content.json         where installed mods and packs came from
       pack.json            the modpack it was made from, with the hash of each file
       minecraft/           the game directory: mods, config, saves, ...
@@ -107,6 +108,7 @@ Rules:
 - JSON files are written to a temporary file, flushed, then renamed over the old one. A crash leaves the old file or the new one, never half of each.
 - An instance is assembled in a hidden folder and renamed into place, so a failed creation is never listed.
 - Folder names are derived from the instance name, restricted to `a-z 0-9 -`, and avoid names Windows reserves (`con`, `nul`, ...). The display name can be anything.
+- Only one launcher uses a data folder at a time. `Dir.Lock` holds a lock that the system releases however the program ends. A second one only says that Tequila is open already, as it would otherwise undo a modpack update that the first is in the middle of.
 - Deleting moves the folder to `trash/`.
 
 ## Instance isolation
@@ -288,7 +290,7 @@ Mojang gives only the current skin of a player. Earlier ones come from the publi
 
 ### Storing tokens
 
-Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. The name and UUID are in `settings.json`. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs.
+Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. The name and UUID are in `settings.json`. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs, and never on a command line (see Launching).
 
 If the services cannot be reached, an account that has signed in before still plays, without a token. Its own worlds open and servers refuse it.
 
@@ -303,11 +305,15 @@ If the services cannot be reached, an account that has signed in before still pl
 5. **Command.** Fill in the `${...}` placeholders. Versions before 1.13 use the single `minecraftArguments` string.
 6. **Run.** Start Java in the instance's `minecraft` folder.
 
-**Java.** Every version names the Java it was made for, and Mojang publishes exactly that one. The launcher always uses it, from `java/`, and never one that happens to be installed. That costs disk space once per Java version and avoids the most common reason for crashes. The folder is emptied whenever a new list of files is fetched, because files of two releases must not mix. Mojang has no Java for some platforms, such as Linux on ARM. Looking for an installed one there is still to be done.
+**Java.** Every version names the Java it was made for, and Mojang publishes exactly that one. The launcher uses it, from `java/`, and never one that happens to be installed. Only when the user chooses a Java for an instance is that one used, also by the installers of mod loaders, after `ownJava` has asked for its version and refused one that is too old. That costs disk space once per Java version and avoids the most common reason for crashes. The folder is emptied whenever a new list of files is fetched, because files of two releases must not mix. Mojang has no Java for some platforms, such as Linux on ARM. There the user has to choose one.
 
-**Process and logs.** The game is started in its own process group and keeps running if the launcher closes. Output is read by one goroutine into a fixed-size ring of lines, so a chatty mod cannot grow the launcher's memory. The log view draws only visible lines. The access token is passed as an argument because the game offers no other way, so the command line is redacted wherever it is shown or logged. If the game ends with an error, its log opens. Mojang's logging settings, which also close the Log4Shell hole in old versions, make the game write XML; `ring.read` turns it back into lines.
+**Process and logs.** The game is started in its own process group and keeps running if the launcher closes. Output is read by one goroutine into a fixed-size ring of lines, so a chatty mod cannot grow the launcher's memory. The log view draws only visible lines. If the game ends with an error, its log opens. Mojang's logging settings, which also close the Log4Shell hole in old versions, make the game write XML; `ring.read` turns it back into lines.
 
-**Downloads.** Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. A file that is in place is only checked for its size. Assets are thousands of small files, so connections are reused. Instances prepare one after another, because they share most files.
+**The player's key.** The game only takes the access token as an argument, and everybody on a computer can read the command lines of programs. So Java starts `tequila.Starter`, a few lines of Java that read the class to start and its arguments from standard input and pass them on. Its source is in `internal/launch/starter`, with `build.sh` to make the jar again after a change. The jar is in the repository so that building the launcher needs no Java. It is made for Java 8, the oldest the game uses. Options of the user come last on Java's own command line, where they win over the launcher's.
+
+**Downloads.** Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. If a list gives no hash, `file.sum` asks the server for the `.sha1` that Maven repositories keep beside each file; without one the file is accepted, as a secure connection is then all there is. A file that is in place is only checked for its size. Assets are thousands of small files, so connections are reused. Instances prepare one after another, because they share most files.
+
+**Repair.** `Repair` is `Prepare` with a mark in its context. `fetch` then hashes every file first and removes those that are wrong, so that they are downloaded like missing ones, and mod loaders are installed again. It is refused while a game runs. The instance's own files are not looked at.
 
 ## Network
 
