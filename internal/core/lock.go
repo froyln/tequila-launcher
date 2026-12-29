@@ -6,6 +6,8 @@ import (
 )
 
 // launcher is kept here, as the lock ends when the file is closed.
+//
+//lint:ignore U1000 it is only there to be kept
 var launcher *os.File
 
 // Lock claims the data folder until the program ends, however it ends. It
