@@ -29,7 +29,7 @@ func modrinth(folder string) ([]Old, error) {
 		folder = cmp.Or(settings[0].Text("custom_dir"), folder)
 	}
 	var list []Old
-	add := func(path, name, game, loader, version, group string, played, memory int64) {
+	add := func(path, name, game, loader, version, group string, times sqlite.Row, memory int64) {
 		o := Old{Launcher: "Modrinth App", game: filepath.Join(folder, "profiles", path)}
 		if !filepath.IsLocal(path) || game == "" || !isDir(o.game) {
 			return
@@ -42,9 +42,11 @@ func modrinth(folder string) ([]Old, error) {
 		if o.In.Loader == core.Vanilla {
 			o.In.LoaderVersion = ""
 		}
-		if played > 0 {
+		if played := times.Int("last_played"); played > 0 {
 			o.In.Played = time.Unix(played, 0).UTC()
 		}
+		// The app counts what it has told Modrinth and what it has not yet.
+		o.In.PlayedSeconds = max(times.Int("submitted_time_played")+times.Int("recent_time_played"), 0)
 		if memory > 0 {
 			o.In.MemoryMB = memoryOf(memory)
 		}
@@ -62,7 +64,7 @@ func modrinth(folder string) ([]Old, error) {
 			if json.Unmarshal([]byte(p.Text("groups")), &groups) != nil || len(groups) == 0 {
 				groups = []string{""}
 			}
-			add(p.Text("path"), p.Text("name"), p.Text("game_version"), p.Text("mod_loader"), p.Text("mod_loader_version"), groups[0], p.Int("last_played"), p.Int("override_mc_memory_max"))
+			add(p.Text("path"), p.Text("name"), p.Text("game_version"), p.Text("mod_loader"), p.Text("mod_loader_version"), groups[0], p, p.Int("override_mc_memory_max"))
 		}
 		return list, nil
 	}
@@ -82,7 +84,7 @@ func modrinth(folder string) ([]Old, error) {
 	for _, in := range instances {
 		set := find(sets, "id", in.Text("applied_content_set_id"))
 		group := find(groups, "id", find(members, "instance_id", in.Text("id")).Text("group_id"))
-		add(in.Text("path"), in.Text("name"), set.Text("game_version"), set.Text("loader"), set.Text("loader_version"), group.Text("name"), in.Int("last_played"), 0)
+		add(in.Text("path"), in.Text("name"), set.Text("game_version"), set.Text("loader"), set.Text("loader_version"), group.Text("name"), in, 0)
 	}
 	return list, nil
 }

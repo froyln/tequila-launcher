@@ -70,7 +70,7 @@ func TestModrinth2025(t *testing.T) {
 	write(t, app, map[string]string{"profiles/castle/options.txt": "o"})
 	list := Find([]string{app})
 	if len(list) != 1 || list[0].In.Name != "Castle" || list[0].In.Group != "Old ones" || list[0].In.Loader != core.NeoForge ||
-		list[0].In.LoaderVersion != "47.1.106" || list[0].In.MemoryMB != min(3000, core.MemoryLimit()) {
+		list[0].In.LoaderVersion != "47.1.106" || list[0].In.PlayedSeconds != 3600 || list[0].In.MemoryMB != min(3000, core.MemoryLimit()) {
 		t.Errorf("%+v", list)
 	}
 	write(t, app, map[string]string{"app.db": "not a database"})

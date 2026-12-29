@@ -232,6 +232,9 @@ func read(dir string) (o Old, ok bool) {
 	if ms, err := strconv.ParseInt(cfg["lastLaunchTime"], 10, 64); err == nil && ms > 0 {
 		o.In.Played = time.UnixMilli(ms).UTC().Truncate(time.Second)
 	}
+	if n, err := strconv.ParseInt(cfg["totalTimePlayed"], 10, 64); err == nil && n > 0 {
+		o.In.PlayedSeconds = n
+	}
 	return o, true
 }
 

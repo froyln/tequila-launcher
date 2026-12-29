@@ -66,7 +66,7 @@ func TestMigrate(t *testing.T) {
 	write(t, prism, map[string]string{
 		"prismlauncher.cfg":                            "[General]\nInstanceDir=games\nMaxMemAlloc=9999\n",
 		"games/instgroups.json":                        `{"formatVersion":"1","groups":{"Friends":{"hidden":false,"instances":["one"]}}}`,
-		"games/one/instance.cfg":                       "[General]\nname=\"Caf\\xe9 \\\"A, B\\\"\"\nOverrideMemory=true\nMaxMemAlloc=3000\nlastLaunchTime=1798496927135\nOverrideJavaArgs=true\nJvmArgs=\"-XX:+UseZGC -Dx=\\\"a b\\\"\"\nOverrideWindow=true\nMinecraftWinWidth=1280\nMinecraftWinHeight=720\n[UI]\nname=wrong\n",
+		"games/one/instance.cfg":                       "[General]\nname=\"Caf\\xe9 \\\"A, B\\\"\"\nOverrideMemory=true\nMaxMemAlloc=3000\nlastLaunchTime=1798496927135\ntotalTimePlayed=2039449\nOverrideJavaArgs=true\nJvmArgs=\"-XX:+UseZGC -Dx=\\\"a b\\\"\"\nOverrideWindow=true\nMinecraftWinWidth=1280\nMinecraftWinHeight=720\n[UI]\nname=wrong\n",
 		"games/one/mmc-pack.json":                      pack(`{"uid":"org.lwjgl3","version":"3","dependencyOnly":true},{"uid":"net.minecraft","version":"1.21.1"},{"uid":"net.fabricmc.intermediary","version":"1.21.1","dependencyOnly":true},{"uid":"net.fabricmc.fabric-loader","version":"0.18.5"}`),
 		"games/one/minecraft/a":                        "", // Prism uses this folder if both are there
 		"games/one/.minecraft/old":                     "",
@@ -94,7 +94,7 @@ func TestMigrate(t *testing.T) {
 	}
 	one, two, m := list[0], list[1], list[2]
 	if one.In.Name != `Café "A, B"` || one.Launcher != "Prism Launcher" || one.In.Group != "Friends" || one.In.MemoryMB != min(3000, core.MemoryLimit()) ||
-		one.In.Loader != core.Fabric || one.In.LoaderVersion != "0.18.5" || one.In.GameVersion != "1.21.1" || one.In.Played.Year() != 2026 || len(one.Lacks) > 0 {
+		one.In.Loader != core.Fabric || one.In.LoaderVersion != "0.18.5" || one.In.GameVersion != "1.21.1" || one.In.Played.Year() != 2026 || one.In.PlayedSeconds != 2039449 || two.In.PlayedSeconds != 0 || len(one.Lacks) > 0 {
 		t.Errorf("one: %+v", one)
 	}
 	if one.In.JavaOptions != `-XX:+UseZGC -Dx="a b"` || one.In.Width != 1280 || one.In.Height != 720 || two.In.JavaOptions != "" || two.In.Width != 0 {
@@ -151,7 +151,7 @@ func TestMigrate(t *testing.T) {
 	if err != nil || j.Part() != 1 {
 		t.Fatal(err, j.Part())
 	}
-	if all, err := d.ListInstances(); err != nil || len(all) != 1 || all[0].Name != one.In.Name || !all[0].Played.Equal(one.In.Played) {
+	if all, err := d.ListInstances(); err != nil || len(all) != 1 || all[0].Name != one.In.Name || !all[0].Played.Equal(one.In.Played) || all[0].PlayedSeconds != 2039449 {
 		t.Errorf("instances %+v, %v", all, err)
 	}
 	items, err := mods.List(d, in.ID)
