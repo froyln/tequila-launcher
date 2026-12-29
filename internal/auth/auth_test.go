@@ -63,7 +63,13 @@ func TestSignIn(t *testing.T) {
 		}
 		io.WriteString(w, `{"id":"0123","name":"Beans"}`)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if problem == "down "+r.URL.Path {
+			w.WriteHeader(503)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	defer srv.Close()
 	loginURL, xboxURL, xstsURL, minecraftURL, ClientID = srv.URL+"/", srv.URL+"/xbox", srv.URL+"/xsts", srv.URL+"/", "id"
 
@@ -101,10 +107,18 @@ func TestSignIn(t *testing.T) {
 		problem = c[0]
 		if _, err := Renew(t.Context(), "again"); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: %v", c[0], err)
+		} else if Down(err) {
+			t.Errorf("%s counts as a problem of the service", c[0])
+		}
+	}
+	for _, path := range []string{"/token", "/xbox", "/xsts", "/authentication/login_with_xbox", "/minecraft/profile"} {
+		problem = "down " + path
+		if _, err := Renew(t.Context(), "again"); !Down(err) {
+			t.Errorf("%s: %v", problem, err)
 		}
 	}
 	problem = "expired"
-	if _, err := Renew(t.Context(), "again"); !errors.Is(err, ErrExpired) {
+	if _, err := Renew(t.Context(), "again"); !errors.Is(err, ErrExpired) || Down(err) {
 		t.Errorf("expired: %v", err)
 	}
 }

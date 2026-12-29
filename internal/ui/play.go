@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"net/url"
 	"strings"
 	"time"
 
@@ -186,15 +185,14 @@ func (a *App) start(it *instanceItem) {
 		case !fresh || session.UUID != account.UUID:
 			r.progress.Begin("Signing in", 0)
 			s, err := renew(ctx, account.UUID)
-			var unreachable *url.Error
 			switch {
 			case err == nil:
 				session, renewed = s, true
 				who.Name, who.Token = s.Name, s.Token
-			case errors.As(err, &unreachable):
+			case auth.Down(err):
 				// The account was checked when it signed in, so its own worlds stay open.
 				who.Token = ""
-				note = "The sign-in services cannot be reached, so servers will not let you in."
+				note = "The sign-in services do not answer, so servers will not let you in."
 			default:
 				return func() { a.notStarted(it, r, err) }
 			}

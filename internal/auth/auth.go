@@ -141,6 +141,9 @@ func finish(ctx context.Context, form url.Values) (Session, error) {
 	if ms.Error == "invalid_grant" {
 		return s, ErrExpired
 	}
+	if overloaded(status) {
+		return s, refused("Microsoft", status, nil)
+	}
 	if status != http.StatusOK || ms.Access == "" {
 		return s, fmt.Errorf("Microsoft refused the sign-in (error %d %s)", status, ms.Error)
 	}
@@ -221,7 +224,21 @@ func refused(who string, status int, err error) error {
 	if err != nil {
 		return err
 	}
+	if overloaded(status) {
+		return &web.StatusError{Host: who, Code: status}
+	}
 	return fmt.Errorf("%s refused the sign-in (error %d). Try again later", who, status)
+}
+
+// overloaded reports whether a status is about the service, not the account.
+func overloaded(status int) bool { return status >= 500 || status == http.StatusTooManyRequests }
+
+// Down reports whether signing in failed because a service cannot be reached or
+// has problems of its own, which tells nothing about the account.
+func Down(err error) bool {
+	var unreachable *url.Error
+	var status *web.StatusError
+	return errors.As(err, &unreachable) || errors.As(err, &status) && overloaded(status.Code)
 }
 
 // xboxProblem explains the numbers that Xbox gives instead of reasons.
