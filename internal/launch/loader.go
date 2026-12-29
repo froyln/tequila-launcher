@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -72,7 +73,22 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	if have.Version.MainClass == "" {
 		return version{}, "", errBroken
 	}
+	for _, name := range have.Made {
+		if err := flush(filepath.Join(libraries(d), name)); err != nil {
+			return version{}, "", err
+		}
+	}
 	return have.Version, number, core.WriteJSON(saved, have)
+}
+
+// flush makes sure that a file is on the disk, as those that installers make
+// are never looked into again.
+func flush(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
 }
 
 // installed is a mod loader that is ready for use.

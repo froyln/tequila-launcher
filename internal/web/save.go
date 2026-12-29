@@ -123,7 +123,9 @@ func save(ctx context.Context, url string, header map[string]string, path, sum s
 	if have := hex.EncodeToString(hash.Sum(nil)); sum != "" && !strings.EqualFold(have, sum) {
 		return size, true, fmt.Errorf(lang.T("%s from %s arrived damaged"), filepath.Base(path), host)
 	}
-	if err := errors.Join(f.Chmod(0o644), f.Close()); err != nil {
+	// Without the Sync, a power cut could leave a file of the right size with
+	// nothing in it. For all files of the game it takes less than a second.
+	if err := errors.Join(f.Chmod(0o644), f.Sync(), f.Close()); err != nil {
 		return size, false, err
 	}
 	return size, false, os.Rename(f.Name(), path)
