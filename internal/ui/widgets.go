@@ -85,7 +85,7 @@ func (t *theme) button(gtx layout.Context, c *clickable, face color.NRGBA, ic *i
 
 func (t *theme) iconButton(gtx layout.Context, c *clickable, ic *icon, name string) layout.Dimensions {
 	fg := white
-	if !gtx.Enabled() {
+	if !gtx.Enabled() && !t.covered {
 		fg = alpha(mist, 0x50)
 	}
 	return c.block(gtx, name, stone, 9, 9, ic.layout(18, fg))
