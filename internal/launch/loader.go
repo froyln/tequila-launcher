@@ -30,7 +30,7 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	if number == "" {
 		p.Begin("Choosing the version of "+in.Loader.String(), 0)
 		var err error
-		if number, err = newest(ctx, in.Loader, in.GameVersion); err != nil {
+		if _, number, err = LoaderVersions(ctx, in.Loader, in.GameVersion); err != nil {
 			return version{}, "", err
 		}
 	}
@@ -123,15 +123,15 @@ const (
 	neoForgeMaven = "https://maven.neoforged.net/releases/"
 )
 
-// newest finds the best version of a loader for a version of Minecraft.
-func newest(ctx context.Context, l core.Loader, game string) (string, error) {
-	var list []string
+// LoaderVersions lists the versions of a loader for one of Minecraft, newest
+// first, and tells which is the best.
+func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []string, best string, err error) {
 	switch l {
 	case core.Fabric, core.Quilt, core.Ornithe:
 		if l == core.Ornithe { // it lists loaders for any version, but not names for its code
 			var names []struct{}
 			if err := web.JSON(ctx, ornitheMeta+"intermediary/"+url.PathEscape(game), &names); err != nil {
-				return "", err
+				return nil, "", err
 			}
 			if len(names) == 0 {
 				break
@@ -148,7 +148,7 @@ func newest(ctx context.Context, l core.Loader, game string) (string, error) {
 			err = nil // their way to say that there is none
 		}
 		if err != nil {
-			return "", err
+			return nil, "", err
 		}
 		for _, f := range found {
 			list = append(list, f.Loader.Version)
@@ -159,34 +159,44 @@ func newest(ctx context.Context, l core.Loader, game string) (string, error) {
 			Versions []string `json:"versions"`
 		}
 		if err := web.JSON(ctx, "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/"+artifact, &found); err != nil {
-			return "", err
+			return nil, "", err
 		}
 		list = startingWith(found.Versions, prefix)
+		newestFirst(list)
 	case core.Forge:
-		var err error
 		if list, err = forges(ctx, game); err != nil {
-			return "", err
+			return nil, "", err
 		}
+		newestFirst(list)
 		// The version that Forge recommends is safer than the newest one.
-		var best struct {
+		var chosen struct {
 			Promos map[string]string `json:"promos"`
 		}
-		if err := web.JSON(ctx, "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", &best); err == nil {
-			if v := best.Promos[game+"-recommended"]; v != "" {
+		if err := web.JSON(ctx, "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", &chosen); err == nil {
+			if v := chosen.Promos[game+"-recommended"]; v != "" {
 				// Some have the version of Minecraft at the end once more.
 				for _, full := range []string{game + "-" + v, game + "-" + v + "-" + game} {
 					if slices.Contains(list, full) {
-						return full, nil
+						return list, full, nil
 					}
 				}
 			}
 		}
 	}
-	best := highest(list)
-	if best == "" {
-		return "", fmt.Errorf("there is no %s for Minecraft %s yet. Choose another version or mod loader", l, game)
+	if best = highest(list); best == "" {
+		return nil, "", fmt.Errorf("there is no %s for Minecraft %s yet. Choose another version or mod loader", l, game)
 	}
-	return best, nil
+	return list, best, nil
+}
+
+func newestFirst(list []string) {
+	slices.SortStableFunc(list, func(a, b string) int { return compare(b, a) })
+}
+
+// ShortNumber leaves the version of Minecraft out of a loader's version. Forge
+// and early NeoForge have it in theirs, and modpacks do not.
+func ShortNumber(game, number string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(number, game+"-"), "-"+game)
 }
 
 // forges lists the versions of Forge for one of the game, by their full names.

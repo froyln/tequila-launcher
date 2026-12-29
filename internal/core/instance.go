@@ -62,7 +62,8 @@ type Instance struct {
 	Name        string `json:"name"`
 	GameVersion string `json:"gameVersion"`
 	Loader      Loader `json:"loader"`
-	// LoaderVersion is chosen when the instance is played for the first time.
+	// LoaderVersion is what the user chose, or else the best one, which is found
+	// when the instance is played for the first time.
 	LoaderVersion string `json:"loaderVersion,omitempty"`
 	MemoryMB      int    `json:"memoryMB"`
 	// Java is the user's own program or folder instead of the Java that Mojang

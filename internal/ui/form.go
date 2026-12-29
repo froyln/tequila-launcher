@@ -34,7 +34,11 @@ type instanceForm struct {
 	mb        int
 	name      widget.Editor
 	filter    widget.Editor
-	loader    choice
+	loader    core.Loader
+	pickLoad  clickable
+	number    string // the loader's own version, empty for the best one
+	pickNum   clickable
+	asking    bool // for the loader's versions
 	scenes    []clickable
 	scene     int
 	seed      uint32
@@ -73,7 +77,7 @@ func openForm(a *App, old *core.Instance) {
 	n := rand.Uint32()
 	f := &instanceForm{app: a, old: old, seed: n, scene: int(n % uint32(len(scene.All))), scenes: make([]clickable, len(scene.All))}
 	f.mb = a.settings.MemoryMB
-	f.loader.index = max(slices.Index(core.Loaders, a.settings.Loader), 0)
+	f.loader = core.Loaders[max(slices.Index(core.Loaders, a.settings.Loader), 0)]
 	f.groups = a.library.groups()
 	f.picks = make([]clickable, len(f.groups))
 	f.name.SingleLine, f.name.MaxLen = true, 80
@@ -85,7 +89,8 @@ func openForm(a *App, old *core.Instance) {
 		f.group.SetText(old.Group)
 		f.picture = old.Picture
 		f.mb, f.version = old.MemoryMB, old.GameVersion
-		f.loader.index = max(slices.Index(core.Loaders, old.Loader), 0)
+		f.loader = core.Loaders[max(slices.Index(core.Loaders, old.Loader), 0)]
+		f.number = old.LoaderVersion
 		w := worldOf(*old)
 		f.seed = w.seed
 		f.scene = max(slices.IndexFunc(scene.All, func(s scene.Scene) bool { return s.ID == w.scene }), 0)
@@ -185,10 +190,15 @@ func (f *instanceForm) update(gtx layout.Context) {
 		a.saveSettings()
 		f.refilter()
 	}
-	f.loader.update(gtx, len(core.Loaders))
+	if f.pickLoad.Clicked(gtx) {
+		a.pickFrom(loaderNames(), slices.Index(core.Loaders, f.loader), func(i int) { f.choose(core.Loaders[i], f.version) })
+	}
+	if f.pickNum.Clicked(gtx) && !f.asking {
+		f.askNumber()
+	}
 	for _, v := range f.shown {
 		if v.click.Clicked(gtx) {
-			f.version = v.ID
+			f.choose(f.loader, v.ID)
 		}
 	}
 	if f.retry.Clicked(gtx) {
@@ -219,7 +229,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if f.submit.Clicked(gtx) && f.ready() {
-		if err := launch.Supports(core.Loaders[f.loader.index], f.version); err != nil {
+		if err := launch.Supports(f.loader, f.version); err != nil {
 			a.fail(sentence(err))
 			return
 		}
@@ -234,11 +244,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		}
 		f.saving = true
 		in.Name, in.Group = f.instanceName(), f.group.Text()
-		loader := core.Loaders[f.loader.index]
-		if in.GameVersion != f.version || in.Loader != loader {
-			in.LoaderVersion = "" // the best one is found again
-		}
-		in.GameVersion, in.Loader = f.version, loader
+		in.GameVersion, in.Loader, in.LoaderVersion = f.version, f.loader, f.number
 		in.MemoryMB = f.mb
 		in.Scene, in.Seed, in.Picture = scene.All[f.scene].ID, f.seed, f.picture
 		a.async(func() func() {
@@ -264,6 +270,50 @@ func (f *instanceForm) update(gtx layout.Context) {
 	}
 }
 
+// choose sets what the instance runs on. The loader's version only goes with
+// the rest of it.
+func (f *instanceForm) choose(l core.Loader, version string) {
+	if l == f.loader && version == f.version {
+		return
+	}
+	f.loader, f.version, f.number = l, version, ""
+	if o := f.old; o != nil && l == o.Loader && version == o.GameVersion {
+		f.number = o.LoaderVersion
+	}
+}
+
+// askNumber gets the versions of the loader and opens a menu with them.
+func (f *instanceForm) askNumber() {
+	a, l, game := f.app, f.loader, f.version
+	f.asking = true
+	a.async(func() func() {
+		list, best, err := a.loaderVersions(context.Background(), l, game)
+		return func() {
+			f.asking = false
+			if a.form != f || a.modal != nil || f.loader != l || f.version != game {
+				return // the user has gone on
+			}
+			if err != nil {
+				a.fail(sentence(err))
+				return
+			}
+			names, chosen := []string{"Recommended, " + launch.ShortNumber(game, best)}, 0
+			for i, v := range list {
+				names = append(names, launch.ShortNumber(game, v))
+				if f.number != "" && names[i+1] == launch.ShortNumber(game, f.number) {
+					chosen = i + 1
+				}
+			}
+			a.pickFrom(names, chosen, func(i int) {
+				f.number = ""
+				if i > 0 {
+					f.number = list[i-1]
+				}
+			})
+		}
+	})
+}
+
 func (f *instanceForm) ready() bool { return f.version != "" && !f.saving }
 
 // instanceName falls back to a description when the user typed no name.
@@ -271,7 +321,7 @@ func (f *instanceForm) instanceName() string {
 	if n := strings.TrimSpace(f.name.Text()); n != "" {
 		return n
 	}
-	return describe(core.Instance{GameVersion: f.version, Loader: core.Loaders[f.loader.index]})
+	return describe(core.Instance{GameVersion: f.version, Loader: f.loader})
 }
 
 func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
@@ -366,7 +416,26 @@ func (f *instanceForm) general(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.memory.layout(gtx, t, f.mb) }))
 		}),
 		gap(6),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.loader.layout(gtx, t, loaderNames()...) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			menu := func(c *clickable, name, value string) layout.FlexChild {
+				return layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return t.menuButton(gtx, c, name, value)
+				})
+			}
+			parts := []layout.FlexChild{menu(&f.pickLoad, "Mod loader", f.loader.String())}
+			// LiteLoader has a single version for each of the game.
+			if f.loader != core.Vanilla && f.loader != core.LiteLoader && f.version != "" {
+				number := "Recommended version"
+				if f.asking {
+					number = "Asking for versions"
+				} else if f.number != "" {
+					number = "Version " + launch.ShortNumber(f.version, f.number)
+				}
+				parts = append(parts, gap(8), menu(&f.pickNum, "Loader version", number))
+			}
+			return row(gtx, parts...)
+		}),
 		gap(14),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return row(gtx,

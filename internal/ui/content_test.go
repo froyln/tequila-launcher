@@ -504,7 +504,11 @@ func TestLiteLoader(t *testing.T) {
 	openForm(a, nil)
 	a.form.version = "1.21.1"
 	s.frame()
+	s.click("Mod loader: None")
 	s.click("LiteLoader")
+	if s.has("Loader version: Recommended version") {
+		t.Error("offers versions though there is only one")
+	}
 	s.click("Create instance")
 	if !a.toast.bad || !strings.Contains(a.toast.text, "1.12.2") || a.form.saving {
 		t.Errorf("no word about the version: %q", a.toast.text)

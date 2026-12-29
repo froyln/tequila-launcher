@@ -199,6 +199,7 @@ func TestLibrary(t *testing.T) {
 	s.click("Make an instance")
 	s.write("Beans")
 	s.waitFor("versions", func() bool { return s.has("1.21.1") })
+	s.click("Mod loader: None")
 	s.click("Fabric")
 	s.click("Frozen night")
 	s.click("Create instance")

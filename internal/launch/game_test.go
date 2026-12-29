@@ -14,7 +14,8 @@ import (
 )
 
 // TestGame installs real games and starts them as demos, each until it has
-// drawn its pictures. TEQUILA_GAMES lists them, such as "1.21.1 fabric, 1.12.2".
+// drawn its pictures. TEQUILA_GAMES lists them, such as
+// "1.21.1 fabric, 1.20.1 forge 47.2.0, 1.12.2".
 func TestGame(t *testing.T) {
 	games := os.Getenv("TEQUILA_GAMES")
 	if games == "" {
@@ -26,6 +27,9 @@ func TestGame(t *testing.T) {
 		in := core.Instance{Name: strings.Join(words, " "), GameVersion: words[0], Loader: core.Vanilla, MemoryMB: 2048}
 		if len(words) > 1 {
 			in.Loader = core.Loader(words[1])
+		}
+		if len(words) > 2 {
+			in.LoaderVersion = words[2]
 		}
 		t.Run(in.Name, func(t *testing.T) { startGame(t, d, in) })
 	}

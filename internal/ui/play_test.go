@@ -386,3 +386,80 @@ func TestFindGames(t *testing.T) {
 		t.Error("the end counts as a crash")
 	}
 }
+
+func TestLoaderVersion(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	var problem error
+	a.loaderVersions = func(_ context.Context, l core.Loader, game string) ([]string, string, error) {
+		return []string{game + "-47.4.0", game + "-47.3.0", game + "-47.2.0"}, game + "-47.3.0", problem
+	}
+	saved := func() core.Instance {
+		t.Helper()
+		s.click("Save changes")
+		s.waitFor("the change", func() bool { return a.page == pageLibrary })
+		list, err := a.dir.ListInstances()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list[0]
+	}
+	edit := func() {
+		it, err := a.dir.ListInstances()
+		if err != nil {
+			t.Fatal(err)
+		}
+		openForm(a, &it[0])
+		s.frame()
+	}
+	// Modpacks give the short number.
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.20.1", Loader: core.Forge, LoaderVersion: "47.2.0", MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	edit()
+	s.click("Loader version: Version 47.2.0")
+	s.waitFor("the versions", func() bool { return a.modal != nil })
+	s.frame()
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "loader-version")
+	}
+	s.click("47.4.0")
+	if in := saved(); in.LoaderVersion != "1.20.1-47.4.0" {
+		t.Errorf("saved %+v", in)
+	}
+
+	// Another loader has other versions, and going back brings the old one.
+	edit()
+	a.form.choose(core.NeoForge, "1.20.1")
+	if a.form.number != "" {
+		t.Error("kept the version of another loader")
+	}
+	a.form.choose(core.Forge, "1.20.1")
+	if a.form.number != "1.20.1-47.4.0" {
+		t.Error("lost the version")
+	}
+	s.click("Loader version: Version 47.4.0")
+	s.waitFor("the versions", func() bool { return a.modal != nil })
+	s.click("Recommended, 47.3.0")
+	if in := saved(); in.LoaderVersion != "" {
+		t.Errorf("saved %+v", in)
+	}
+
+	edit()
+	problem = errors.New("there is no Forge")
+	s.click("Loader version: Recommended version")
+	s.waitFor("the error", func() bool { return a.toast.bad })
+	if a.modal != nil || a.form.asking {
+		t.Error("a menu without versions")
+	}
+
+	s.click("Settings")
+	s.click("New instances")
+	s.click("Mod loader: None")
+	s.click("Quilt")
+	openForm(a, nil)
+	if got, err := a.dir.LoadSettings(); err != nil || got.Loader != core.Quilt || a.form.loader != core.Quilt {
+		t.Errorf("new instances get %q, %v", a.form.loader, err)
+	}
+}

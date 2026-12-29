@@ -205,13 +205,13 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 
 MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself (`installer.go`). They are deterministic, so their output goes in `libraries/` and is shared by every instance.
 
-Ornithe is Fabric's loader with names of its own for the code of versions up to 1.14.4. Its service lists loaders for any version of the game, so `newest` first asks whether there are names. Like Ornithe's own installer, `addOrnithe` adds newer libraries than the game has, and Flap, a Java agent. Ornithe changed its names once, and Flap translates mods that were made for the old ones, such as Litematica 0.40.1. Flap itself fetches those names the first time an instance starts, so that start needs the network. CurseForge has no loader number for Ornithe, and is not asked for its mods.
+Ornithe is Fabric's loader with names of its own for the code of versions up to 1.14.4. Its service lists loaders for any version of the game, so `LoaderVersions` first asks whether there are names. Like Ornithe's own installer, `addOrnithe` adds newer libraries than the game has, and Flap, a Java agent. Ornithe changed its names once, and Flap translates mods that were made for the old ones, such as Litematica 0.40.1. Flap itself fetches those names the first time an instance starts, so that start needs the network. CurseForge has no loader number for Ornithe, and is not asked for its mods.
 
 LiteLoader ended in 2017 and its download site answers with errors, but its author's Maven repository still has the files. Files there can be replaced, and some were in 2026. So the last build of each version is fixed by its SHA-1, and only the six versions of Minecraft are offered whose file is the same in a second, independent collection: 1.10, 1.11, 1.11.2, 1.12, 1.12.1 and 1.12.2.
 
 LiteLoader, and Forge before 1.13, also load mods from a folder with the version of the game, such as `mods/1.12.2`. `Dir.ModFolders` tells where to look, and the list of mods names such files with that folder. LiteLoader's own mods end in `.litemod`.
 
-**Built.** An instance without a loader version gets one when it is played first: the one Forge recommends, or else the newest that is not a beta. It is written to `instance.json`, so an instance does not change by itself later. Changing the Minecraft version or the loader clears it.
+**Built.** The user can choose the version of a loader (`LoaderVersions` lists them). An instance without one gets it when it is played first: the one Forge recommends, or else the newest that is not a beta. It is written to `instance.json`, so an instance does not change by itself later. Changing the Minecraft version or the loader clears it.
 
 ### Modpacks
 

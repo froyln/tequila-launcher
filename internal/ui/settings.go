@@ -33,7 +33,8 @@ type prefs struct {
 
 	design, tabs, tiles, scale, accent, plain choice
 	side, width, picture                      choice
-	loader, source                            choice
+	source                                    choice
+	loader                                    clickable
 	animate, gifs, snapshots                  clickable
 	choose                                    clickable
 	parts                                     [10]clickable
@@ -108,10 +109,6 @@ func (p *prefs) options(a *App) []option {
 			[]string{"narrow", "medium", "wide"}, []string{"Narrow", "Medium", "Wide"})
 		list = add(list, "Picture", "An instance with a picture of its own always shows that one.", &p.picture, &s.PanelPicture,
 			[]string{"world", "shot", "own"}, []string{"Its world", "Last screenshot", "My picture"})
-	case sectionInstances:
-		list = append(list, option{"Mod loader", "Chosen beforehand when you make an instance.", &p.loader,
-			loaderIDs(), loaderNames(),
-			func() string { return string(s.Loader) }, func(v string) { s.Loader = core.Loader(v) }})
 	case sectionDiscover:
 		names := make([]string, len(a.sources()))
 		for i, src := range a.sources() {
@@ -186,6 +183,12 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	}
 	if p.updateKey(gtx, a) {
 		save = true
+	}
+	if p.loader.Clicked(gtx) {
+		a.pickFrom(loaderNames(), slices.Index(core.Loaders, s.Loader), func(i int) {
+			a.settings.Loader = core.Loaders[i]
+			a.saveSettings()
+		})
 	}
 	if save {
 		a.saveSettings()
@@ -325,6 +328,10 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			return column(gtx, children...)
 		}))
 	case sectionInstances:
+		setting("Mod loader", "Chosen beforehand when you make an instance.", width(200, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return t.menuButton(gtx, &p.loader, "Mod loader", core.Loaders[max(slices.Index(core.Loaders, s.Loader), 0)].String())
+		}))
 		setting(memoryTitle(s.MemoryMB), "Instances you already have keep their own amount.", func(gtx layout.Context) layout.Dimensions {
 			return p.memory.layout(gtx, t, s.MemoryMB)
 		})

@@ -62,6 +62,11 @@ func TestLoaderVersions(t *testing.T) {
 			t.Errorf("%s: got %q", game, got)
 		}
 	}
+	for _, number := range []string{"47.2.0", "1.20.1-47.2.0", "1.20.1-47.2.0-1.20.1"} {
+		if got := ShortNumber("1.20.1", number); got != "47.2.0" {
+			t.Errorf("%s: got %q", number, got)
+		}
+	}
 	if got := highest([]string{"21.1.9", "21.1.10", "21.1.11-beta", "21.1.2"}); got != "21.1.10" {
 		t.Errorf("got %q", got)
 	}
@@ -248,7 +253,23 @@ func TestOrnithe(t *testing.T) {
 			}
 		}
 	}
-	if v, err := newest(t.Context(), core.Ornithe, "1.21.1"); err == nil {
+	if _, v, err := LoaderVersions(t.Context(), core.Ornithe, "1.21.1"); err == nil {
 		t.Errorf("there is %s for a version without Ornithe", v)
+	}
+}
+
+// TestOffered asks the real services for the versions of every loader.
+func TestOffered(t *testing.T) {
+	if os.Getenv("TEQUILA_LIVE") == "" {
+		t.Skip("set TEQUILA_LIVE=1 to use the network")
+	}
+	for l, game := range map[core.Loader]string{
+		core.Fabric: "1.21.1", core.Quilt: "1.21.1", core.Ornithe: "1.12.2", core.NeoForge: "1.21.1", core.Forge: "1.20.1",
+	} {
+		list, best, err := LoaderVersions(t.Context(), l, game)
+		if err != nil || len(list) < 5 || !slices.Contains(list, best) || compare(list[0], list[len(list)-1]) <= 0 {
+			t.Errorf("%s: %d versions, best %q, %v", l, len(list), best, err)
+		}
+		t.Logf("%s: %d versions from %s to %s, best %s", l, len(list), list[0], list[len(list)-1], best)
 	}
 }
