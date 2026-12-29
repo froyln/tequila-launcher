@@ -30,7 +30,8 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable # go.mod has the oldest that works, without later security fixes
+          check-latest: true
 
       - name: Prepare a screen
         if: runner.os == 'Linux'
