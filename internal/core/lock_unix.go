@@ -4,24 +4,20 @@ package core
 
 import (
 	"os"
-	"path/filepath"
 	"syscall"
 )
 
-// Lock claims the data folder until the program ends, however it ends. It
-// reports false if another copy of the launcher has it, as two would undo each
-// other's work. Where files cannot be locked nothing is known, so it is true.
-func (d Dir) Lock() bool {
-	if err := os.MkdirAll(string(d), 0o755); err != nil {
-		return true // the first thing to be saved tells what is wrong
-	}
-	f, err := syscall.Open(filepath.Join(string(d), lockName), syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o644)
+// Hold opens a file that only one program can have at a time, and makes it if
+// needed. It is held until the last program that was given it has ended. If
+// another one has it, free is false. If that is not known there is no file.
+func Hold(path string) (f *os.File, free bool) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
-		return true
+		return nil, true
 	}
-	if syscall.Flock(f, syscall.LOCK_EX|syscall.LOCK_NB) == syscall.EWOULDBLOCK {
-		syscall.Close(f)
-		return false
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, err != syscall.EWOULDBLOCK
 	}
-	return true
+	return f, true
 }

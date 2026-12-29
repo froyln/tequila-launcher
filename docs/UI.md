@@ -35,7 +35,7 @@ An idle launcher draws nothing. See [Motion](#motion).
 
 ### Playing
 
-`play.go` follows a game from the click to its end. A `run` belongs to an instance and is preparing, running or over. `playAction` gives the main button its meaning: Play, Cancel while preparing, Stop while running, which asks first, and End now if the game does not react. Enter and a double click only ever start a game. While something is being prepared, the step and its share show in the panel and on the tile, and the page is drawn four times a second; otherwise nothing is drawn.
+`play.go` follows a game from the click to its end. A `run` belongs to an instance and is preparing, running or over. `playAction` gives the main button its meaning: Play, Cancel while preparing, Stop while running, which asks first, and End now if the game does not react. Enter and a double click only ever start a game. While something is being prepared, the step and its share show in the panel and on the tile, and the page is drawn four times a second; otherwise nothing is drawn. Games that were started before the launcher was closed are found again when it opens (`findGames`).
 
 Nobody signed in means a question before the first start: sign in, or play the demo. The log can be read from the first line until the launcher closes, and opens by itself after a crash.
 

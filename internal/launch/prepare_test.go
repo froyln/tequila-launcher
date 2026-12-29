@@ -248,6 +248,28 @@ func TestStart(t *testing.T) {
 	if !r.Running() {
 		t.Error("not running")
 	}
+	// A launcher that is opened later finds the game, and does not start another.
+	again := Running(d, in.ID)
+	if again == nil || !again.Running() {
+		t.Fatal("did not find the game that is running")
+	}
+	if _, err := g.Start(Player{}); err == nil || !strings.Contains(err.Error(), "still running") {
+		t.Errorf("started twice: %v", err)
+	}
+	if err := again.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Wait(); err != nil || again.Running() {
+		t.Errorf("the game that was found: %v", err)
+	}
+	_ = r.Wait() // it was not asked to stop by this one
+	if Running(d, in.ID) != nil {
+		t.Error("found a game that has ended")
+	}
+
+	if r, err = g.Start(Player{}); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Stop(); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"image"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -341,5 +343,32 @@ func TestDuplicate(t *testing.T) {
 	s.waitFor("the copy", func() bool { return len(l.items) == 2 })
 	if len(a.jobs) != 0 || !a.mayClose() {
 		t.Error("the copy does not end")
+	}
+}
+
+func TestFindGames(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	// This test has the file instead of a game.
+	game, _ := core.Hold(filepath.Join(a.dir.InstanceDir(in.ID), "running"))
+	if _, err := game.WriteString(strconv.Itoa(os.Getpid())); err != nil {
+		t.Fatal(err)
+	}
+	a.findGames()()
+	s.click("Beans")
+	s.waitFor("the game", func() bool { return s.has("Stop Beans") })
+	if a.library.duplicate(a, a.library.items[0]); !strings.Contains(a.toast.text, "in use") {
+		t.Errorf("copies a game that is running, and says %q", a.toast.text)
+	}
+	game.Close()
+	s.waitFor("the end", func() bool { return s.has("Play Beans") })
+	if a.modal != nil {
+		t.Error("the end counts as a crash")
 	}
 }

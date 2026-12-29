@@ -213,17 +213,45 @@ func (a *App) start(it *instanceItem) {
 			}
 			r.game = game
 			a.started(in, number)
-			a.async(func() func() {
-				err := game.Wait()
-				return func() {
-					r.over = true
-					if err != nil {
-						a.showLog(in.ID, in.Name+" stopped because of an error")
-					}
-				}
-			})
+			a.follow(in, r)
 		}
 	})
+}
+
+// follow waits for the end of a game.
+func (a *App) follow(in core.Instance, r *run) {
+	a.async(func() func() {
+		err := r.game.Wait()
+		return func() {
+			r.over = true
+			if err != nil {
+				a.showLog(in.ID, in.Name+" stopped because of an error")
+			}
+		}
+	})
+}
+
+// findGames looks for games that were started before the launcher was closed
+// and opened again. What it returns belongs to the window goroutine.
+func (a *App) findGames() func() {
+	list, _ := a.dir.ListInstances() // the library tells what is wrong with others
+	found := map[string]*run{}
+	for _, in := range list {
+		if p := launch.Running(a.dir, in.ID); p != nil {
+			found[in.ID] = &run{game: p}
+		}
+	}
+	return func() {
+		for _, in := range list {
+			if r := found[in.ID]; r != nil {
+				if a.runs == nil {
+					a.runs = map[string]*run{}
+				}
+				a.runs[in.ID] = r
+				a.follow(in, r)
+			}
+		}
+	}
 }
 
 // repair looks for damaged files in the background, and reports whether it can.

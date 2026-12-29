@@ -136,9 +136,8 @@ func (v version) modern() bool {
 
 // Process is a game that is running, or has been.
 type Process struct {
-	Started time.Time
+	process *os.Process
 
-	cmd   *exec.Cmd
 	done  chan struct{}
 	err   error
 	mu    sync.Mutex
@@ -146,8 +145,15 @@ type Process struct {
 	log   ring
 }
 
-// Start runs the game. It goes on if the launcher is closed.
+// Start runs the game. It goes on if the launcher is closed, and Running finds
+// it again.
 func (g *Game) Start(p Player) (*Process, error) {
+	path := runningFile(g.dir, g.instance.ID)
+	hold, free := core.Hold(path)
+	if !free {
+		return nil, errors.New("it is still running. Close the game first")
+	}
+	defer hold.Close() // the game has it too by then
 	natives := filepath.Join(g.dir.InstanceDir(g.instance.ID), "natives")
 	if err := os.RemoveAll(natives); err != nil {
 		return nil, err
@@ -173,6 +179,9 @@ func (g *Game) Start(p Player) (*Process, error) {
 	cmd.Stdin = strings.NewReader(strings.Join(game, "\n"))
 	cmd.Dir = g.dir.GameDir(g.instance.ID)
 	detach(cmd)
+	if hold != nil {
+		lend(cmd, hold)
+	}
 	out, in, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -182,7 +191,12 @@ func (g *Game) Start(p Player) (*Process, error) {
 		return nil, errors.Join(err, out.Close(), in.Close())
 	}
 	in.Close()
-	r := &Process{Started: time.Now(), cmd: cmd, done: make(chan struct{})}
+	if hold != nil {
+		// Without the number the game cannot be stopped later, but it can run.
+		_ = hold.Truncate(0)
+		_, _ = hold.WriteAt([]byte(strconv.Itoa(cmd.Process.Pid)), 0)
+	}
+	r := &Process{process: cmd.Process, done: make(chan struct{})}
 	r.log.secret = p.Token
 	read := make(chan struct{})
 	go func() {
@@ -198,6 +212,7 @@ func (g *Game) Start(p Player) (*Process, error) {
 		case <-time.After(time.Second):
 		}
 		r.err = err
+		os.Remove(path)
 		close(r.done)
 	}()
 	return r, nil
@@ -248,7 +263,7 @@ func (r *Process) Stop() error {
 	r.mu.Lock()
 	r.asked = true
 	r.mu.Unlock()
-	return stop(r.cmd.Process)
+	return stop(r.process)
 }
 
 // Kill ends a game that does not react.
@@ -256,7 +271,7 @@ func (r *Process) Kill() error {
 	r.mu.Lock()
 	r.asked = true
 	r.mu.Unlock()
-	return r.cmd.Process.Kill()
+	return r.process.Kill()
 }
 
 // Log returns the newest lines the game has written, and a number that changes

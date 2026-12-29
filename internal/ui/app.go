@@ -134,7 +134,9 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	a.async(func() func() {
 		err := mods.Recover(dir) // before anything is read or started
 		dir.Leftovers()
+		games := a.findGames()
 		return func() {
+			games()
 			if err != nil {
 				a.fail(sentence(err))
 			}
