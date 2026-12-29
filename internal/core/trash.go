@@ -104,8 +104,9 @@ func (t *Trashed) find() {
 			return // somebody has changed it
 		}
 		at, from = filepath.Join(at, entries[0].Name()), path.Join(from, entries[0].Name())
-		_, err = os.Stat(filepath.Join(at, "instance.json"))
-		if !entries[0].IsDir() || path.Dir(from) == "instances" && err == nil {
+		// Those that are moved as a whole.
+		has := func(name string) bool { _, err := os.Stat(filepath.Join(at, name)); return err == nil }
+		if !entries[0].IsDir() || path.Dir(from) == "instances" && has("instance.json") || path.Base(path.Dir(from)) == "saves" && has("level.dat") {
 			t.Path, t.From = at, from
 			return
 		}
@@ -148,7 +149,24 @@ func (t Trashed) Owner() (id, inside string) {
 	return "", ""
 }
 
-// Restore puts something back where it was. If an instance, skin or screenshot
+// World reports whether it is a world.
+func (t Trashed) World() bool {
+	_, inside := t.Owner()
+	return path.Dir(inside) == "saves"
+}
+
+// TrashWorld moves a world of an instance to the trash and returns where it went.
+func (d Dir) TrashWorld(id, folder string) (string, error) {
+	if err := checkID(id); err != nil {
+		return "", err
+	}
+	if !filepath.IsLocal(folder) || filepath.Base(folder) != folder || folder == "." {
+		return "", fmt.Errorf("%q is not the folder of a world", folder)
+	}
+	return d.toTrash(filepath.Join(d.GameDir(id), "saves", folder))
+}
+
+// Restore puts something back where it was. If an instance, skin, screenshot or world
 // has taken the name since, it gets a new one.
 func (d Dir) Restore(t Trashed) error {
 	from := filepath.FromSlash(t.From)
@@ -167,11 +185,11 @@ func (d Dir) Restore(t Trashed) error {
 				return errors.New("the world it belongs to is not there any more")
 			}
 		}
-		rename = strings.HasPrefix(inside, "screenshots/")
+		rename = strings.HasPrefix(inside, "screenshots/") || t.World()
 	}
 	to := filepath.Join(string(d), from)
 	ext := filepath.Ext(to)
-	if t.Instance != nil {
+	if t.Instance != nil || t.World() {
 		ext = "" // a folder may have a dot in its name
 	}
 	base := strings.TrimSuffix(to, ext)

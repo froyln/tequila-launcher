@@ -286,11 +286,15 @@ func (c *counted) Read(p []byte) (int, error) {
 // PackFileName proposes a name for the file of a modpack that works on every
 // system.
 func PackFileName(name, version string) string {
-	s := strings.Map(func(r rune) rune {
+	return cmp.Or(fileName(name+" "+version), "modpack") + ".mrpack"
+}
+
+// fileName leaves out what a name cannot have on every system.
+func fileName(name string) string {
+	return strings.Trim(plain(strings.Map(func(r rune) rune {
 		if r < ' ' || strings.ContainsRune(`<>:"/\|?*`, r) {
 			return -1
 		}
 		return r
-	}, name+" "+version)
-	return cmp.Or(strings.Trim(plain(s), " ."), "modpack") + ".mrpack"
+	}, name)), " .")
 }

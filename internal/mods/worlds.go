@@ -21,6 +21,8 @@ type World struct {
 	Folder string
 	Name   string // that the player gave it
 	Saved  time.Time
+	// GameVersion is what it was last saved with, or empty for very old ones.
+	GameVersion string
 }
 
 // Worlds lists the worlds of an instance, the last played first.
@@ -32,29 +34,34 @@ func Worlds(d core.Dir, id string) ([]World, error) {
 	}
 	var list []World
 	for _, e := range entries {
-		level := filepath.Join(saves, e.Name(), "level.dat")
-		if info, err := os.Stat(level); err == nil && info.Mode().IsRegular() {
-			list = append(list, World{e.Name(), cmp.Or(levelName(level), e.Name()), info.ModTime()})
+		if w, err := ReadWorld(filepath.Join(saves, e.Name())); err == nil {
+			list = append(list, w)
 		}
 	}
 	slices.SortStableFunc(list, func(a, b World) int { return b.Saved.Compare(a.Saved) })
 	return list, nil
 }
 
-// levelName finds the name in a world's level.dat, or returns nothing. It looks
-// for that one tag, as nothing else in the file matters here.
-func levelName(file string) string {
-	f, err := os.Open(file)
+// readLevel finds the name of a world and the version it was last saved with in
+// its level.dat. It looks for just those tags, as nothing else matters here, and
+// leaves empty what it does not find.
+func readLevel(r io.Reader) (name, version string) {
+	z, err := gzip.NewReader(r)
 	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	z, err := gzip.NewReader(f)
-	if err != nil {
-		return ""
+		return "", ""
 	}
 	data, _ := io.ReadAll(io.LimitReader(z, 16<<20)) // what was read may have it
-	_, rest, ok := bytes.Cut(data, []byte("\x08\x00\x09LevelName"))
+	name = tag(data, "LevelName")
+	// The version has a few short values, and a name is one of them.
+	if _, rest, ok := bytes.Cut(data, []byte("\x0a\x00\x07Version")); ok {
+		version = tag(rest[:min(len(rest), 200)], "Name")
+	}
+	return name, version
+}
+
+// tag returns the first text with that key.
+func tag(data []byte, key string) string {
+	_, rest, ok := bytes.Cut(data, append([]byte{8, 0, byte(len(key))}, key...))
 	if !ok || len(rest) < 2 {
 		return ""
 	}
@@ -63,4 +70,23 @@ func levelName(file string) string {
 		return ""
 	}
 	return strings.TrimSpace(strings.ToValidUTF8(string(rest[2:2+n]), ""))
+}
+
+// ReadWorld describes the world in a folder.
+func ReadWorld(folder string) (World, error) {
+	level := filepath.Join(folder, "level.dat")
+	info, err := os.Stat(level)
+	if err != nil {
+		return World{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return World{}, os.ErrNotExist
+	}
+	w := World{Folder: filepath.Base(folder), Saved: info.ModTime()}
+	if f, err := os.Open(level); err == nil {
+		w.Name, w.GameVersion = readLevel(f)
+		f.Close()
+	}
+	w.Name = cmp.Or(w.Name, w.Folder)
+	return w, nil
 }
