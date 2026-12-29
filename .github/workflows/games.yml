@@ -36,10 +36,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends xvfb imagemagick libgl1 libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers \
+          sudo apt-get install -qy --no-install-recommends xvfb imagemagick libgl1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libgles2 \
             libopenal1 libxcursor1 libxrandr2 libxxf86vm1 libxi6 libxtst6 x11-xserver-utils
           Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 &
           echo "DISPLAY=:9" >>"$GITHUB_ENV"
+          echo "SDL_VIDEO_FORCE_EGL=1" >>"$GITHUB_ENV" # GLX of Xvfb has nothing for Minecraft 26
 
       - name: Get OpenGL without a graphics card
         if: runner.os == 'Windows'
@@ -61,7 +62,7 @@ jobs:
           #include <OpenGL/OpenGL.h>
           #include <stdio.h>
           int main(void) {
-            CGLPixelFormatAttribute any[] = {0}, core[] = {kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core, 0};
+            CGLPixelFormatAttribute any[] = {0}, fast[] = {kCGLPFAAccelerated, 0}, core[] = {kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core, 0};
             CGLPixelFormatObj format;
             GLint n = 0;
             CGLError e = CGLChoosePixelFormat(any, &format, &n);
@@ -69,6 +70,9 @@ jobs:
             n = 0;
             e = CGLChoosePixelFormat(core, &format, &n);
             printf("OpenGL 3.2: %d formats, %s\n", n, CGLErrorString(e));
+            n = 0;
+            e = CGLChoosePixelFormat(fast, &format, &n);
+            printf("OpenGL with a graphics card, as games ask for: %d formats, %s\n", n, CGLErrorString(e));
           }
           END
           clang -Wno-deprecated-declarations gl.c -framework OpenGL -o gl && ./gl
