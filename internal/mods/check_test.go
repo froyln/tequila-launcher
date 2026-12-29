@@ -154,6 +154,10 @@ side="SERVER"
 			[]string{"f.jar is for Fabric, and this instance has Cleanroom."}},
 		"babric": {with(core.Babric, "b1.7.3", "0.20.1"), map[string]string{"a.jar": fabric(`"id":"a","name":"Apple","depends":{"minecraft":"1.0.0-beta.7.3","b":"*"}`)},
 			[]string{"Apple needs b, which is not installed."}},
+		"rift": {with(core.Rift, "1.13.2", "x"), map[string]string{
+			"a.jar": jar(t, "riftmod.json", `{"id":"a","name":"Apple","authors":["x"],"listeners":["a.B"]}`), "b.jar": jar(t, "riftmod.json", `{"id":"a","name":"Apple"}`),
+			"c.jar": jar(t, "riftmod.json", `{"id":"c"}`, "mcmod.info", "[]"), "f.jar": fabric(`"id":"f"`),
+		}, []string{"Apple is there more than once: a.jar and b.jar. Keep only one of them.", "f.jar is for Fabric, and this instance has Rift."}},
 		"liteloader": {with(core.LiteLoader, "1.12.2", "x"), map[string]string{"a.jar": fabric(`"id":"a","depends":{"b":"*"}`)}, nil},
 	} {
 		d := core.Dir(t.TempDir())

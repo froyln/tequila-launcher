@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"cmp"
 	"context"
 	"image"
 	"math/rand/v2"
@@ -144,7 +143,7 @@ func (a *App) gameVersions(got func(mojang.Manifest, error)) {
 func (f *instanceForm) setManifest(m mojang.Manifest) {
 	f.manifest = m
 	if f.version == "" {
-		f.version = cmp.Or(launch.OnlyFor(f.loader), m.Latest.Release)
+		f.version = launch.GameFor(f.loader, m.Latest.Release)
 	}
 	f.refilter()
 	f.reveal()
@@ -198,7 +197,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 	if f.pickLoad.Clicked(gtx) {
 		a.pickFrom(loaderNames(), slices.Index(core.Loaders, f.loader), func(i int) {
 			l := core.Loaders[i]
-			f.choose(l, cmp.Or(launch.OnlyFor(l), f.version))
+			f.choose(l, launch.GameFor(l, f.version))
 			f.refilter()
 			f.reveal()
 		})
@@ -434,8 +433,7 @@ func (f *instanceForm) general(gtx layout.Context) layout.Dimensions {
 				})
 			}
 			parts := []layout.FlexChild{menu(&f.pickLoad, "Mod loader", f.loader.String())}
-			// LiteLoader has a single version for each of the game.
-			if f.loader != core.Vanilla && f.loader != core.LiteLoader && f.version != "" {
+			if f.loader != core.Vanilla && !launch.Fixed(f.loader) && f.version != "" {
 				number := "Recommended version"
 				if f.asking {
 					number = "Asking for versions"

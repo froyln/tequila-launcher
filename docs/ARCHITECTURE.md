@@ -201,7 +201,7 @@ It is not a constraint solver. Neither API publishes version ranges, so there is
 - the same mod in two files
 - mods for another loader, or another version of Minecraft or the loader
 
-A wrong warning is worse than none, so only what is certain counts. A range or a version that cannot be read is no problem (`mods/ranges.go`), snapshots are not compared, and `config/fabric_loader_dependencies.json`, with which players overrule Fabric, turns off all but the last two. If a second mod stands in for one, as Sodium 0.6 does for Indium, Fabric leaves one of them out, so its needs are not looked at. Forge up to 1.12 has the needs of mods in their code, so only the same mod twice and other loaders are found there, and mods of LiteLoader are not read.
+A wrong warning is worse than none, so only what is certain counts. A range or a version that cannot be read is no problem (`mods/ranges.go`), snapshots are not compared, and `config/fabric_loader_dependencies.json`, with which players overrule Fabric, turns off all but the last two. If a second mod stands in for one, as Sodium 0.6 does for Indium, Fabric leaves one of them out, so its needs are not looked at. Forge up to 1.12 has the needs of mods in their code, so only the same mod twice and other loaders are found there, mods of Rift say nothing about needs either, and mods of LiteLoader are not read.
 
 If the player starts the game anyway, a hash of the warnings goes to `accepted` in `instance.json`, and the question comes back only when they change. What was read is kept in memory by path, size and time, as the first look at a hundred mods takes up to a second.
 
@@ -221,6 +221,7 @@ Vanilla, Fabric and Quilt are described by a version JSON. Forge and NeoForge al
 | Ornithe | meta.ornithemc.net | Its launch profile, newer libraries and Flap |
 | Babric | `meta.babric.glass-launcher.net/v2` | Same shape as Fabric, for Beta 1.7.3 only |
 | Cleanroom | `repo.cleanroommc.com` | Installer jar like Forge's, without processors, for 1.12.2 only. Its version file describes the whole game |
+| Rift | A table in `rift.go` | One jar on top of launchwrapper, ASM and a changed Mixin, started with a tweak class. For 1.13 and 1.13.2 only |
 | LiteLoader | A table in `liteloader.go` | One jar on top of launchwrapper and ASM, started with a tweak class |
 
 MultiMC and Prism use a metadata server that turns all of these into one component format, and a wrapper to run Forge's processors. Modrinth also hosts pre-processed metadata. Tequila-Launcher will read the original sources directly: no server to run, and no wait for one to catch up after a release. The cost is that the launcher runs the processors itself (`installer.go`). They are deterministic, so their output goes in `libraries/` and is shared by every instance.
@@ -232,6 +233,8 @@ Babric is Fabric's loader for Minecraft Beta 1.7.3, with a newer LWJGL 2 that ta
 Cleanroom goes on with Forge for 1.12.2 and runs on Java 25 and LWJGL 3. Its version file lists every library, so those of the game are left out (`version.Whole`), and Java is only chosen once the loader is there. Versions before 0.7 are not offered. All its versions but one are called alpha, so the newest is the recommended one. Sites file its mods under Forge (`Loader.ModsFor`). Like Forge before 1.13 it refuses to run as the demo, and it asks for a key press at the start while its companion mods Fugue and Scalar are not installed.
 
 LiteLoader ended in 2017 and its download site answers with errors, but its author's Maven repository still has the files. Files there can be replaced, and some were in 2026. So the last build of each version is fixed by its SHA-1, and only the six versions of Minecraft are offered whose file is the same in a second, independent collection: 1.10, 1.11, 1.11.2, 1.12, 1.12.1 and 1.12.2.
+
+Rift ended in 2019 and its Maven repository is gone. The jar for 1.13 is still in its GitHub releases, and that for 1.13.2 is a build of Chocohead's fork at JitPack. Rift needs its own version of Mixin, which only copies in other people's repositories remain of. Three of them have the same file, and the launcher takes one at a fixed commit. All files are fixed by their SHA-1. There is no build for 1.13.1. Rift's mods (`riftmod.json`) say nothing about versions or other mods, so only the same mod twice and other loaders are found. CurseForge has no loader number for it.
 
 LiteLoader, and Forge before 1.13, also load mods from a folder with the version of the game, such as `mods/1.12.2`. `Dir.ModFolders` tells where to look, and the list of mods names such files with that folder. LiteLoader's own mods end in `.litemod`.
 

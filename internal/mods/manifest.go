@@ -55,6 +55,7 @@ const (
 	forgeFile    = "META-INF/mods.toml"
 	neoFile      = "META-INF/neoforge.mods.toml"
 	oldForgeFile = "mcmod.info"
+	riftFile     = "riftmod.json"
 
 	maxManifest = 4 << 20
 	maxInside   = 64 << 20
@@ -68,7 +69,7 @@ func readManifest(z *zip.Reader, wanted []string, depth int) manifest {
 	for _, f := range z.File {
 		files[f.Name] = f
 	}
-	for _, d := range [][2]string{{fabricFile, "Fabric"}, {quiltFile, "Quilt"}, {forgeFile, "Forge"}, {neoFile, "NeoForge"}, {oldForgeFile, "Forge"}} {
+	for _, d := range [][2]string{{fabricFile, "Fabric"}, {quiltFile, "Quilt"}, {forgeFile, "Forge"}, {neoFile, "NeoForge"}, {oldForgeFile, "Forge"}, {riftFile, "Rift"}} {
 		if files[d[0]] != nil && !slices.Contains(m.loaders, d[1]) {
 			m.loaders = append(m.loaders, d[1])
 		}
@@ -80,7 +81,7 @@ func readManifest(z *zip.Reader, wanted []string, depth int) manifest {
 		}
 		data := readPart(files[name], maxManifest)
 		switch name {
-		case fabricFile:
+		case fabricFile, riftFile: // Rift's has the same names for what there is
 			m.mods, within = readFabric(data)
 		case quiltFile:
 			m.mods, within = readQuilt(data)

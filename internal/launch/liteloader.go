@@ -2,6 +2,7 @@ package launch
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -30,35 +31,48 @@ var liteLoaders = map[string]struct {
 // asmHashes are for the versions of ASM that LiteLoader uses.
 var asmHashes = map[string]string{"5.2": "2ea49e08b876bbd33e0a7ce75c8f371d29e1f10a", "5.0.3": "4333508b8dd8ee72aa4e39afa713b3a74579b773"}
 
-// OnlyFor is the version of Minecraft that a loader is made for, if there is
-// just one.
-func OnlyFor(l core.Loader) string {
+// gamesOf lists the versions of Minecraft that a loader is made for, oldest
+// first, if they are known without asking its site.
+func gamesOf(l core.Loader) []string {
 	switch l {
 	case core.Babric:
-		return "b1.7.3"
+		return []string{"b1.7.3"}
 	case core.Cleanroom:
-		return "1.12.2"
+		return []string{"1.12.2"}
+	case core.LiteLoader:
+		return slices.SortedFunc(maps.Keys(liteLoaders), content.CompareGames)
+	case core.Rift:
+		return slices.SortedFunc(maps.Keys(rifts), content.CompareGames)
 	}
-	return ""
+	return nil
+}
+
+// GameFor is the version of Minecraft to use with a loader: the given one, or
+// the newest that the loader is made for.
+func GameFor(l core.Loader, game string) string {
+	if Supports(l, game) == nil {
+		return game
+	}
+	games := gamesOf(l)
+	return games[len(games)-1]
 }
 
 // Supports tells whether a loader can be used with a version of Minecraft, as
 // far as that is known without asking its site.
 func Supports(l core.Loader, game string) error {
-	if only := OnlyFor(l); only != "" && only != game {
-		return fmt.Errorf("%s is only for Minecraft %s. Choose that version or another mod loader", l, only)
-	}
-	if _, ok := liteLoaders[game]; l != core.LiteLoader || ok {
+	games := gamesOf(l)
+	if games == nil || slices.Contains(games, game) {
 		return nil
 	}
-	var games []string
-	for g := range liteLoaders {
-		games = append(games, g)
-	}
-	slices.SortFunc(games, content.CompareGames)
 	last := len(games) - 1
-	return fmt.Errorf("LiteLoader is only for Minecraft %s and %s. Choose one of them or another mod loader", strings.Join(games[:last], ", "), games[last])
+	if last == 0 {
+		return fmt.Errorf("%s is only for Minecraft %s. Choose that version or another mod loader", l, games[0])
+	}
+	return fmt.Errorf("%s is only for Minecraft %s and %s. Choose one of them or another mod loader", l, strings.Join(games[:last], ", "), games[last])
 }
+
+// Fixed reports whether a loader has a single version for each of the game.
+func Fixed(l core.Loader) bool { return l == core.LiteLoader || l == core.Rift }
 
 // liteLoader returns what LiteLoader adds to a version, and its own version.
 func liteLoader(game string) (version, string, error) {

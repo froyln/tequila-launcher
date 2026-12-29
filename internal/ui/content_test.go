@@ -517,7 +517,7 @@ func TestOnlyFor(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
 	cache := map[string]any{"latest": map[string]string{"release": "1.21.1"},
-		"versions": []map[string]string{{"id": "1.21.1", "type": "release"}, {"id": "1.12.2", "type": "release"}, {"id": "b1.8", "type": "old_beta"}, {"id": "b1.7.3", "type": "old_beta"}}}
+		"versions": []map[string]string{{"id": "1.21.1", "type": "release"}, {"id": "1.13.2", "type": "release"}, {"id": "1.12.2", "type": "release"}, {"id": "b1.8", "type": "old_beta"}, {"id": "b1.7.3", "type": "old_beta"}}}
 	if err := core.WriteJSON(filepath.Join(a.dir.Cache(), "versions.json"), cache); err != nil {
 		t.Fatal(err)
 	}
@@ -536,6 +536,11 @@ func TestOnlyFor(t *testing.T) {
 		s.save(out, "babric-form")
 	}
 	s.click("Mod loader: Babric")
+	s.click("Rift")
+	if a.form.version != "1.13.2" || s.has("Loader version: Recommended version") {
+		t.Errorf("chose %q", a.form.version)
+	}
+	s.click("Mod loader: Rift")
 	s.click("Cleanroom")
 	s.click("Create instance")
 	s.waitFor("the instance", func() bool {
@@ -558,6 +563,10 @@ func TestLiteLoader(t *testing.T) {
 	if s.has("Loader version: Recommended version") {
 		t.Error("offers versions though there is only one")
 	}
+	if a.form.version != "1.12.2" {
+		t.Errorf("chose %q", a.form.version)
+	}
+	a.form.version = "1.21.1"
 	s.click("Create instance")
 	if !a.toast.bad || !strings.Contains(a.toast.text, "1.12.2") || a.form.saving {
 		t.Errorf("no word about the version: %q", a.toast.text)

@@ -243,6 +243,43 @@ func TestUnzip(t *testing.T) {
 	}
 }
 
+func TestRift(t *testing.T) {
+	d := core.Dir(t.TempDir())
+	base := version{MainClass: "net.minecraft.client.main.Main", OldArguments: "--username ${auth_player_name}"}
+	for game, want := range map[string]string{"1.13": "1.0.4-105", "1.13.2": "d4cd7b00ba"} {
+		in := core.Instance{ID: "x", GameVersion: game, Loader: core.Rift}
+		loader, number, err := installLoader(t.Context(), d, in, setup{}, &Progress{})
+		if err != nil || number != want {
+			t.Fatal(game, number, err)
+		}
+		if len(loader.Libraries) != 6 {
+			t.Errorf("%d libraries", len(loader.Libraries))
+		}
+		for _, lib := range loader.Libraries {
+			files, err := lib.files(d)
+			if err != nil || len(files) != 1 || len(files[0].sha1) != 40 || !strings.HasPrefix(files[0].url, "https://") {
+				t.Errorf("%s: %+v, %v", game, files, err)
+			}
+		}
+		g := &Game{dir: d, instance: in, version: base.with(loader)}
+		_, words := g.command(Player{Demo: true}, "natives")
+		if line := strings.Join(words, " "); line != "net.minecraft.launchwrapper.Launch --demo --username Player --tweakClass org.dimdev.riftloader.launch.RiftLoaderClientTweaker" {
+			t.Errorf("%s starts with %s", game, line)
+		}
+	}
+	if _, _, err := rift("1.13.1"); err == nil || !strings.Contains(err.Error(), "1.13 and 1.13.2") {
+		t.Errorf("a version without Rift: %v", err)
+	}
+	for game, want := range map[string]string{"1.13": "1.13", "1.13.1": "1.13.2", "1.21.1": "1.13.2", "": "1.13.2"} {
+		if got := GameFor(core.Rift, game); got != want {
+			t.Errorf("%q becomes %q", game, got)
+		}
+	}
+	if GameFor(core.Fabric, "1.21.1") != "1.21.1" {
+		t.Error("another version for Fabric")
+	}
+}
+
 func TestLiteLoader(t *testing.T) {
 	d := core.Dir(t.TempDir())
 	base := version{MainClass: "net.minecraft.client.main.Main", OldArguments: "--username ${auth_player_name}"}

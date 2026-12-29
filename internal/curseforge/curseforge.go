@@ -69,7 +69,7 @@ func (c Client) Categories(ctx context.Context, k content.Kind) ([]content.Categ
 // unknown reports whether the site has no files for a loader. Asked for one it
 // does not know, it would answer with those for all others.
 func unknown(loader string) bool {
-	return loader == "ornithe" || loader == "legacy-fabric" || loader == "babric"
+	return loader == "ornithe" || loader == "legacy-fabric" || loader == "babric" || loader == "rift"
 }
 
 // Search finds projects.

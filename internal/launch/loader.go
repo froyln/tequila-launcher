@@ -23,8 +23,11 @@ type setup struct {
 // installLoader returns what a mod loader adds to a version, and the loader's
 // own version. The first time it downloads and installs it.
 func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p *Progress) (version, string, error) {
-	if in.Loader == core.LiteLoader {
+	switch in.Loader {
+	case core.LiteLoader:
 		return liteLoader(in.GameVersion)
+	case core.Rift:
+		return rift(in.GameVersion)
 	}
 	if err := Supports(in.Loader, in.GameVersion); err != nil {
 		return version{}, "", err

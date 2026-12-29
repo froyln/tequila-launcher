@@ -100,6 +100,8 @@ func descriptions(in core.Instance) []string {
 		return []string{quiltFile, fabricFile}
 	case core.Cleanroom:
 		return []string{oldForgeFile}
+	case core.Rift:
+		return []string{riftFile}
 	case core.Forge:
 		if newer("1.13") {
 			return []string{forgeFile}

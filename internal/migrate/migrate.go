@@ -173,7 +173,7 @@ func read(dir string) (o Old, ok bool) {
 		return o, false
 	}
 	o.In = core.Instance{Name: tidyName(cmp.Or(cfg["name"], filepath.Base(dir))), Loader: core.Vanilla}
-	lite, names := false, ""
+	alone, names := core.Loader(""), ""
 	for _, c := range pack.Components {
 		version := cmp.Or(c.Version, c.CachedVersion)
 		loader, known := parts[c.UID]
@@ -184,7 +184,9 @@ func read(dir string) (o Old, ok bool) {
 		case loader != "":
 			o.In.Loader, o.In.LoaderVersion = loader, version
 		case c.UID == "com.mumfrey.liteloader":
-			lite = true
+			alone = core.LiteLoader
+		case c.UID == "org.dimdev.rift": // as its guide says to call it
+			alone = core.Rift
 		case c.UID == "net.fabricmc.intermediary":
 			names = library(dir, c.UID)
 		case !known && !c.DependencyOnly && !ornitheOwn(dir, c.UID):
@@ -209,11 +211,11 @@ func read(dir string) (o Old, ok bool) {
 		o.In.Loader = core.Cleanroom
 	}
 	switch {
-	case !lite:
-	case o.In.Loader == core.Vanilla && launch.Supports(core.LiteLoader, o.In.GameVersion) == nil:
-		o.In.Loader = core.LiteLoader
+	case alone == "":
+	case o.In.Loader == core.Vanilla && launch.Supports(alone, o.In.GameVersion) == nil:
+		o.In.Loader = alone
 	default: // it is next to Forge, or for a version without a safe download
-		o.Lacks = append(o.Lacks, "LiteLoader")
+		o.Lacks = append(o.Lacks, alone.String())
 	}
 	for _, name := range []string{"minecraft", ".minecraft"} { // Prism prefers the first
 		if o.game == "" && isDir(filepath.Join(dir, name)) {

@@ -30,12 +30,14 @@ const (
 	LegacyFabric Loader = "legacy-fabric"
 	// Babric is Fabric for Minecraft Beta 1.7.3.
 	Babric Loader = "babric"
+	// Rift came before Fabric, for Minecraft 1.13.
+	Rift Loader = "rift"
 	// Cleanroom goes on with Forge for Minecraft 1.12.2, on a new Java.
 	Cleanroom Loader = "cleanroom"
 )
 
 // Loaders lists every loader in display order.
-var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, Cleanroom, LegacyFabric, Ornithe, Babric, LiteLoader}
+var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, Cleanroom, LegacyFabric, Ornithe, Babric, Rift, LiteLoader}
 
 func (l Loader) String() string {
 	switch l {
@@ -59,6 +61,8 @@ func (l Loader) String() string {
 		return "Babric"
 	case Cleanroom:
 		return "Cleanroom"
+	case Rift:
+		return "Rift"
 	}
 	return string(l)
 }

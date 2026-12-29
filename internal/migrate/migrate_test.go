@@ -109,6 +109,8 @@ func TestMigrate(t *testing.T) {
 	for components, want := range map[string]string{
 		`{"uid":"net.minecraft","version":"1.7.10"},{"uid":"com.mumfrey.liteloader","version":"1.7.10_04"}`:                                               "None lacks LiteLoader",
 		`{"uid":"net.minecraft","version":"1.12.2"},{"uid":"com.mumfrey.liteloader","version":"x"},{"uid":"net.minecraftforge","version":"14.23.5.2847"}`: "Forge lacks LiteLoader",
+		`{"uid":"net.minecraft","version":"1.13.2"},{"uid":"org.dimdev.rift","version":"x"}`:                                                              "Rift lacks ",
+		`{"uid":"net.minecraft","version":"1.13.1"},{"uid":"org.dimdev.rift","version":"x"}`:                                                              "None lacks Rift",
 	} {
 		dir := t.TempDir()
 		write(t, dir, map[string]string{"instance.cfg": "name=x\n", "mmc-pack.json": pack(components), "minecraft/a": ""})
