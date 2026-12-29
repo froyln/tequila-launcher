@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,9 +55,11 @@ type Game struct {
 // placeholder is what versions put where a value belongs.
 var placeholder = regexp.MustCompile(`\$\{\w+\}`)
 
-// command returns the arguments for Java.
-func (g *Game) command(p Player, natives string) []string {
-	features := map[string]bool{"is_demo_user": p.Demo}
+// command returns the arguments for Java, and those for the game. The first of
+// the game's is the class to start. They have the player's key in them.
+func (g *Game) command(p Player, natives string) (args, game []string) {
+	in := g.instance
+	features := map[string]bool{"is_demo_user": p.Demo, "has_custom_resolution": in.Width > 0}
 	p.Name, p.Token = cmp.Or(p.Name, "Player"), cmp.Or(p.Token, "0")
 	p.UUID = cmp.Or(p.UUID, "00000000000000000000000000000000")
 	list := string(os.PathListSeparator)
@@ -67,44 +71,55 @@ func (g *Game) command(p Player, natives string) []string {
 		"game_directory": g.dir.GameDir(g.instance.ID), "assets_root": assets(g.dir), "game_assets": g.assets,
 		"assets_index_name": g.version.AssetIndex.ID, "natives_directory": natives, "library_directory": libraries(g.dir),
 		"launcher_name": "tequila-launcher", "launcher_version": "0.1.0",
-		"classpath": strings.Join(append(g.classpath, g.client), list), "classpath_separator": list,
+		"classpath": strings.Join(append(slices.Clone(g.classpath), g.client), list), "classpath_separator": list,
+		"resolution_width": strconv.Itoa(in.Width), "resolution_height": strconv.Itoa(in.Height),
 	}
 	fill := func(s string) string {
 		return placeholder.ReplaceAllStringFunc(s, func(m string) string { return values[m[2:len(m)-1]] })
 	}
-	var args []string
-	add := func(from []argument) {
+	add := func(to *[]string, from []argument) {
 		for _, a := range from {
 			if allowed(a.Rules, features) {
 				for _, v := range a.Value {
-					args = append(args, fill(v))
+					*to = append(*to, fill(v))
 				}
 			}
 		}
 	}
-	args = append(args, fmt.Sprintf("-Xmx%dM", g.instance.MemoryMB))
+	args = append(args, fmt.Sprintf("-Xmx%dM", in.MemoryMB))
 	if g.logConfig != "" {
 		args = append(args, strings.ReplaceAll(g.version.Logging.Client.Argument, "${path}", g.logConfig))
 	}
-	if g.version.OldArguments != "" {
+	game = []string{g.version.MainClass}
+	if old := g.version.OldArguments; old != "" {
 		args = append(args, "-Djava.library.path="+natives)
-		add(g.version.Arguments.JVM)
-		args = append(args, "-cp", values["classpath"], g.version.MainClass)
+		add(&args, g.version.Arguments.JVM)
+		args = append(args, "-cp", values["classpath"])
 		if p.Demo {
 			// First, as old versions of Forge overlook it at the end and would
 			// start the whole game. See HasDemo.
-			args = append(args, "--demo")
+			game = append(game, "--demo")
 		}
-		for _, word := range strings.Fields(g.version.OldArguments) {
-			args = append(args, fill(word))
+		for _, word := range strings.Fields(old) {
+			game = append(game, fill(word))
 		}
-		add(g.version.Arguments.Game) // from a mod loader
-		return args
+		if in.Width > 0 && g.version.modern() {
+			game = append(game, "--width", values["resolution_width"], "--height", values["resolution_height"])
+		}
+	} else {
+		add(&args, g.version.Arguments.JVM)
 	}
-	add(g.version.Arguments.JVM)
-	args = append(args, g.version.MainClass)
-	add(g.version.Arguments.Game)
-	return args
+	add(&game, g.version.Arguments.Game)
+	if in.FullScreen && g.version.modern() {
+		game = append(game, "--fullscreen")
+	}
+	return append(args, words(in.JavaOptions)...), game
+}
+
+// modern reports whether the game knows arguments for its window, which came
+// with version 1.6. Before that the player's name has no word in front of it.
+func (v version) modern() bool {
+	return (v.Type == "release" || v.Type == "snapshot") && (v.OldArguments == "" || strings.Contains(v.OldArguments, "--username"))
 }
 
 // Process is a game that is running, or has been.
@@ -136,7 +151,8 @@ func (g *Game) Start(p Player) (*Process, error) {
 	if err := os.MkdirAll(g.dir.GameDir(g.instance.ID), 0o755); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(g.java, g.command(p, natives)...)
+	args, game := g.command(p, natives)
+	cmd := exec.Command(g.java, append(args, game...)...)
 	cmd.Dir = g.dir.GameDir(g.instance.ID)
 	detach(cmd)
 	out, in, err := os.Pipe()

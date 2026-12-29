@@ -146,13 +146,18 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	if err := fetch(ctx, p, "Downloading Minecraft", []file{client}); err != nil {
 		return nil, err
 	}
-	java, err := java(ctx, d, v.Java.Component, p)
+	program := ""
+	if in.Java != "" {
+		program, err = ownJava(ctx, in.Java, v.ID, v.Java.Major)
+	} else {
+		program, err = java(ctx, d, v.Java.Component, p)
+	}
 	if err != nil {
 		return nil, err
 	}
-	g := &Game{dir: d, instance: in, java: java, client: client.path}
+	g := &Game{dir: d, instance: in, java: program, client: client.path}
 	if in.Loader != core.Vanilla {
-		loader, number, err := installLoader(ctx, d, in, setup{java, client.path}, p)
+		loader, number, err := installLoader(ctx, d, in, setup{program, client.path}, p)
 		if err != nil {
 			return nil, err
 		}

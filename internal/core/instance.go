@@ -62,10 +62,20 @@ type Instance struct {
 	GameVersion string `json:"gameVersion"`
 	Loader      Loader `json:"loader"`
 	// LoaderVersion is chosen when the instance is played for the first time.
-	LoaderVersion string    `json:"loaderVersion,omitempty"`
-	MemoryMB      int       `json:"memoryMB"`
-	Created       time.Time `json:"created"`
-	Played        time.Time `json:"played,omitzero"` // when it was last started
+	LoaderVersion string `json:"loaderVersion,omitempty"`
+	MemoryMB      int    `json:"memoryMB"`
+	// Java is the user's own program or folder instead of the Java that Mojang
+	// has for the version, and JavaOptions are more words for its command line.
+	Java        string `json:"java,omitempty"`
+	JavaOptions string `json:"javaOptions,omitempty"`
+	// Width and Height are the size the window opens with. Zero leaves it to
+	// the game.
+	Width      int  `json:"width,omitempty"`
+	Height     int  `json:"height,omitempty"`
+	FullScreen bool `json:"fullScreen,omitempty"`
+
+	Created time.Time `json:"created"`
+	Played  time.Time `json:"played,omitzero"` // when it was last started
 	// Group is a heading to list the instance under. Empty means none.
 	Group string `json:"group,omitempty"`
 
@@ -85,6 +95,7 @@ func (d Dir) GameDir(id string) string { return filepath.Join(d.InstanceDir(id),
 // tidy cleans up the text fields and reports what is wrong with the rest.
 func (in *Instance) tidy() error {
 	in.Name, in.Group = strings.TrimSpace(in.Name), strings.TrimSpace(in.Group)
+	in.Java, in.JavaOptions = strings.TrimSpace(in.Java), strings.TrimSpace(in.JavaOptions)
 	switch {
 	case in.Name == "":
 		return errors.New("the instance needs a name")
@@ -94,6 +105,8 @@ func (in *Instance) tidy() error {
 		return fmt.Errorf("unknown mod loader %q", in.Loader)
 	case in.MemoryMB < MinMemory || in.MemoryMB > MaxMemory:
 		return fmt.Errorf("memory must be between %d and %d MB", MinMemory, MaxMemory)
+	case (in.Width != 0 || in.Height != 0) && (in.Width < 320 || in.Height < 240 || in.Width > 16384 || in.Height > 16384):
+		return errors.New("the window must be between 320 x 240 and 16384 x 16384")
 	}
 	return nil
 }

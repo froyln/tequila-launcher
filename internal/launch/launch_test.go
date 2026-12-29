@@ -93,24 +93,44 @@ func TestCommand(t *testing.T) {
 	}
 	g := &Game{dir: "/data", instance: core.Instance{ID: "beans", GameVersion: "1.21", MemoryMB: 2048}, version: v,
 		classpath: []string{"asm.jar"}, client: "client.jar"}
-	args := g.command(Player{Name: "Beans", Token: "secret"}, "natives")
-	line := strings.Join(args, " ")
-	for _, want := range []string{"-Xmx2048M", "-Djava.library.path=natives", "asm.jar" + string(os.PathListSeparator) + "client.jar",
-		"-DFabric=1 loader.Main --username Beans --accessToken secret"} {
+	args, words := g.command(Player{Name: "Beans", Token: "secret"}, "natives")
+	line, rest := strings.Join(args, " "), strings.Join(words, " ")
+	for _, want := range []string{"-Xmx2048M", "-Djava.library.path=natives", "asm.jar" + string(os.PathListSeparator) + "client.jar", "-DFabric=1"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("%q is missing in %s", want, line)
 		}
 	}
-	if slices.Contains(args, "--demo") {
+	if rest != "loader.Main --username Beans --accessToken secret" {
+		t.Errorf("the game gets %s", rest)
+	}
+	if strings.Contains(line, "secret") {
+		t.Error("everybody on the computer can see the key")
+	}
+	if strings.Contains(rest, "--demo") {
 		t.Error("an owner got the demo")
 	}
-	if args := g.command(Player{Demo: true}, "natives"); !slices.Contains(args, "--demo") {
+	if _, words := g.command(Player{Demo: true}, "natives"); !slices.Contains(words, "--demo") {
 		t.Error("the demo is the whole game")
 	}
 	g.version = version{MainClass: "Main", OldArguments: "--username ${auth_player_name}"}
-	line = strings.Join(g.command(Player{Demo: true}, "natives"), " ")
-	if !strings.HasSuffix(line, "Main --demo --username Player") {
+	_, old := g.command(Player{Demo: true}, "natives")
+	if line := strings.Join(old, " "); line != "Main --demo --username Player" {
 		t.Errorf("an old version gets %s", line)
+	}
+
+	// The window and the options for Java.
+	g.instance.Width, g.instance.Height, g.instance.FullScreen = 1280, 720, true
+	g.instance.JavaOptions = `-XX:+UseZGC "-Dhome=C:\my games"`
+	args, old = g.command(Player{}, "natives")
+	if line := strings.Join(old, " "); line != "Main --username Player" {
+		t.Errorf("a version without arguments for its window gets %s", line)
+	}
+	if n := len(args); args[n-2] != "-XX:+UseZGC" || args[n-1] != `-Dhome=C:\my games` {
+		t.Errorf("Java gets %q", args)
+	}
+	g.version.Type = "release"
+	if _, old = g.command(Player{}, "natives"); strings.Join(old, " ") != "Main --username Player --width 1280 --height 720 --fullscreen" {
+		t.Errorf("an old version gets %s", old)
 	}
 }
 
@@ -202,7 +222,8 @@ func TestLiteLoader(t *testing.T) {
 			t.Errorf("%s has no hash", game)
 		}
 		g := &Game{dir: d, instance: core.Instance{ID: "x", GameVersion: game, Loader: core.LiteLoader}, version: base.with(loader)}
-		if line := strings.Join(g.command(Player{Demo: true}, "natives"), " "); !strings.HasSuffix(line, "net.minecraft.launchwrapper.Launch --demo --username Player --tweakClass com.mumfrey.liteloader.launch.LiteLoaderTweaker") {
+		_, words := g.command(Player{Demo: true}, "natives")
+		if line := strings.Join(words, " "); line != "net.minecraft.launchwrapper.Launch --demo --username Player --tweakClass com.mumfrey.liteloader.launch.LiteLoaderTweaker" {
 			t.Errorf("%s starts with %s", game, line)
 		}
 	}

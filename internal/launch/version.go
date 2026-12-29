@@ -33,6 +33,7 @@ type version struct {
 	} `json:"downloads"`
 	Java struct {
 		Component string `json:"component"`
+		Major     int    `json:"majorVersion"`
 	} `json:"javaVersion"`
 	Libraries []library `json:"libraries"`
 	Logging   struct {
