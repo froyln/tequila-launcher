@@ -211,3 +211,25 @@ func TestAccount(t *testing.T) {
 		s.save(out, "settings-account")
 	}
 }
+
+func TestClose(t *testing.T) {
+	s := newScreen(t, 1)
+	a, quits := s.app, 0
+	a.quit = func() { quits++ }
+	if !a.mayClose() {
+		t.Fatal("does not close though nothing is going on")
+	}
+	ctx, _ := a.begin("beans Modrinth sodium", "")
+	if a.mayClose() {
+		t.Fatal("closes during an installation")
+	}
+	s.click("Keep going")
+	if a.modal != nil || quits != 0 || ctx.Err() != nil {
+		t.Fatal("did not go on")
+	}
+	a.mayClose()
+	s.click("Close")
+	if quits != 1 || ctx.Err() == nil || !a.mayClose() {
+		t.Fatal("did not close")
+	}
+}

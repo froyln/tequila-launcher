@@ -104,6 +104,8 @@ type App struct {
 	imports *imports
 	picking bool
 	away    bool // another window has the focus
+	leaving bool // the user wants to close whatever is going on
+	quit    func()
 	movie   *movie
 
 	invalidate func()
@@ -155,6 +157,7 @@ func Run(dir core.Dir) error {
 	files := explorer.NewExplorer(w)
 	a.pick = files.ChooseFile
 	a.pickDir = files.ChooseFolder
+	a.quit = func() { w.Perform(system.ActionClose) }
 	undo := oneDriver()
 	var ops op.Ops
 	focused := true
@@ -163,6 +166,11 @@ func Run(dir core.Dir) error {
 		ev := w.Event()
 		files.ListenEvents(ev)
 		switch e := ev.(type) {
+		case *app.ClosingEvent:
+			if !a.mayClose() {
+				e.Abort()
+				w.Invalidate()
+			}
 		case app.DestroyEvent:
 			if a.settings.Selected != a.library.selected {
 				a.settings.Selected = a.library.selected
@@ -215,6 +223,22 @@ func sayOpen() error {
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+// mayClose reports whether the window can close, or asks if something is still
+// being installed.
+func (a *App) mayClose() bool {
+	if a.leaving || len(a.jobs) == 0 {
+		return true
+	}
+	a.ask("Close Tequila now?", "Something is still being installed. It is undone if you close, and you can install it again later.", "Keep going", "Close", func() {
+		a.leaving = true
+		for _, j := range a.jobs {
+			j.cancel()
+		}
+		a.quit()
+	})
+	return false
 }
 
 // refresh reads again what the user may have changed outside the launcher.
