@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev \
-            libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev libgl1-mesa-dri
+            libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev libgl1-mesa-dri xvfb imagemagick
 
       - name: Check the format
         if: runner.os == 'Linux'
@@ -63,6 +63,40 @@ jobs:
             go build -trimpath -ldflags "-s -w" -o tequila-launcher ./cmd/tequila-launcher
             tar czf dist/tequila-launcher.tar.gz tequila-launcher README.md ;;
           esac
+
+      - name: Start it
+        env:
+          TEQUILA_HOME: ${{ runner.temp }}/home
+        run: |
+          mkdir seen
+          case "$RUNNER_OS" in
+          Windows) app=dist/tequila-launcher.exe ;;
+          Linux)
+            app=./tequila-launcher
+            export DISPLAY=:9
+            Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 &
+            sleep 2 ;;
+          *) app=./tequila-launcher ;;
+          esac
+          "$app" 2>seen/errors.txt &
+          pid=$!
+          sleep 15
+          case "$RUNNER_OS" in
+          Windows)
+            powershell -Command 'Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $p=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($p).CopyFromScreen(0,0,0,0,$p.Size); $p.Save("seen/screen.png")' || true ;;
+          Linux) import -window root seen/screen.png || true ;;
+          *) screencapture -x seen/screen.png || true ;;
+          esac
+          cat seen/errors.txt
+          kill "$pid" # fails if it has ended by itself
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seen-${{ matrix.name }}
+          path: seen
+          if-no-files-found: ignore
+          retention-days: 3
 
       - uses: actions/upload-artifact@v7
         with:
