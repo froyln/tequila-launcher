@@ -794,5 +794,8 @@
 	"Nov.": "11月",
 	"Oct.": "10月",
 	"Sep.": "9月",
-	"No options": "无选项"
+	"No options": "无选项",
+	"it leads in circles": "它一直在循环跳转",
+	"it leads to an address without encryption": "它跳转到了未加密的地址",
+	"it leads to another site": "它跳转到了另一个网站"
 }

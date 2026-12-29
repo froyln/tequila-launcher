@@ -27,7 +27,7 @@ const stall = 30 * time.Second
 var files = func() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = Parallel
-	return &http.Client{Transport: t}
+	return &http.Client{Transport: t, CheckRedirect: follow}
 }()
 
 // Save downloads url to path. The file appears there only when it is complete

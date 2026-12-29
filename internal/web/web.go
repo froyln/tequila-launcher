@@ -10,7 +10,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/lang"
@@ -25,7 +29,42 @@ const (
 	maxJSON  = 32 << 20
 )
 
-var client = &http.Client{Timeout: 30 * time.Second}
+var client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: follow}
+
+// follow decides about a server that sends us elsewhere. Headers such as an API
+// key are only for the site that they were meant for, and Go passes on those
+// that it does not know. A file must not come unprotected in the end either.
+func follow(req *http.Request, via []*http.Request) error {
+	first := via[0]
+	if len(via) >= 10 {
+		return errors.New(lang.T("it leads in circles"))
+	}
+	if first.URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.New(lang.T("it leads to an address without encryption"))
+	}
+	if site(req.URL) != site(first.URL) {
+		if req.Body != nil { // what was asked may be a secret too, such as when signing in
+			return errors.New(lang.T("it leads to another site"))
+		}
+		for name := range req.Header {
+			if !slices.Contains([]string{"User-Agent", "Accept", "Content-Type", "Referer"}, name) {
+				delete(req.Header, name)
+			}
+		}
+	}
+	return nil
+}
+
+// site is what all servers of one owner have in common, such as forgecdn.net
+// for those with the files of CurseForge, which send us to each other.
+func site(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	if _, err := netip.ParseAddr(host); err == nil {
+		return u.Host
+	}
+	parts := strings.Split(host, ".")
+	return strings.Join(parts[max(len(parts)-2, 0):], ".")
+}
 
 // StatusError is a response other than 200 OK.
 type StatusError struct {

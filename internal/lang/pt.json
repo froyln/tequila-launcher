@@ -794,5 +794,8 @@
 	"Nov.": "nov",
 	"Oct.": "out",
 	"Sep.": "set",
-	"No options": "Sem opções"
+	"No options": "Sem opções",
+	"it leads in circles": "leva em círculos",
+	"it leads to an address without encryption": "leva a um endereço sem criptografia",
+	"it leads to another site": "leva a outro site"
 }
