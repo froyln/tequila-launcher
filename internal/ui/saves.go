@@ -347,7 +347,7 @@ func (p *saves) layout(gtx layout.Context, a *App) layout.Dimensions {
 						return t.button(gtx, &p.add, gold, &iconPlus, lang.T("Add a world"))
 					}))
 			}), gap(14),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.tab.layout(gtx, t, names...) }), gap(12),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.tab.layout(shrinkTo(gtx), t, names...) }), gap(12),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				list := p.worlds
 				if p.tab.index == tabBackups {
