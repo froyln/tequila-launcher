@@ -270,10 +270,21 @@ func (a *App) has(it *instanceItem, name string) bool {
 }
 
 func (l *library) duplicate(a *App, it *instanceItem) {
+	if a.active(it.ID) != nil { // its worlds could be half saved
+		a.say(it.Name + " is in use. Stop it first.")
+		return
+	}
+	if a.occupied(&it.Instance) {
+		return
+	}
 	a.say("Copying " + it.Name + ".")
+	key := jobKey(it.ID, "", "copy")
+	_, j := a.begin(key, "")
 	a.async(func() func() {
+		defer j.cancel()
 		in, err := a.dir.CopyInstance(it.Instance)
 		return func() {
+			delete(a.jobs, key)
 			if err != nil {
 				a.fail("Could not copy " + it.Name + ". " + err.Error())
 				return

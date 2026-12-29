@@ -286,7 +286,7 @@ func TestPacks(t *testing.T) {
 	a.start(it)
 	openForm(a, &it.Instance)
 	a.library.remove(a, it)
-	if len(a.runs) > 0 || a.page != pageContents || !strings.Contains(a.toast.text, "being installed") {
+	if len(a.runs) > 0 || a.page != pageContents || !strings.Contains(a.toast.text, "still working on") {
 		t.Error("the instance could be used during its update")
 	}
 	a.toast = toast{}

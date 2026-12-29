@@ -308,3 +308,38 @@ func TestTuning(t *testing.T) {
 		t.Errorf("repaired %q and says %q", repaired, a.toast.text)
 	}
 }
+
+func TestDuplicate(t *testing.T) {
+	s := newScreen(t, 1)
+	a, l := s.app, &s.app.library
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	l.reload(a)
+	s.waitFor("the instance", func() bool { return len(l.items) == 1 })
+	it := l.items[0]
+
+	a.runs = map[string]*run{it.ID: {}}
+	l.duplicate(a, it)
+	if len(a.jobs) != 0 || !strings.Contains(a.toast.text, "in use") {
+		t.Fatalf("copies a game that is running, and says %q", a.toast.text)
+	}
+	delete(a.runs, it.ID)
+	key := jobKey(it.ID, "Modrinth", "sodium")
+	a.begin(key, "")
+	l.duplicate(a, it)
+	if len(a.jobs) != 1 {
+		t.Fatal("copies during an installation")
+	}
+	delete(a.jobs, key)
+
+	l.duplicate(a, it)
+	if a.mayClose() {
+		t.Error("closes while it copies")
+	}
+	a.modal = nil
+	s.waitFor("the copy", func() bool { return len(l.items) == 2 })
+	if len(a.jobs) != 0 || !a.mayClose() {
+		t.Error("the copy does not end")
+	}
+}

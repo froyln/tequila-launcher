@@ -227,12 +227,12 @@ func sayOpen() error {
 }
 
 // mayClose reports whether the window can close, or asks if something is still
-// being installed.
+// being installed or copied.
 func (a *App) mayClose() bool {
 	if a.leaving || len(a.jobs) == 0 {
 		return true
 	}
-	a.ask("Close Tequila now?", "Something is still being installed. It is undone if you close, and you can install it again later.", "Keep going", "Close", func() {
+	a.ask("Close Tequila now?", "Something is still being installed or copied. It is undone if you close, and you can start it again later.", "Keep going", "Close", func() {
 		a.leaving = true
 		for _, j := range a.jobs {
 			j.cancel()

@@ -233,12 +233,12 @@ func (a *App) makePack(key, title string, do func(context.Context, *mods.Job) (c
 	})
 }
 
-// occupied tells the user when something is being installed in an instance, as
+// occupied tells the user when an instance is being changed or copied, as
 // nothing else should happen to it then.
 func (a *App) occupied(it *core.Instance) bool {
 	for key := range a.jobs {
 		if strings.HasPrefix(key, it.ID+" ") {
-			a.say("Something is being installed in " + it.Name + ". Wait until it is done.")
+			a.say("Tequila is still working on " + it.Name + ". Wait until it is done.")
 			return true
 		}
 	}
