@@ -66,14 +66,14 @@ func TestMigrate(t *testing.T) {
 	write(t, prism, map[string]string{
 		"prismlauncher.cfg":                            "[General]\nInstanceDir=games\nMaxMemAlloc=9999\n",
 		"games/instgroups.json":                        `{"formatVersion":"1","groups":{"Friends":{"hidden":false,"instances":["one"]}}}`,
-		"games/one/instance.cfg":                       "[General]\nname=\"Caf\\xe9 \\\"A, B\\\"\"\nOverrideMemory=true\nMaxMemAlloc=3000\nlastLaunchTime=1798496927135\n[UI]\nname=wrong\n",
+		"games/one/instance.cfg":                       "[General]\nname=\"Caf\\xe9 \\\"A, B\\\"\"\nOverrideMemory=true\nMaxMemAlloc=3000\nlastLaunchTime=1798496927135\nOverrideJavaArgs=true\nJvmArgs=\"-XX:+UseZGC -Dx=\\\"a b\\\"\"\nOverrideWindow=true\nMinecraftWinWidth=1280\nMinecraftWinHeight=720\n[UI]\nname=wrong\n",
 		"games/one/mmc-pack.json":                      pack(`{"uid":"org.lwjgl3","version":"3","dependencyOnly":true},{"uid":"net.minecraft","version":"1.21.1"},{"uid":"net.fabricmc.intermediary","version":"1.21.1","dependencyOnly":true},{"uid":"net.fabricmc.fabric-loader","version":"0.18.5"}`),
 		"games/one/minecraft/a":                        "", // Prism uses this folder if both are there
 		"games/one/.minecraft/old":                     "",
 		"games/one/minecraft/mods/sodium.jar.disabled": "s",
 		"games/one/minecraft/mods/zzz.jar":             "z",
 		"games/one/minecraft/saves/World/level.dat":    "w",
-		"games/two/instance.cfg":                       "name=Lite\nOverrideMemory=false\nMaxMemAlloc=1024\nlastLaunchTime=5\n",
+		"games/two/instance.cfg":                       "name=Lite\nOverrideMemory=false\nMaxMemAlloc=1024\nlastLaunchTime=5\nOverrideJavaArgs=false\nJvmArgs=-Dno\nOverrideWindow=true\nMinecraftWinWidth=1\nMinecraftWinHeight=1\n",
 		"games/two/mmc-pack.json":                      pack(`{"uid":"net.minecraft","version":"1.12.2"},{"uid":"com.mumfrey.liteloader","version":"x"},{"uid":"custom.jar","cachedName":"My jar"},{"uid":"net.minecraftforge","version":"1","disabled":true}`),
 		"games/two/.minecraft/options.txt":             "o",
 		"games/broken/instance.cfg":                    "name=Broken\n",
@@ -96,6 +96,9 @@ func TestMigrate(t *testing.T) {
 	if one.In.Name != `Café "A, B"` || one.Launcher != "Prism Launcher" || one.In.Group != "Friends" || one.In.MemoryMB != min(3000, core.MemoryLimit()) ||
 		one.In.Loader != core.Fabric || one.In.LoaderVersion != "0.18.5" || one.In.GameVersion != "1.21.1" || one.In.Played.Year() != 2026 || len(one.Lacks) > 0 {
 		t.Errorf("one: %+v", one)
+	}
+	if one.In.JavaOptions != `-XX:+UseZGC -Dx="a b"` || one.In.Width != 1280 || one.In.Height != 720 || two.In.JavaOptions != "" || two.In.Width != 0 {
+		t.Errorf("settings of one: %+v, and of two: %+v", one.In, two.In)
 	}
 	if two.In.Loader != core.LiteLoader || two.In.MemoryMB != 0 || strings.Join(two.Lacks, "+") != "My jar" {
 		t.Errorf("two: %+v", two)

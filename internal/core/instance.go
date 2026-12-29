@@ -106,10 +106,15 @@ func (in *Instance) tidy() error {
 		return fmt.Errorf("unknown mod loader %q", in.Loader)
 	case in.MemoryMB < MinMemory || in.MemoryMB > MaxMemory:
 		return fmt.Errorf("memory must be between %d and %d MB", MinMemory, MaxMemory)
-	case (in.Width != 0 || in.Height != 0) && (in.Width < 320 || in.Height < 240 || in.Width > 16384 || in.Height > 16384):
+	case (in.Width != 0 || in.Height != 0) && !WindowFits(in.Width, in.Height):
 		return errors.New("the window must be between 320 x 240 and 16384 x 16384")
 	}
 	return nil
+}
+
+// WindowFits reports whether the game's window can have a size.
+func WindowFits(width, height int) bool {
+	return width >= 320 && height >= 240 && width <= 16384 && height <= 16384
 }
 
 // CreateInstance stores a new instance and its empty game folder. It fills in

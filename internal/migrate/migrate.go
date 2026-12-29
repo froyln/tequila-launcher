@@ -215,6 +215,17 @@ func read(dir string) (o Old, ok bool) {
 	if mb, err := strconv.Atoi(cfg["MaxMemAlloc"]); err == nil && cfg["OverrideMemory"] == "true" {
 		o.In.MemoryMB = memoryOf(int64(mb))
 	}
+	// Older ones have one switch for all of Java's settings.
+	if cfg["OverrideJavaArgs"] == "true" || cfg["OverrideJava"] == "true" {
+		o.In.JavaOptions = strings.TrimSpace(cfg["JvmArgs"])
+	}
+	if cfg["OverrideWindow"] == "true" {
+		w, _ := strconv.Atoi(cfg["MinecraftWinWidth"])
+		h, _ := strconv.Atoi(cfg["MinecraftWinHeight"])
+		if core.WindowFits(w, h) {
+			o.In.Width, o.In.Height = w, h
+		}
+	}
 	if ms, err := strconv.ParseInt(cfg["lastLaunchTime"], 10, 64); err == nil && ms > 0 {
 		o.In.Played = time.UnixMilli(ms).UTC().Truncate(time.Second)
 	}

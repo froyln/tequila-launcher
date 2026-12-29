@@ -231,7 +231,7 @@ A pack can also come from a file on the computer (**Built** in `packfile.go`). T
 
 ### Instances from other launchers
 
-**Built** in `internal/migrate`. Prism Launcher, PolyMC and MultiMC share one format: `instance.cfg` has the name, memory and last start, and `mmc-pack.json` the versions of the game and its loader. `Find` looks in the usual folders of each system, or in one that the player chooses. Nothing is ever written there, and `accounts.json` is not read.
+**Built** in `internal/migrate`. Prism Launcher, PolyMC and MultiMC share one format: `instance.cfg` has the name, memory, options for Java, size of the window and last start, and `mmc-pack.json` the versions of the game and its loader. `Find` looks in the usual folders of each system, or in one that the player chooses. Nothing is ever written there, and `accounts.json` is not read.
 
 The Modrinth App has the game folders in `profiles/`, and all else in `app.db`. Since the summer of 2026 the version and loader are in `instance_content_sets`, before that in `profiles`; both are read (`modrinth.go`). A complete SQLite would make the launcher several megabytes larger for a handful of rows, so `internal/sqlite` reads just enough of the format: whole tables, also when their latest changes are still in the log of a running app. It opens only the tables with settings and instances, not those with accounts. The memory set for one instance only comes along from the older form.
 
