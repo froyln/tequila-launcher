@@ -269,6 +269,7 @@ func TestOffered(t *testing.T) {
 		list, best, err := LoaderVersions(t.Context(), l, game)
 		if err != nil || len(list) < 5 || !slices.Contains(list, best) || compare(list[0], list[len(list)-1]) <= 0 {
 			t.Errorf("%s: %d versions, best %q, %v", l, len(list), best, err)
+			continue
 		}
 		t.Logf("%s: %d versions from %s to %s, best %s", l, len(list), list[0], list[len(list)-1], best)
 	}
