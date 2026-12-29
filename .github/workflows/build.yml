@@ -54,15 +54,7 @@ jobs:
       - run: go test ./...
 
       - name: Build
-        run: |
-          mkdir dist
-          case "$RUNNER_OS" in
-          Windows)
-            go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/tequila-launcher.exe ./cmd/tequila-launcher ;;
-          *) # packed, as a plain file would lose its permission to run
-            go build -trimpath -ldflags "-s -w" -o tequila-launcher ./cmd/tequila-launcher
-            tar czf dist/tequila-launcher.tar.gz tequila-launcher README.md ;;
-          esac
+        run: packaging/build.sh
 
       - name: Start it
         env:
@@ -70,13 +62,16 @@ jobs:
         run: |
           mkdir seen
           case "$RUNNER_OS" in
-          Windows) app=dist/tequila-launcher.exe ;;
-          Linux)
-            app=./tequila-launcher
+          Windows) app=$(ls dist/*.exe) ;;
+          Linux) # as users install it
+            sudo apt-get install -qy ./dist/*.deb
+            app=tequila-launcher
             export DISPLAY=:9
             Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 &
             sleep 2 ;;
-          *) app=./tequila-launcher ;;
+          *)
+            ditto -x -k dist/*.zip /Applications
+            app=/Applications/Tequila.app/Contents/MacOS/tequila-launcher ;;
           esac
           "$app" 2>seen/errors.txt &
           pid=$!
