@@ -1,7 +1,6 @@
 package core
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -235,19 +234,13 @@ func TestMemory(t *testing.T) {
 
 func TestLeftovers(t *testing.T) {
 	d := Dir(t.TempDir())
-	old, young, real := filepath.Join(d.Instances(), ".new-1"), filepath.Join(d.Instances(), ".new-2"), filepath.Join(d.Instances(), "real")
-	for _, p := range []string{old, young, real} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
+	for _, name := range []string{".new-1/minecraft/mods", ".new-pack-2", "real"} {
+		if err := os.MkdirAll(filepath.Join(d.Instances(), name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	past := time.Now().Add(-48 * time.Hour)
-	if err := errors.Join(os.Chtimes(old, past, past), os.Chtimes(real, past, past)); err != nil {
-		t.Fatal(err)
-	}
 	d.Leftovers()
-	left, _ := os.ReadDir(d.Instances())
-	if len(left) != 2 || left[0].Name() != ".new-2" || left[1].Name() != "real" {
+	if left, _ := os.ReadDir(d.Instances()); len(left) != 1 || left[0].Name() != "real" {
 		t.Errorf("left %v", left)
 	}
 }

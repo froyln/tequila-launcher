@@ -208,6 +208,32 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
+func TestCleanUp(t *testing.T) {
+	s := newShop(t)
+	d, in := seeded(t, s)
+	half := []string{filepath.Join(assets(d), "objects", "ab", ".part-1"), filepath.Join(versions(d), ".part-install-2", "installer.jar"), filepath.Join(libraries(d), ".tmp-3")}
+	for _, path := range append(half, unfinished(d)) {
+		if err := core.WriteFile(path, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	CleanUp(d)
+	for _, path := range half {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s is still there", path)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(versions(d), "1.21", "1.21.json")); err != nil {
+		t.Error(err)
+	}
+	if _, err := Prepare(t.Context(), d, in, &Progress{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(unfinished(d)); err == nil {
+		t.Error("the mark is still there")
+	}
+}
+
 func TestStart(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {

@@ -64,7 +64,7 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 		}
 		return done, err
 	}
-	work, err := os.MkdirTemp("", "tequila-install-*")
+	work, err := os.MkdirTemp(versions(d), partial+"install-*")
 	if err != nil {
 		return done, err
 	}

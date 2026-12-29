@@ -450,7 +450,7 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 	}
 	j.total.Store(total)
 
-	incoming, err := os.MkdirTemp(d.InstanceDir(in.ID), ".incoming-")
+	incoming, err := os.MkdirTemp(d.InstanceDir(in.ID), incomingName)
 	if err != nil {
 		return nil, err
 	}

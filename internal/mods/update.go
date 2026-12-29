@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -332,6 +331,8 @@ func fileThere(name string) bool {
 const (
 	stageName = ".update"
 	planName  = "plan.json"
+	// incomingName begins the folders for mods that are being downloaded.
+	incomingName = ".incoming-"
 )
 
 // move puts a file from the stage into the instance, or takes one away if From
@@ -405,7 +406,8 @@ func recoverUpdate(dir string) error {
 	return errors.Join(os.Remove(filepath.Join(stage, planName)), os.RemoveAll(stage))
 }
 
-// Recover undoes updates that were interrupted when the launcher last ran.
+// Recover undoes updates and installations that were interrupted when the
+// launcher last ran. It is for the start, when none can be under way.
 func Recover(d core.Dir) error {
 	entries, err := os.ReadDir(d.Instances())
 	if errors.Is(err, os.ErrNotExist) {
@@ -418,9 +420,13 @@ func Recover(d core.Dir) error {
 			errs = append(errs, fmt.Errorf("the interrupted update of %q cannot be undone: %w", e.Name(), err))
 			continue
 		}
-		// Without a plan nothing has been changed. Another launcher may be at it.
-		if info, err := os.Lstat(filepath.Join(dir, stageName)); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
-			errs = append(errs, os.RemoveAll(filepath.Join(dir, stageName)))
+		// Without a plan nothing has been changed.
+		errs = append(errs, os.RemoveAll(filepath.Join(dir, stageName)))
+		files, _ := os.ReadDir(dir)
+		for _, f := range files {
+			if strings.HasPrefix(f.Name(), incomingName) {
+				errs = append(errs, os.RemoveAll(filepath.Join(dir, f.Name())))
+			}
 		}
 	}
 	return errors.Join(errs...)

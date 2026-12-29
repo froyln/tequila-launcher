@@ -147,12 +147,12 @@ func (d Dir) CopyInstance(in Instance) (Instance, error) {
 	})
 }
 
-// Leftovers removes what is left of instances whose creation was interrupted.
-// Young ones may still be in the making.
+// Leftovers removes what is left of instances whose creation was interrupted. It
+// is for the start of the launcher, when none can be in the making.
 func (d Dir) Leftovers() {
 	entries, _ := os.ReadDir(d.Instances()) // then there is nothing to remove
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), ".new-") && time.Since(info.ModTime()) > 24*time.Hour {
+		if strings.HasPrefix(e.Name(), ".new-") {
 			os.RemoveAll(filepath.Join(d.Instances(), e.Name()))
 		}
 	}

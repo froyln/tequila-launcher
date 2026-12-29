@@ -230,9 +230,17 @@ func TestClose(t *testing.T) {
 	if a.modal != nil || quits != 0 || ctx.Err() != nil {
 		t.Fatal("did not go on")
 	}
+	stopped := false
+	a.runs = map[string]*run{"beans": {cancel: func() { stopped = true }}}
+	a.jobs, a.modal = nil, nil
+	if a.mayClose() {
+		t.Fatal("closes while Minecraft is being downloaded")
+	}
+	a.modal = nil
+	ctx, _ = a.begin("beans Modrinth sodium", "")
 	a.mayClose()
 	s.click("Close")
-	if quits != 1 || ctx.Err() == nil || !a.mayClose() {
+	if quits != 1 || !stopped || ctx.Err() == nil || !a.mayClose() {
 		t.Fatal("did not close")
 	}
 }

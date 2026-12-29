@@ -82,6 +82,7 @@ A package is added when its first feature is. There are no empty placeholders in
 tequila-launcher/
   settings.json
   launcher.lock            held by the launcher that is running
+  unfinished               only there while a game is being prepared
   instances/
     sky-factory/
       instance.json        name, versions, loader, memory, Java, window, world picture
@@ -107,6 +108,7 @@ Rules:
 - The files are the database. An instance exists because its folder and `instance.json` exist, so users can copy, back up and restore folders by hand. There is no index that can disagree with the disk.
 - JSON files are written to a temporary file, flushed, then renamed over the old one. A crash leaves the old file or the new one, never half of each.
 - An instance is assembled in a hidden folder and renamed into place, so a failed creation is never listed.
+- As only one launcher runs, whatever is half done when it starts was interrupted. `Recover`, `Leftovers` and `CleanUp` remove it. The last one looks through the shared folders only if `unfinished` is there.
 - Folder names are derived from the instance name, restricted to `a-z 0-9 -`, and avoid names Windows reserves (`con`, `nul`, ...). The display name can be anything.
 - Only one launcher uses a data folder at a time. `Dir.Lock` holds a lock that the system releases however the program ends. A second one only says that Tequila is open already, as it would otherwise undo a modpack update that the first is in the middle of.
 - Deleting moves the folder to `trash/`.

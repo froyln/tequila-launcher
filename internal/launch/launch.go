@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -148,6 +149,9 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	mark := unfinished(d)
+	_ = os.WriteFile(mark, nil, 0o644) // only means that nothing is cleaned up later
+	defer os.Remove(mark)
 	p.Begin("Reading the version", 0)
 	v, err := vanilla(ctx, d, in.GameVersion)
 	if err != nil {
@@ -207,6 +211,38 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	}
 	p.Begin("Starting", 0)
 	return g, ctx.Err()
+}
+
+// partial begins the names of files that are not complete, as in web.Save.
+const partial = ".part-"
+
+// unfinished is a file that is there while something is being prepared.
+func unfinished(d core.Dir) string { return filepath.Join(string(d), "unfinished") }
+
+// CleanUp removes files that were not complete when the launcher last closed.
+// It is for the start, when nothing can be under way. Usually there are none,
+// and then it does not look through the thousands of others.
+func CleanUp(d core.Dir) {
+	mark := unfinished(d)
+	if _, err := os.Lstat(mark); err != nil {
+		return
+	}
+	for _, folder := range []string{assets(d), libraries(d), versions(d), javas(d)} {
+		_ = filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return nil // it is not there, or cannot be read
+			case !strings.HasPrefix(e.Name(), partial) && !strings.HasPrefix(e.Name(), ".tmp-"):
+				return nil
+			}
+			os.RemoveAll(path)
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		})
+	}
+	os.Remove(mark)
 }
 
 var errBroken = errors.New("the description of this version is broken")

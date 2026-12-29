@@ -257,3 +257,19 @@ func TestBetter(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoverUnfinished(t *testing.T) {
+	d := core.Dir(t.TempDir())
+	dir := d.InstanceDir("x")
+	for _, name := range []string{incomingName + "1/0", stageName + "/files/a", "minecraft/mods/a.jar"} {
+		if err := core.WriteFile(filepath.Join(dir, name), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Recover(d); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 || left[0].Name() != "minecraft" {
+		t.Errorf("left %v", left)
+	}
+}

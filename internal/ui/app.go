@@ -133,7 +133,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	}
 	a.async(func() func() {
 		err := mods.Recover(dir) // before anything is read or started
-		dir.Leftovers()
+		launch.CleanUp(dir)
 		games := a.findGames()
 		return func() {
 			games()
@@ -142,6 +142,10 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 			}
 			a.library.reload(a)
 		}
+	})
+	a.async(func() func() {
+		dir.Leftovers() // may be large, so nothing waits for it
+		return nil
 	})
 	return a, nil
 }
@@ -229,13 +233,22 @@ func sayOpen() error {
 }
 
 // mayClose reports whether the window can close, or asks if something is still
-// being installed or copied.
+// being downloaded, installed or copied. Games go on by themselves.
 func (a *App) mayClose() bool {
-	if a.leaving || len(a.jobs) == 0 {
+	var preparing []*run
+	for _, r := range a.runs {
+		if !r.over && r.game == nil {
+			preparing = append(preparing, r)
+		}
+	}
+	if a.leaving || len(a.jobs) == 0 && len(preparing) == 0 {
 		return true
 	}
-	a.ask("Close Tequila now?", "Something is still being installed or copied. It is undone if you close, and you can start it again later.", "Keep going", "Close", func() {
+	a.ask("Close Tequila now?", "Something is still being downloaded, installed or copied. It stops if you close, and you can start it again later.", "Keep going", "Close", func() {
 		a.leaving = true
+		for _, r := range preparing {
+			r.cancel()
+		}
 		for _, j := range a.jobs {
 			j.cancel()
 		}
