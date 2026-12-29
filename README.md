@@ -45,6 +45,19 @@ Windows needs nothing else. macOS needs the Xcode command line tools (`xcode-sel
 | Fedora | `sudo dnf install gcc pkgconf-pkg-config wayland-devel libX11-devel libxkbcommon-x11-devel mesa-libGLES-devel mesa-libEGL-devel libXcursor-devel vulkan-headers` |
 | Arch | `sudo pacman -S gcc pkgconf wayland libx11 libxkbcommon-x11 libglvnd libxcursor vulkan-headers` |
 
+To get a package with an icon and a menu entry, run this in a copy of the source code. It needs the same as above, and on Windows [MinGW-w64](https://www.mingw-w64.org) and Git Bash.
+
+```sh
+packaging/build.sh
+```
+
+| System | In `dist` | To install |
+| --- | --- | --- |
+| Debian, Ubuntu | `.deb` | `sudo apt install ./dist/*.deb` |
+| Any other Linux | `.tar.gz` | `tar xzf dist/*.tar.gz -C ~/.local --strip-components=1` |
+| Windows | `.exe` | Put it where you like |
+| macOS | `.zip` | Open it and move Tequila to Applications |
+
 ## Use
 
 1. Start `tequila-launcher`.
@@ -56,7 +69,7 @@ Windows needs nothing else. macOS needs the Xcode command line tools (`xcode-sel
 7. For a modpack, choose **Modpacks** in **Discover**, pick one and choose **Install**. It becomes a new instance. For a `.mrpack` or CurseForge `.zip` file on your computer, choose **New instance**, **Import** and then **A modpack file**. If its authors keep some files to their own web page, the launcher tells you which ones and opens the pages. **Mods and packs** shows when there is an update, and lets you choose any other version.
 8. To bring instances over from another launcher, choose **New instance**, **Import** and then **Prism, MultiMC or Modrinth App**. Mark the ones you want. If yours are not listed, **Another folder** lets you say where they are. If something in one of them will not work, a note says so.
 9. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
-9. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
+10. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
 
 ### Keyboard
 

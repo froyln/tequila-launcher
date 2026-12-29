@@ -329,6 +329,10 @@ There is no telemetry. The launcher contacts only the services needed for what t
 
 Paths are always built with `path/filepath`. File name rules follow the strictest system, Windows, so a data folder can move between machines.
 
+### Packaging
+
+`packaging/build.sh` builds for the system it runs on, and GitHub runs it after each push. It takes the version from the `User-Agent` in `internal/web`. The icon is `icon.svg`; `icon.ico` and `icon-macos.png`, which has the margin that macOS expects, are made from it. The name of the desktop file has to stay that of the program, as Linux desktops use it to find the icon of a window. The Mac app only has an ad hoc signature, and the Windows program none.
+
 ## Sources
 
 Checked in December 2026 against the current source code and live services.
