@@ -23,10 +23,12 @@ const (
 	NeoForge Loader = "neoforge"
 	// LiteLoader ended with Minecraft 1.12.2, and still has its players.
 	LiteLoader Loader = "liteloader"
+	// Ornithe is Fabric for versions up to 1.14.4, with mods of its own.
+	Ornithe Loader = "ornithe"
 )
 
 // Loaders lists every loader in display order.
-var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, LiteLoader}
+var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, Ornithe, LiteLoader}
 
 func (l Loader) String() string {
 	switch l {
@@ -42,6 +44,8 @@ func (l Loader) String() string {
 		return "NeoForge"
 	case LiteLoader:
 		return "LiteLoader"
+	case Ornithe:
+		return "Ornithe"
 	}
 	return string(l)
 }

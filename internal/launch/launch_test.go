@@ -214,3 +214,32 @@ func TestLiteLoader(t *testing.T) {
 		t.Error("Fabric is not supported")
 	}
 }
+
+// TestOrnithe asks the real service.
+func TestOrnithe(t *testing.T) {
+	if os.Getenv("TEQUILA_LIVE") == "" {
+		t.Skip("set TEQUILA_LIVE=1 to use the network")
+	}
+	d := core.Dir(t.TempDir())
+	for _, game := range []string{"1.12", "1.12.1", "1.12.2"} {
+		loader, number, err := installLoader(t.Context(), d, core.Instance{GameVersion: game, Loader: core.Ornithe}, setup{}, &Progress{})
+		if err != nil || number == "" {
+			t.Fatal(game, number, err)
+		}
+		var names []string
+		for _, l := range loader.Libraries {
+			names = append(names, l.key())
+			if files, err := l.files(d); err != nil || len(files) != 1 || !strings.HasPrefix(files[0].url, "https://") {
+				t.Errorf("%s: %+v, %v", game, files, err)
+			}
+		}
+		for _, want := range []string{"net.fabricmc:fabric-loader", "net.ornithemc:calamus-intermediary-gen2", "org.slf4j:slf4j-api", "org.apache.logging.log4j:log4j-core", "net.ornithemc:flap"} {
+			if !slices.Contains(names, want) {
+				t.Errorf("%s lacks %s", game, want)
+			}
+		}
+	}
+	if v, err := newest(t.Context(), core.Ornithe, "1.21.1"); err == nil {
+		t.Errorf("there is %s for a version without Ornithe", v)
+	}
+}

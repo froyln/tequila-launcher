@@ -28,7 +28,7 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	}
 	number := in.LoaderVersion
 	if number == "" {
-		p.Begin("Choosing a "+in.Loader.String()+" version", 0)
+		p.Begin("Choosing the version of "+in.Loader.String(), 0)
 		var err error
 		if number, err = newest(ctx, in.Loader, in.GameVersion); err != nil {
 			return version{}, "", err
@@ -48,8 +48,11 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 		return have.Version, number, nil
 	}
 	switch in.Loader {
-	case core.Fabric, core.Quilt:
-		err = web.JSON(ctx, fmt.Sprintf("%s/versions/loader/%s/%s/profile/json", metaOf[in.Loader], url.PathEscape(in.GameVersion), url.PathEscape(number)), &have.Version)
+	case core.Fabric, core.Quilt, core.Ornithe:
+		err = web.JSON(ctx, fmt.Sprintf("%s%s/%s/profile/json", metaOf[in.Loader], url.PathEscape(in.GameVersion), url.PathEscape(number)), &have.Version)
+		if err == nil && in.Loader == core.Ornithe {
+			err = addOrnithe(ctx, &have.Version, in.GameVersion)
+		}
 	default:
 		have, err = runInstaller(ctx, d, in.Loader, in.GameVersion, number, s, p)
 	}
@@ -78,9 +81,41 @@ func (i installed) complete(d core.Dir) bool {
 	return i.Version.MainClass != ""
 }
 
+const (
+	ornitheMeta  = "https://meta.ornithemc.net/v3/versions/"
+	ornitheMaven = "https://maven.ornithemc.net/"
+)
+
+// addOrnithe adds what Ornithe's own installer adds to the loader: newer
+// libraries than the game has, which mods count on, and Flap. Ornithe has
+// changed its names for the code of the game once, and Flap translates mods
+// that were made for the old ones, such as Litematica.
+func addOrnithe(ctx context.Context, v *version, game string) error {
+	var newer []library
+	if err := web.JSON(ctx, ornitheMeta+"libraries/"+url.PathEscape(game), &newer); err != nil {
+		return err
+	}
+	var flap struct {
+		Version string `json:"version"`
+	}
+	if err := web.JSON(ctx, ornitheMaven+"api/maven/latest/version/releases/net/ornithemc/flap", &flap); err != nil {
+		return err
+	}
+	l := library{Name: "net.ornithemc:flap:" + flap.Version, URL: ornitheMaven + "releases/"}
+	name, err := mavenPath(l.Name)
+	if err != nil {
+		return err
+	}
+	v.Libraries = append(append(v.Libraries, newer...), l)
+	v.Arguments.JVM = append(v.Arguments.JVM, argument{Value: []string{"-javaagent:${library_directory}/" + name}})
+	return nil
+}
+
+// metaOf has the addresses to which the version of the game is added.
 var metaOf = map[core.Loader]string{
-	core.Fabric: "https://meta.fabricmc.net/v2",
-	core.Quilt:  "https://meta.quiltmc.org/v3",
+	core.Fabric:  "https://meta.fabricmc.net/v2/versions/loader/",
+	core.Quilt:   "https://meta.quiltmc.org/v3/versions/loader/",
+	core.Ornithe: ornitheMeta + "fabric-loader/",
 }
 
 const (
@@ -92,13 +127,22 @@ const (
 func newest(ctx context.Context, l core.Loader, game string) (string, error) {
 	var list []string
 	switch l {
-	case core.Fabric, core.Quilt:
+	case core.Fabric, core.Quilt, core.Ornithe:
+		if l == core.Ornithe { // it lists loaders for any version, but not names for its code
+			var names []struct{}
+			if err := web.JSON(ctx, ornitheMeta+"intermediary/"+url.PathEscape(game), &names); err != nil {
+				return "", err
+			}
+			if len(names) == 0 {
+				break
+			}
+		}
 		var found []struct {
 			Loader struct {
 				Version string `json:"version"`
 			} `json:"loader"`
 		}
-		err := web.JSON(ctx, metaOf[l]+"/versions/loader/"+url.PathEscape(game), &found)
+		err := web.JSON(ctx, metaOf[l]+url.PathEscape(game), &found)
 		var status *web.StatusError
 		if errors.As(err, &status) && (status.Code == 400 || status.Code == 404) {
 			err = nil // their way to say that there is none
