@@ -45,6 +45,10 @@ type instanceForm struct {
 	snapshots clickable
 	list      widget.List
 
+	part     choice // what the form shows: the usual things, or those of tuning
+	tuning   tuning
+	tuneList widget.List
+
 	manifest mojang.Manifest
 	err      error
 	shown    []*versionItem // versions matching the filter
@@ -86,6 +90,7 @@ func openForm(a *App, old *core.Instance) {
 		f.seed = w.seed
 		f.scene = max(slices.IndexFunc(scene.All, func(s scene.Scene) bool { return s.ID == w.scene }), 0)
 	}
+	f.tuning.set(old)
 	f.load()
 	a.goTo(pageForm)
 	a.form = f
@@ -158,6 +163,8 @@ func (f *instanceForm) update(gtx layout.Context) {
 		f.focused = true
 		gtx.Execute(key.FocusCmd{Tag: &f.name})
 	}
+	f.part.update(gtx, 2)
+	f.tuning.update(gtx, f)
 	changed(gtx, &f.name)
 	changed(gtx, &f.group)
 	for i, g := range f.groups {
@@ -216,11 +223,16 @@ func (f *instanceForm) update(gtx layout.Context) {
 			a.fail(sentence(err))
 			return
 		}
-		f.saving = true
 		var in core.Instance
 		if f.old != nil {
 			in = *f.old
 		}
+		if err := f.tuning.get(&in); err != nil {
+			f.part.index = 1
+			a.fail(sentence(err))
+			return
+		}
+		f.saving = true
 		in.Name, in.Group = f.instanceName(), f.group.Text()
 		loader := core.Loaders[f.loader.index]
 		if in.GameVersion != f.version || in.Loader != loader {
@@ -265,10 +277,6 @@ func (f *instanceForm) instanceName() string {
 func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 	f.update(gtx)
 	t := f.app.theme
-	names := make([]string, len(core.Loaders))
-	for i, l := range core.Loaders {
-		names[i] = l.String()
-	}
 	head, done := "New instance", "Create instance"
 	if f.old != nil {
 		head, done = "Edit instance", "Save changes"
@@ -283,61 +291,23 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 			return column(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Flexed(1, t.strong(title, white, head)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.part.layout(gtx, t, "General", "Java and window") }),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if f.old != nil {
 								return layout.Dimensions{}
 							}
-							return t.button(gtx, &f.fromPack, stone, &iconFolder, "Import")
+							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return t.button(gtx, &f.fromPack, stone, &iconFolder, "Import")
+							})
 						}))
 				}),
 				gap(10),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					hint := "Name"
-					if f.version != "" {
-						hint = f.instanceName()
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if f.part.index == 1 {
+						return layout.Inset{Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return f.tuning.layout(gtx, f) })
 					}
-					return row(gtx,
-						layout.Flexed(0.62, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.name, nil, hint) }),
-						gap(8),
-						layout.Flexed(0.38, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.group, nil, "Group") }))
+					return f.general(gtx)
 				}),
-				layout.Rigid(f.groupPicks),
-				gap(14),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					name := scene.All[f.scene].Name
-					if f.picture != "" {
-						name = "Your picture"
-					}
-					return row(gtx, layout.Flexed(1, t.strong(label, white, name)),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &f.own, stone, &iconPicture, "Picture or GIF")
-						}), gap(6),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &f.shuffle, stone, &iconDice, "Shuffle")
-						}))
-				}),
-				gap(6),
-				layout.Rigid(f.worlds),
-				gap(14),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return row(gtx, layout.Flexed(1, t.strong(label, white, "Mod loader")),
-						layout.Rigid(t.strong(label, white, memoryTitle(f.mb))), gap(10),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.memory.layout(gtx, t, f.mb) }))
-				}),
-				gap(6),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.loader.layout(gtx, t, names...) }),
-				gap(14),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return row(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return t.input(gtx, &f.filter, &iconSearch, "Find a Minecraft version")
-						}), gap(12),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
-						}))
-				}),
-				gap(6),
-				layout.Flexed(1, f.versions),
 				gap(14),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx,
@@ -356,6 +326,60 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 		}))
 	}))
 	return layout.Dimensions{Size: size}
+}
+
+// general is the part of the form with what makes instances different.
+func (f *instanceForm) general(gtx layout.Context) layout.Dimensions {
+	t := f.app.theme
+	return column(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			hint := "Name"
+			if f.version != "" {
+				hint = f.instanceName()
+			}
+			return row(gtx,
+				layout.Flexed(0.62, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.name, nil, hint) }),
+				gap(8),
+				layout.Flexed(0.38, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.group, nil, "Group") }))
+		}),
+		layout.Rigid(f.groupPicks),
+		gap(14),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			name := scene.All[f.scene].Name
+			if f.picture != "" {
+				name = "Your picture"
+			}
+			return row(gtx, layout.Flexed(1, t.strong(label, white, name)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &f.own, stone, &iconPicture, "Picture or GIF")
+				}), gap(6),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &f.shuffle, stone, &iconDice, "Shuffle")
+				}))
+		}),
+		gap(6),
+		layout.Rigid(f.worlds),
+		gap(14),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Flexed(1, t.strong(label, white, "Mod loader")),
+				layout.Rigid(t.strong(label, white, memoryTitle(f.mb))), gap(10),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.memory.layout(gtx, t, f.mb) }))
+		}),
+		gap(6),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.loader.layout(gtx, t, loaderNames()...) }),
+		gap(14),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return row(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return t.input(gtx, &f.filter, &iconSearch, "Find a Minecraft version")
+				}), gap(12),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
+				}))
+		}),
+		gap(6),
+		layout.Flexed(1, f.versions),
+	)
 }
 
 // groupPicks offers the groups that exist already.

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"image"
 	"os"
 	"strings"
 	"sync"
@@ -231,5 +232,79 @@ func TestClose(t *testing.T) {
 	s.click("Close")
 	if quits != 1 || ctx.Err() == nil || !a.mayClose() {
 		t.Fatal("did not close")
+	}
+}
+
+func TestTuning(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.click("Beans")
+	s.click("Edit")
+	s.click("Java and window")
+	s.click("Path to your own Java")
+	s.write("/nowhere/java")
+	s.click("Save changes")
+	if !a.toast.bad || a.page != pageForm {
+		t.Fatal("took a Java that is not there")
+	}
+	a.toast = toast{}
+	a.form.tuning.java.SetText(self)
+	s.click("None")
+	s.write("-XX:+UseZGC")
+	s.click("Own size")
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "tuning")
+		size := s.size
+		s.size = image.Pt(960, 620)
+		s.frame()
+		s.save(out, "tuning-small")
+		a.settings.Design = "minimal"
+		s.frame()
+		s.save(out, "tuning-minimal")
+		a.settings.Design, s.size = "worlds", size
+		a.form.part.index = 0
+		s.frame()
+		s.save(out, "tuning-general")
+		a.form.part.index = 1
+	}
+	s.click("Save changes")
+	s.waitFor("the change", func() bool { return a.page == pageLibrary && a.library.items[0].Width == 1280 })
+	if in := a.library.items[0].Instance; in.Java != self || in.JavaOptions != "-XX:+UseZGC" || in.Height != 720 || in.FullScreen {
+		t.Errorf("saved %+v", in)
+	}
+
+	proceed, repaired := make(chan struct{}), ""
+	a.repairGame = func(ctx context.Context, _ core.Dir, in core.Instance, p *launch.Progress) error {
+		p.Begin("Checking files", 100)
+		p.Add(30)
+		<-proceed
+		repaired = in.Name
+		return ctx.Err()
+	}
+	s.click("Edit")
+	s.click("Java and window")
+	if a.form.tuning.window.index != windowSized || a.form.tuning.width.Text() != "1280" {
+		t.Error("the form forgot the window")
+	}
+	s.click("Repair game files")
+	s.waitFor("the repair", func() bool { return a.page == pageLibrary && s.has("Checking files, 30%") })
+	if a.repair(a.library.items[0]) {
+		t.Error("repairs twice at once")
+	}
+	a.toast = toast{}
+	close(proceed)
+	s.waitFor("the end", func() bool { return a.active(a.library.items[0].ID) == nil })
+	if repaired != "Beans" || a.toast.bad || !strings.Contains(a.toast.text, "complete") {
+		t.Errorf("repaired %q and says %q", repaired, a.toast.text)
 	}
 }
