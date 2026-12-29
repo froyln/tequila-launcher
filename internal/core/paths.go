@@ -74,7 +74,17 @@ func WriteFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return replace(f.Name(), path)
+}
+
+// replace renames a file over another one. Windows refuses that if the other is
+// read-only, as shared mods are.
+func replace(from, to string) error {
+	err := os.Rename(from, to)
+	if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) && os.Chmod(to, 0o644) == nil {
+		err = os.Rename(from, to)
+	}
+	return err
 }
 
 // ReadJSON decodes the file at path into v.

@@ -65,6 +65,7 @@ func (d Dir) Take(ctx context.Context, sum, to string) bool {
 		os.Remove(from)
 		return false
 	}
+	_ = os.Chmod(from, 0o444) // on Windows, removing one name makes all writable
 	return os.MkdirAll(filepath.Dir(to), 0o755) == nil && os.Link(from, to) == nil
 }
 
@@ -87,7 +88,7 @@ func (d Dir) Share(ctx context.Context, name, sum string) (saved int64, err erro
 	tmp := filepath.Join(filepath.Dir(name), ".tmp-"+sum)
 	os.Remove(tmp) // of an interruption
 	if d.Take(ctx, sum, tmp) {
-		if err := os.Rename(tmp, name); err != nil {
+		if err := replace(tmp, name); err != nil {
 			os.Remove(tmp)
 			return 0, err
 		}

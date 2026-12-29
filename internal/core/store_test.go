@@ -75,6 +75,14 @@ func TestStore(t *testing.T) {
 	// What nobody uses goes.
 	f, sum := put("f.jar", "last")
 	share(f, sum, 0)
+	g, _ := put("g.jar", "last")
+	if err := os.Chmod(g, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	share(g, sum, 4) // read-only, as if it came from another store
+	if err := os.Remove(g); err != nil {
+		t.Fatal(err)
+	}
 	at, _ := d.stored(sum)
 	d.Collect()
 	same(f, at, true)
