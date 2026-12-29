@@ -19,6 +19,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -142,6 +143,9 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 
 // Run opens the window and returns when it is closed.
 func Run(dir core.Dir) error {
+	if !dir.Lock() {
+		return sayOpen()
+	}
 	w := new(app.Window)
 	w.Option(app.Title("Tequila"), app.Size(1180, 740), app.MinSize(960, 620))
 	a, err := newApp(dir, w.Invalidate)
@@ -181,6 +185,34 @@ func Run(dir core.Dir) error {
 				undo = nil
 			}
 			idle.Reset(restAfter)
+		}
+	}
+}
+
+// sayOpen is all that a second copy of the launcher shows.
+func sayOpen() error {
+	t, err := newTheme()
+	if err != nil {
+		return err
+	}
+	w := new(app.Window)
+	w.Option(app.Title("Tequila"), app.Size(460, 220), app.MinSize(420, 200))
+	var ops op.Ops
+	var done clickable
+	for {
+		switch e := w.Event().(type) {
+		case app.DestroyEvent:
+			return e.Err
+		case app.FrameEvent:
+			gtx := app.NewContext(&ops, e)
+			if done.Clicked(gtx) {
+				w.Perform(system.ActionClose)
+			}
+			paint.Fill(gtx.Ops, hollow)
+			t.message(gtx, "Tequila is already open", "Go on in its window. Two at once could damage your instances.", func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &done, gold, nil, "Close")
+			})
+			e.Frame(gtx.Ops)
 		}
 	}
 }

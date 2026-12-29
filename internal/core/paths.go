@@ -16,7 +16,11 @@ type Dir string
 func (d Dir) Instances() string { return filepath.Join(string(d), "instances") }
 func (d Dir) Trash() string     { return filepath.Join(string(d), "trash") }
 func (d Dir) Cache() string     { return filepath.Join(string(d), "cache") }
-func (d Dir) settings() string  { return filepath.Join(string(d), "settings.json") }
+
+// lockName is a file that only one running launcher can have.
+const lockName = "launcher.lock"
+
+func (d Dir) settings() string { return filepath.Join(string(d), "settings.json") }
 
 // DefaultDir returns the data folder for this system. TEQUILA_HOME replaces it.
 func DefaultDir() (Dir, error) {

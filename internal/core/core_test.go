@@ -2,9 +2,12 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -246,5 +249,40 @@ func TestLeftovers(t *testing.T) {
 	left, _ := os.ReadDir(d.Instances())
 	if len(left) != 2 || left[0].Name() != ".new-2" || left[1].Name() != "real" {
 		t.Errorf("left %v", left)
+	}
+}
+
+// TestLock starts this test once more as the second copy of the launcher.
+func TestLock(t *testing.T) {
+	if dir := os.Getenv("TEQUILA_TEST_LOCK"); dir != "" {
+		fmt.Printf("got it: %v\n", Dir(dir).Lock())
+		return
+	}
+	// Not one of the test's own, as Windows cannot remove it before the end.
+	folder, err := os.MkdirTemp("", "tequila-lock-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(folder)
+	d := Dir(folder)
+	second := func() string {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestLock$")
+		cmd.Env = append(os.Environ(), "TEQUILA_TEST_LOCK="+string(d))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		return string(out)
+	}
+	for range 2 { // a copy that has ended does not count
+		if out := second(); !strings.Contains(out, "got it: true") {
+			t.Fatalf("alone, but %s", out)
+		}
+	}
+	if !d.Lock() {
+		t.Fatal("cannot lock")
+	}
+	if out := second(); !strings.Contains(out, "got it: false") {
+		t.Errorf("two copies at once: %s", out)
 	}
 }
