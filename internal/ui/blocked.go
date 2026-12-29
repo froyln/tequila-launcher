@@ -15,6 +15,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
@@ -126,14 +127,14 @@ func (w *awaited) layout(gtx layout.Context, a *App) layout.Dimensions {
 		}
 	}
 	return width(520, func(gtx layout.Context) layout.Dimensions {
-		note := layout.Rigid(t.text(small, regular, mist, "Looking in "+w.finder.Folder))
+		note := layout.Rigid(t.text(small, regular, mist, lang.T("Looking in %s", w.finder.Folder)))
 		if w.err != nil {
 			note = layout.Rigid(t.lines(3, small, regular, blush, sentence(w.err)))
 		}
 		return column(gtx,
 			layout.Rigid(t.strongs(text.Start, 3, heading, white, w.head(len(w.left)))),
 			gap(8),
-			layout.Rigid(t.lines(0, body, regular, mist, "Some authors only allow downloads from their web page. Download it there, and Tequila puts a copy from your folder for downloads in place by itself.")),
+			layout.Rigid(t.lines(0, body, regular, mist, lang.T("Some authors only allow downloads from their web page. Download it there, and Tequila puts a copy from your folder for downloads in place by itself."))),
 			gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(260))
@@ -146,15 +147,17 @@ func (w *awaited) layout(gtx layout.Context, a *App) layout.Dimensions {
 				return row(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return column(gtx, note) }), gap(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.button(gtx, &w.folder, stone, &iconFolder, "Another folder")
+						return t.button(gtx, &w.folder, stone, &iconFolder, lang.T("Another folder"))
 					}))
 			}),
 			gap(20),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return row(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &w.end, stone, nil, "Later") }), gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &w.all, gold, nil, "Open pages") }))
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &w.end, stone, nil, lang.T("Later")) }), gap(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &w.all, gold, nil, lang.T("Open pages"))
+						}))
 				})
 			}))
 	})(gtx)
@@ -162,14 +165,14 @@ func (w *awaited) layout(gtx layout.Context, a *App) layout.Dimensions {
 
 func (w *awaited) line(gtx layout.Context, a *App, i int) layout.Dimensions {
 	t, m := a.theme, w.files[i]
-	mark, face, detail := &iconGet, mist, "Not downloaded yet"
+	mark, face, detail := &iconGet, mist, lang.T("Not downloaded yet")
 	switch {
 	case byHand(m):
-		detail = "Put this one where it belongs yourself"
+		detail = lang.T("Put this one where it belongs yourself")
 	case !slices.Contains(w.left, m):
-		mark, face, detail = &iconCheck, gold, "Found"
+		mark, face, detail = &iconCheck, gold, lang.T("Found")
 	case !m.Findable():
-		detail = "Put it into the instance yourself, as " + m.Path
+		detail = lang.T("Put it into the instance yourself, as %s", m.Path)
 	default:
 		detail += ", " + megabytes(m.Size)
 	}
@@ -183,7 +186,7 @@ func (w *awaited) line(gtx layout.Context, a *App, i int) layout.Dimensions {
 				if m.Page == "" {
 					return layout.Dimensions{}
 				}
-				return w.pages[i].block(gtx, "Page of "+m.Title, stone, 8, 16, t.strong(label, white, "Page"))
+				return w.pages[i].block(gtx, lang.T("Page of %s", m.Title), stone, 8, 16, t.strong(label, white, lang.T("Page")))
 			}))
 	}))
 }
@@ -198,11 +201,11 @@ func (a *App) showMissing(in core.Instance, list []mods.Missing) {
 	}
 	a.await(&awaited{
 		files: list,
-		head:  func(left int) string { return in.Name + " lacks " + plural(max(left+rest, 1), "file") },
+		head:  func(left int) string { return lang.T("%s lacks %s", in.Name, lang.Plural(max(left+rest, 1), "file")) },
 		look: func(ctx context.Context, f *mods.Finder) ([]mods.Missing, error) {
 			return mods.FillIn(ctx, a.dir, in.ID, f)
 		},
-		done: func() { a.say(in.Name + " has all its files now.") },
+		done: func() { a.say(lang.T("%s has all its files now.", in.Name)) },
 	})
 }
 
@@ -217,7 +220,7 @@ func (a *App) fetch(page *mods.WebOnly, local map[string]string, then func(local
 	maps.Copy(have, local)
 	a.await(&awaited{
 		files: page.Files,
-		head:  func(int) string { return "Get " + listed(names) + " from the web" },
+		head:  func(int) string { return lang.T("Get %s from the web", listed(names)) },
 		look: func(ctx context.Context, f *mods.Finder) ([]mods.Missing, error) {
 			found, err := f.Find(ctx, page.Files)
 			maps.Copy(have, found)

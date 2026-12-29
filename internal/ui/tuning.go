@@ -11,6 +11,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 )
 
@@ -68,7 +69,7 @@ func (u *tuning) get(in *core.Instance) error {
 		in.Width, _ = strconv.Atoi(u.width.Text())
 		in.Height, _ = strconv.Atoi(u.height.Text())
 		if in.Width == 0 || in.Height == 0 {
-			return errors.New("the window needs a width and a height")
+			return errors.New(lang.T("the window needs a width and a height"))
 		}
 	}
 	return nil
@@ -101,22 +102,24 @@ func (u *tuning) layout(gtx layout.Context, f *instanceForm) layout.Dimensions {
 		})
 	}
 	parts := []layout.FlexChild{
-		about("Java", "Leave it empty for the one Mojang made for the version. That is nearly always the best."),
+		about("Java", lang.T("Leave it empty for the one Mojang made for the version. That is nearly always the best.")),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return row(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &u.java, nil, "Path to your own Java") }), gap(8),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return t.input(gtx, &u.java, nil, lang.T("Path to your own Java"))
+				}), gap(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.button(gtx, &u.browse, stone, &iconFolder, "Browse")
+					return t.button(gtx, &u.browse, stone, &iconFolder, lang.T("Browse"))
 				}))
 		}),
 		gap(16),
-		about("Java options", "For people who know them, such as -XX:+UseZGC. Wrong ones stop the game."),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &u.options, nil, "None") }),
+		about(lang.T("Java options"), lang.T("For people who know them, such as -XX:+UseZGC. Wrong ones stop the game.")),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &u.options, nil, lang.T("No options")) }),
 		gap(16),
-		about("Window", "How the game opens. Versions before 1.6 decide it themselves."),
+		about(lang.T("Window"), lang.T("How the game opens. Versions before 1.6 decide it themselves.")),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			parts := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.window.layout(gtx, t, "Normal", "Own size", "Full screen")
+				return u.window.layout(gtx, t, lang.T("Normal"), lang.T("Own size"), lang.T("Full screen"))
 			})}
 			if u.window.index == windowSized {
 				number := func(e *widget.Editor, hint string) layout.FlexChild {
@@ -125,17 +128,17 @@ func (u *tuning) layout(gtx layout.Context, f *instanceForm) layout.Dimensions {
 						return t.input(gtx, e, nil, hint)
 					}))
 				}
-				parts = append(parts, gap(12), number(&u.width, "Width"), gap(8), layout.Rigid(t.text(body, regular, mist, "x")), gap(8), number(&u.height, "Height"))
+				parts = append(parts, gap(12), number(&u.width, lang.T("Width")), gap(8), layout.Rigid(t.text(body, regular, mist, "x")), gap(8), number(&u.height, lang.T("Height")))
 			}
 			return row(gtx, parts...)
 		}),
 	}
 	if f.old != nil {
 		parts = append(parts, gap(16),
-			about("Does it not start?", "This compares the files of the game to their checksums and gets damaged ones again. Your worlds, mods and settings stay as they are."),
+			about(lang.T("Does it not start?"), lang.T("This compares the files of the game to their checksums and gets damaged ones again. Your worlds, mods and settings stay as they are.")),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0
-				return t.button(gtx, &u.repair, stone, nil, "Repair game files")
+				return t.button(gtx, &u.repair, stone, nil, lang.T("Repair game files"))
 			}))
 	}
 	return t.list(gtx, &f.tuneList, 1, func(gtx layout.Context, _ int) layout.Dimensions {
@@ -158,7 +161,7 @@ func (a *App) pickJava(done func(path string)) {
 			defer f.Close()
 			file, ok := f.(*os.File) // as on all systems with a desktop
 			if !ok {
-				return "", errors.New("the file cannot be opened")
+				return "", errors.New(lang.T("the file cannot be opened"))
 			}
 			return launch.FindJava(file.Name())
 		}()

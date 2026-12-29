@@ -23,6 +23,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
@@ -242,46 +243,49 @@ type action struct {
 	do         func()
 }
 
+// actionIDs name the actions in the settings, in the order of actions.
+var actionIDs = [10]string{"Play", "Mods and packs", "Worlds", "Edit", "Open folder", "Screenshots", "Duplicate", "Export modpack", "Log", "Move to trash"}
+
 func (l *library) actions(a *App, it *instanceItem) [10]action {
 	return [10]action{
 		l.playAction(a, it),
-		{"Mods and packs", "Ctrl+M", &iconCube, func() { a.openContents(it) }},
-		{"Worlds", "", &iconWorld, func() { a.openSaves(it) }},
-		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
-		{"Open folder", "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
-		{"Screenshots", "", &iconPicture, func() {
+		{lang.T("Mods and packs"), "Ctrl+M", &iconCube, func() { a.openContents(it) }},
+		{lang.T("Worlds"), "", &iconWorld, func() { a.openSaves(it) }},
+		{lang.T("Edit"), "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
+		{lang.T("Open folder"), "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
+		{lang.T("Screenshots"), "", &iconPicture, func() {
 			a.shots.search.SetText(it.Name)
 			a.goTo(pageShots)
 		}},
-		{"Duplicate", "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
-		{"Export modpack", "", &iconShare, func() { a.openExport(it) }},
-		{"Log", "", &iconLines, func() { a.showLog(it.ID, "Log of "+it.Name) }},
-		{"Move to trash", "Delete", &iconTrash, func() {
+		{lang.T("Duplicate"), "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
+		{lang.T("Export modpack"), "", &iconShare, func() { a.openExport(it) }},
+		{lang.T("Log"), "", &iconLines, func() { a.showLog(it.ID, lang.T("Log of %s", it.Name)) }},
+		{lang.T("Move to trash"), "Delete", &iconTrash, func() {
 			if a.active(it.ID) != nil {
-				a.say(it.Name + " is in use. Stop it first.")
+				a.say(lang.T("%s is in use. Stop it first.", it.Name))
 				return
 			}
-			a.ask("Move "+it.Name+" to the trash?",
-				"Its worlds, mods and settings go with it. You can put it back from the trash, which is in Settings under Files.",
-				"Keep it", "Move to trash", func() { l.remove(a, it) })
+			a.ask(lang.T("Move %s to the trash?", it.Name),
+				lang.T("Its worlds, mods and settings go with it. You can put it back from the trash, which is in Settings under Files."),
+				lang.T("Keep it"), lang.T("Move to trash"), func() { l.remove(a, it) })
 		}},
 	}
 }
 
 // has reports whether an action makes sense at the moment.
-func (a *App) has(it *instanceItem, name string) bool {
-	return name != "Log" || a.runs[it.ID] != nil && a.runs[it.ID].game != nil
+func (a *App) has(it *instanceItem, id string) bool {
+	return id != "Log" || a.runs[it.ID] != nil && a.runs[it.ID].game != nil
 }
 
 func (l *library) duplicate(a *App, it *instanceItem) {
 	if a.active(it.ID) != nil { // its worlds could be half saved
-		a.say(it.Name + " is in use. Stop it first.")
+		a.say(lang.T("%s is in use. Stop it first.", it.Name))
 		return
 	}
 	if a.occupied(&it.Instance) {
 		return
 	}
-	a.say("Copying " + it.Name + ".")
+	a.say(lang.T("Copying %s.", it.Name))
 	key := jobKey(it.ID, "", "copy")
 	ctx, j := a.begin(key, "")
 	a.async(func() func() {
@@ -293,10 +297,10 @@ func (l *library) duplicate(a *App, it *instanceItem) {
 		return func() {
 			delete(a.jobs, key)
 			if err != nil {
-				a.fail("Could not copy " + it.Name + ". " + err.Error())
+				a.fail(lang.T("Could not copy %s. %s", it.Name, err.Error()))
 				return
 			}
-			a.say("Made " + in.Name + ".")
+			a.say(lang.T("Made %s.", in.Name))
 			l.selected = in.ID
 			l.reload(a)
 		}
@@ -320,7 +324,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 		}
 	}
 	if l.sortBy.Clicked(gtx) {
-		a.pickFrom(orderNames, l.order(a), func(i int) {
+		a.pickFrom(lang.All(orderNames...), l.order(a), func(i int) {
 			a.settings.Sort = orders[i]
 			a.saveSettings()
 		})
@@ -536,15 +540,15 @@ func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	return row(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &l.create, gold, &iconPlus, "New instance")
+			return t.button(gtx, &l.create, gold, &iconPlus, lang.T("New instance"))
 		}),
 		gap(12),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return t.input(gtx, &l.search, &iconSearch, "Search instances")
+			return t.input(gtx, &l.search, &iconSearch, lang.T("Search instances"))
 		}),
 		gap(8),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return t.menuButton(gtx, &l.sortBy, "Sort", orderNames[l.order(a)])
+			return t.menuButton(gtx, &l.sortBy, lang.T("Sort"), lang.T(orderNames[l.order(a)]))
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			j := a.installing()
@@ -578,11 +582,11 @@ func (a *App) tileWidth() unit.Dp {
 func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	if j := a.installing(); j != nil && len(l.items) == 0 {
-		return t.message(gtx, j.verb()+" "+j.pack, "It shows up here when it is done.", func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
+		return t.message(gtx, j.verb()+" "+j.pack, lang.T("It shows up here when it is done."), func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
 	}
 	if len(l.items) == 0 {
-		return t.message(gtx, "Start digging", "An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one.", func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &l.first, gold, &iconPlus, "Make an instance")
+		return t.message(gtx, lang.T("Start digging"), lang.T("An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one."), func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &l.first, gold, &iconPlus, lang.T("Make an instance"))
 		})
 	}
 	space := gtx.Dp(12)
@@ -591,7 +595,7 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	// A heading needs room for its name, however small the tiles are.
 	l.arrange(l.sorted(a), cols, min((gtx.Dp(190)+w+space-1)/(w+space), cols), a.settings.Collapsed)
 	if len(l.lines) == 0 {
-		return t.message(gtx, "Nothing matches", "No instance has that name, version or loader.", nil)
+		return t.message(gtx, lang.T("Nothing matches"), lang.T("No instance has that name, version or loader."), nil)
 	}
 	return t.list(gtx, &l.list, len(l.lines), func(gtx layout.Context, i int) layout.Dimensions {
 		ln := l.lines[i]
@@ -628,7 +632,7 @@ func (l *library) heading(gtx layout.Context, a *App, ln line) layout.Dimensions
 	}
 	name, arrow := ln.group, &iconOpen
 	if name == "" {
-		name = "Other instances"
+		name = lang.T("Other instances")
 	}
 	if slices.Contains(a.settings.Collapsed, ln.group) {
 		arrow = &iconClosed
@@ -638,7 +642,7 @@ func (l *library) heading(gtx layout.Context, a *App, ln line) layout.Dimensions
 		fg = white
 	}
 	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return c.layout(gtx, "Group "+name, pad(4, 0, func(gtx layout.Context) layout.Dimensions {
+		return c.layout(gtx, lang.T("Group %s", name), pad(4, 0, func(gtx layout.Context) layout.Dimensions {
 			return row(gtx, layout.Rigid(arrow.layout(18, mist)), gap(10),
 				layout.Rigid(t.strong(17, fg, name)), gap(10),
 				layout.Rigid(t.text(small, medium, mist, strconv.Itoa(ln.count))), gap(12))
@@ -769,17 +773,17 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 			children = append(children, layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
 		}
 		var facts []string
-		for _, f := range [][2]string{
-			{"memory", memory(it.MemoryMB)}, {"mods", plural(it.mods, "mod")}, {"worlds", plural(it.saves, "world")},
-		} {
-			if shows(f[0]) && !strings.HasPrefix(f[1], "No ") {
-				facts = append(facts, f[1])
-			}
+		if shows("memory") {
+			facts = append(facts, memory(it.MemoryMB))
+		}
+		if shows("mods") && it.mods > 0 {
+			facts = append(facts, lang.Plural(it.mods, "mod"))
+		}
+		if shows("worlds") && it.saves > 0 {
+			facts = append(facts, lang.Plural(it.saves, "world"))
 		}
 		if len(facts) > 0 {
-			line := strings.Join(facts, ", ")
-			line = line[:1] + strings.ToLower(strings.ReplaceAll(line[1:], " GB", "\x00"))
-			children = append(children, layout.Rigid(t.text(small, medium, mist, strings.ReplaceAll(line, "\x00", " GB"))))
+			children = append(children, layout.Rigid(t.text(small, medium, mist, strings.Join(facts, ", "))))
 		}
 		if line := playTime(it.Instance, gtx.Now); line != "" && shows("played") {
 			children = append(children, layout.Rigid(t.lines(0, small, medium, mist, line)))
@@ -790,7 +794,7 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 			}),
 			gap(10))
 		for i := range do {
-			if i == 0 || !shows(do[i].name) || !a.has(it, do[i].name) {
+			if i == 0 || !shows(actionIDs[i]) || !a.has(it, actionIDs[i]) {
 				continue
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -823,7 +827,7 @@ func (l *library) layoutMenu(gtx layout.Context, a *App, it *instanceItem) layou
 	return width(230, func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
 		for i := range do {
-			if a.has(it, do[i].name) {
+			if a.has(it, actionIDs[i]) {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return a.theme.actionRow(gtx, &l.menu[i], do[i])
 				}))
@@ -866,25 +870,15 @@ func memoryTitle(mb int) string {
 	all := core.ComputerMB()
 	switch {
 	case all == 0:
-		return "Memory"
+		return lang.T("Memory")
 	case mb > all*3/4:
-		return "Memory, too much"
+		return lang.T("Memory, too much")
 	}
-	return "Memory, of " + memory(all)
+	return lang.T("Memory, of %s", memory(all))
 }
 
 func memory(mb int) string {
 	return strconv.FormatFloat(float64(mb)/1024, 'f', -1, 64) + " GB"
-}
-
-func plural(n int, noun string) string {
-	switch n {
-	case 0:
-		return "No " + noun + "s"
-	case 1:
-		return "1 " + noun
-	}
-	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 func (l *library) remove(a *App, it *instanceItem) {
@@ -895,10 +889,10 @@ func (l *library) remove(a *App, it *instanceItem) {
 		_, err := a.dir.DeleteInstance(it.ID)
 		return func() {
 			if err != nil {
-				a.fail("Could not move " + it.Name + " to the trash. " + err.Error())
+				a.fail(lang.T("Could not move %s to the trash. %s", it.Name, err.Error()))
 				return
 			}
-			a.say("Moved " + it.Name + " to the trash.")
+			a.say(lang.T("Moved %s to the trash.", it.Name))
 			l.reload(a)
 		}
 	})

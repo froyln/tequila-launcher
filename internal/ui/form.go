@@ -17,6 +17,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
@@ -222,7 +223,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		f.seed, f.picture = rand.Uint32(), ""
 	}
 	if f.fromPack.Clicked(gtx) {
-		a.pickFrom([]string{"A modpack file", "Prism, MultiMC or Modrinth App"}, -1, func(i int) {
+		a.pickFrom([]string{lang.T("A modpack file"), lang.T("Prism, MultiMC or Modrinth App")}, -1, func(i int) {
 			if i == 0 {
 				a.pickPack()
 			} else {
@@ -266,7 +267,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 			return func() {
 				f.saving = false
 				if err != nil {
-					a.fail("Could not save " + in.Name + ". " + err.Error())
+					a.fail(lang.T("Could not save %s. %s", in.Name, err.Error()))
 					return
 				}
 				if a.form == f { // the user may have gone elsewhere
@@ -306,7 +307,7 @@ func (f *instanceForm) askNumber() {
 				a.fail(sentence(err))
 				return
 			}
-			names, chosen := []string{"Recommended, " + launch.ShortNumber(game, best)}, 0
+			names, chosen := []string{lang.T("Recommended, %s", launch.ShortNumber(game, best))}, 0
 			for i, v := range list {
 				names = append(names, launch.ShortNumber(game, v))
 				if f.number != "" && names[i+1] == launch.ShortNumber(game, f.number) {
@@ -336,9 +337,9 @@ func (f *instanceForm) instanceName() string {
 func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 	f.update(gtx)
 	t := f.app.theme
-	head, done := "New instance", "Create instance"
+	head, done := lang.T("New instance"), lang.T("Create instance")
 	if f.old != nil {
-		head, done = "Edit instance", "Save changes"
+		head, done = lang.T("Edit instance"), lang.T("Save changes")
 	}
 	size := gtx.Constraints.Max
 	left := unit.Dp(24)
@@ -350,13 +351,15 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 			return column(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Flexed(1, t.strong(title, white, head)),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.part.layout(gtx, t, "General", "Java and window") }),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return f.part.layout(gtx, t, lang.T("General"), lang.T("Java and window"))
+						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if f.old != nil {
 								return layout.Dimensions{}
 							}
 							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return t.button(gtx, &f.fromPack, stone, &iconFolder, "Import")
+								return t.button(gtx, &f.fromPack, stone, &iconFolder, lang.T("Import"))
 							})
 						}))
 				}),
@@ -371,7 +374,7 @@ func (f *instanceForm) layout(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return row(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &f.cancel, stone, nil, "Cancel")
+							return t.button(gtx, &f.cancel, stone, nil, lang.T("Cancel"))
 						}), gap(8),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							if !f.ready() {
@@ -392,35 +395,35 @@ func (f *instanceForm) general(gtx layout.Context) layout.Dimensions {
 	t := f.app.theme
 	return column(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			hint := "Name"
+			hint := lang.T("Name")
 			if f.version != "" {
 				hint = f.instanceName()
 			}
 			return row(gtx,
 				layout.Flexed(0.62, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.name, nil, hint) }),
 				gap(8),
-				layout.Flexed(0.38, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.group, nil, "Group") }))
+				layout.Flexed(0.38, func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &f.group, nil, lang.T("Group")) }))
 		}),
 		layout.Rigid(f.groupPicks),
 		gap(14),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			name := scene.All[f.scene].Name
+			name := lang.T(scene.All[f.scene].Name)
 			if f.picture != "" {
-				name = "Your picture"
+				name = lang.T("Your picture")
 			}
 			return row(gtx, layout.Flexed(1, t.strong(label, white, name)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.button(gtx, &f.own, stone, &iconPicture, "Picture or GIF")
+					return t.button(gtx, &f.own, stone, &iconPicture, lang.T("Picture or GIF"))
 				}), gap(6),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.button(gtx, &f.shuffle, stone, &iconDice, "Shuffle")
+					return t.button(gtx, &f.shuffle, stone, &iconDice, lang.T("Shuffle"))
 				}))
 		}),
 		gap(6),
 		layout.Rigid(f.worlds),
 		gap(14),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Flexed(1, t.strong(label, white, "Mod loader")),
+			return row(gtx, layout.Flexed(1, t.strong(label, white, lang.T("Mod loader"))),
 				layout.Rigid(t.strong(label, white, memoryTitle(f.mb))), gap(10),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.memory.layout(gtx, t, f.mb) }))
 		}),
@@ -432,15 +435,15 @@ func (f *instanceForm) general(gtx layout.Context) layout.Dimensions {
 					return t.menuButton(gtx, c, name, value)
 				})
 			}
-			parts := []layout.FlexChild{menu(&f.pickLoad, "Mod loader", f.loader.String())}
+			parts := []layout.FlexChild{menu(&f.pickLoad, lang.T("Mod loader"), f.loader.String())}
 			if f.loader != core.Vanilla && !launch.Fixed(f.loader) && f.version != "" {
-				number := "Recommended version"
+				number := lang.T("Recommended version")
 				if f.asking {
-					number = "Asking for versions"
+					number = lang.T("Asking for versions")
 				} else if f.number != "" {
-					number = "Version " + launch.ShortNumber(f.version, f.number)
+					number = lang.T("Version %s", launch.ShortNumber(f.version, f.number))
 				}
-				parts = append(parts, gap(8), menu(&f.pickNum, "Loader version", number))
+				parts = append(parts, gap(8), menu(&f.pickNum, lang.T("Loader version"), number))
 			}
 			return row(gtx, parts...)
 		}),
@@ -448,10 +451,10 @@ func (f *instanceForm) general(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return row(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return t.input(gtx, &f.filter, &iconSearch, "Find a Minecraft version")
+					return t.input(gtx, &f.filter, &iconSearch, lang.T("Find a Minecraft version"))
 				}), gap(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, "Show snapshots")
+					return t.checkbox(gtx, &f.snapshots, f.app.settings.Snapshots, lang.T("Show snapshots"))
 				}))
 		}),
 		gap(6),
@@ -467,14 +470,14 @@ func (f *instanceForm) groupPicks(gtx layout.Context) layout.Dimensions {
 	t := f.app.theme
 	return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
-		children := []layout.FlexChild{layout.Rigid(t.text(small, regular, mist, "Put it in")), gap(4)}
+		children := []layout.FlexChild{layout.Rigid(t.text(small, regular, mist, lang.T("Put it in"))), gap(4)}
 		for i, g := range f.groups {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				face, fg := pebble, mist
 				if strings.TrimSpace(f.group.Text()) == g {
 					face, fg = stone, white
 				}
-				return f.picks[i].block(gtx, "Group "+g, face, 2, 10, t.strong(14, fg, g))
+				return f.picks[i].block(gtx, lang.T("Group %s", g), face, 2, 10, t.strong(14, fg, g))
 			}))
 		}
 		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(4)}.Layout(gtx, children...)
@@ -514,13 +517,13 @@ func (f *instanceForm) versions(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints.Min = gtx.Constraints.Max
 	switch {
 	case len(f.manifest.Versions) == 0 && f.err != nil:
-		return t.message(gtx, "The version list did not load", f.err.Error(), func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &f.retry, stone, nil, "Try again")
+		return t.message(gtx, lang.T("The version list did not load"), f.err.Error(), func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &f.retry, stone, nil, lang.T("Try again"))
 		})
 	case len(f.manifest.Versions) == 0:
-		return t.message(gtx, "Loading versions", "Asking Mojang for the current list.", nil)
+		return t.message(gtx, lang.T("Loading versions"), lang.T("Asking Mojang for the current list."), nil)
 	case len(f.shown) == 0:
-		return t.message(gtx, "No version matches", "Check the number, or turn on snapshots to include test versions.", nil)
+		return t.message(gtx, lang.T("No version matches"), lang.T("Check the number, or turn on snapshots to include test versions."), nil)
 	}
 	return t.list(gtx, &f.list, len(f.shown), func(gtx layout.Context, i int) layout.Dimensions {
 		v := f.shown[i]
@@ -541,7 +544,7 @@ func (f *instanceForm) versions(gtx layout.Context) layout.Dimensions {
 				}
 				return row(gtx,
 					layout.Flexed(1, t.text(body, medium, white, v.ID)),
-					layout.Rigid(t.text(small, regular, fg, v.ReleaseTime.Format("2 Jan 2006"))))
+					layout.Rigid(t.text(small, regular, fg, lang.Date(v.ReleaseTime, "2 Jan 2006"))))
 			}))
 		})
 	})

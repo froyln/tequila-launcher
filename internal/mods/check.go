@@ -16,6 +16,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Problem is a reason why the game may not start, or go without a mod.
@@ -181,7 +182,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 			}
 		}
 		wrong := func(loader string) {
-			tell(name(i) + " is for " + loader + ", and this instance has " + in.Loader.String() + ".")
+			tell(lang.T("%s is for %s, and this instance has %s.", name(i), loader, in.Loader.String()))
 		}
 		if len(f.mods) == 0 {
 			// Those for servers have a description that was understood.
@@ -202,7 +203,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 				}
 			}
 			if len(twins) > 0 {
-				tell(fmt.Sprintf("%s is there more than once: %s. Keep only one of them.", name(i), listNames(append([]string{filepath.Base(list[i].File)}, twins...))))
+				tell(lang.T("%s is there more than once: %s. Keep only one of them.", name(i), listNames(append([]string{filepath.Base(list[i].File)}, twins...))))
 			}
 			// If another mod has the same ID or stands in for this one, as newer
 			// versions of Sodium do for Indium, Fabric loads one of the two and
@@ -213,7 +214,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 			}
 			if at := slices.IndexFunc(m.needs, func(n modNeed) bool { return n.id == "minecraft" }); at >= 0 {
 				if n := m.needs[at]; !n.breaks && n.fits(base["minecraft"]) == no {
-					tell(name(i) + " is not made for Minecraft " + in.GameVersion + ".")
+					tell(lang.T("%s is not made for Minecraft %s.", name(i), in.GameVersion))
 					continue // the rest would only repeat it
 				}
 			}
@@ -233,9 +234,9 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 						what = in.Loader.String()
 					}
 					if n.breaks {
-						tell(name(i) + " does not work with " + what + " " + version + ".")
+						tell(lang.T("%s does not work with %s %s.", name(i), what, version))
 					} else {
-						tell(fmt.Sprintf("%s needs %s %s, and this instance has %s.", name(i), what, readable(n.want), version))
+						tell(lang.T("%s needs %s %s, and this instance has %s.", name(i), what, readable(n.want), version))
 					}
 					continue
 				}
@@ -250,15 +251,15 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 				switch {
 				case len(have) > 0:
 					if !slices.ContainsFunc(have, func(c copy) bool { return n.fits(c.version) != no }) {
-						tell(fmt.Sprintf("%s needs %s %s, and %s is installed.", name(i), have[0].title(), readable(n.want), have[0].version))
+						tell(lang.T("%s needs %s %s, and %s is installed.", name(i), have[0].title(), readable(n.want), have[0].version))
 					}
 				case n.free:
 				case loaderIDs[n.id] != "":
 					wrong(loaderIDs[n.id])
 				case len(off[n.id]) > 0:
-					tell(name(i) + " needs " + name(off[n.id][0].file) + ", which is turned off.")
+					tell(lang.T("%s needs %s, which is turned off.", name(i), name(off[n.id][0].file)))
 				default:
-					tell(name(i) + " needs " + known(n.id) + ", which is not installed.")
+					tell(lang.T("%s needs %s, which is not installed.", name(i), known(n.id)))
 				}
 			}
 		}
@@ -292,7 +293,7 @@ func listNames(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return lang.T("%s and %s", strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
 }
 
 // ProblemsKey is the same for the same problems, whatever their order.

@@ -19,6 +19,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Missing is a file that the player has to download from a web page, as its
@@ -82,7 +83,7 @@ const (
 // packHosts are the only ones that packs from Modrinth may name.
 var packHosts = []string{"cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com"}
 
-var errPack = errors.New("this modpack is damaged or of an unknown kind")
+var errPack error = lang.Error("this modpack is damaged or of an unknown kind")
 
 // openedPack is a version of a modpack that has been read and checked.
 type openedPack struct {
@@ -156,7 +157,7 @@ func (o *openedPack) check(site string, p content.Project, v content.Version, j 
 		Files: map[string]string{}, Projects: map[string]string{}}
 	for _, f := range o.pack.Files {
 		if f.Path != "" && !allowed(f.Path) {
-			return fmt.Errorf("this modpack wants to write to %q, which is not allowed", f.Path)
+			return fmt.Errorf(lang.T("this modpack wants to write to %q, which is not allowed"), f.Path)
 		}
 		if f.File.URL == "" {
 			title := path.Base(f.Path)
@@ -171,7 +172,7 @@ func (o *openedPack) check(site string, p content.Project, v content.Version, j 
 			continue
 		}
 		if !strings.HasPrefix(f.File.URL, scheme) {
-			return fmt.Errorf("the address of %s is not safe", path.Base(f.Path))
+			return fmt.Errorf(lang.T("the address of %s is not safe"), path.Base(f.Path))
 		}
 		if _, twice := o.known[f.Path]; twice {
 			continue
@@ -305,7 +306,7 @@ func unpack(ctx context.Context, d core.Dir, z *zip.Reader, folder, game string,
 			continue
 		}
 		if !allowed(name) || !f.Mode().IsRegular() {
-			return fmt.Errorf("this modpack wants to write to %q, which is not allowed", name)
+			return fmt.Errorf(lang.T("this modpack wants to write to %q, which is not allowed"), name)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -344,10 +345,10 @@ func extract(f *zip.File, to string, left *int64) (sum string, err error) {
 	hash := sha1.New()
 	n, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(from, *left+1))
 	if err := errors.Join(err, out.Close()); err != nil {
-		return "", fmt.Errorf("%s cannot be unpacked: %w", path.Base(f.Name), err)
+		return "", fmt.Errorf(lang.T("%s cannot be unpacked: %w"), path.Base(f.Name), err)
 	}
 	if *left -= n; *left < 0 {
-		return "", errors.New("this modpack is too large")
+		return "", errors.New(lang.T("this modpack is too large"))
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
@@ -409,7 +410,7 @@ func readModrinth(ctx context.Context, r io.Reader, d Describer) (content.Pack, 
 			}
 		}
 		if file.File.URL == "" || len(file.File.SHA1) != 40 {
-			return p, fmt.Errorf("%s has no address that is allowed", path.Base(f.Path))
+			return p, fmt.Errorf(lang.T("%s has no address that is allowed"), path.Base(f.Path))
 		}
 		p.Files = append(p.Files, file)
 		hashes = append(hashes, file.File.SHA1)
@@ -474,7 +475,7 @@ func readCurseForge(ctx context.Context, r io.Reader, d Describer) (content.Pack
 		v, ok := found[ids[i]]
 		if !ok {
 			page := "https://www.curseforge.com/projects/" + strconv.Itoa(f.Project)
-			p.Files = append(p.Files, content.PackFile{Page: page, From: &content.Found{Project: content.Project{Title: "A file that is gone (project " + strconv.Itoa(f.Project) + ")"}}})
+			p.Files = append(p.Files, content.PackFile{Page: page, From: &content.Found{Project: content.Project{Title: lang.T("A file that is gone (project %s)", strconv.Itoa(f.Project))}}})
 			continue
 		}
 		file := content.PackFile{Path: "mods/" + v.Version.File.Name, File: v.Version.File, From: &v, Off: f.Required != nil && !*f.Required}

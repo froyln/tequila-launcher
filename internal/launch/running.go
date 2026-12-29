@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // lookEvery is how often a game that was found again is looked at.
@@ -47,7 +48,7 @@ func Running(d core.Dir, id string) (r *Process, missed time.Duration) {
 		return nil, 0
 	}
 	r = &Process{Since: since, process: p, done: make(chan struct{})}
-	r.log.add("Tequila was closed while this game was running. What the game has written is in the folder logs of the instance.")
+	r.log.add(lang.T("Tequila was closed while this game was running. What the game has written is in the folder logs of the instance."))
 	go func() {
 		for !ended(path) {
 			time.Sleep(lookEvery)

@@ -17,6 +17,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/curseforge"
 	"github.com/froyln/tequila-launcher/internal/ftb"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/modrinth"
 	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/mojang"
@@ -277,7 +278,7 @@ func (d *discover) update(gtx layout.Context, a *App) {
 		d.filters = !d.filters
 	}
 	if d.sortBy.Clicked(gtx) {
-		a.pickFrom(sortNames, int(d.order), func(i int) {
+		a.pickFrom(lang.All(sortNames...), int(d.order), func(i int) {
 			d.order = content.Sort(i)
 			d.restart(a)
 		})
@@ -326,7 +327,7 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 			names[i] = it.Name
 		}
 		if len(names) == 0 {
-			a.say("You have no instances yet.")
+			a.say(lang.T("You have no instances yet."))
 		} else {
 			a.pickFrom(names, -1, func(i int) {
 				d.fit(a, a.library.items[i])
@@ -336,7 +337,7 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 	}
 	if d.versionMenu.Clicked(gtx) {
 		games := slices.Clone(d.games)
-		a.pickFrom(append([]string{"Any version"}, games...), slices.Index(games, d.version)+1, func(i int) {
+		a.pickFrom(append([]string{lang.T("Any version")}, games...), slices.Index(games, d.version)+1, func(i int) {
 			d.version = ""
 			if i > 0 {
 				d.version = games[i-1]
@@ -345,7 +346,7 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 		})
 	}
 	if d.loaderFor.Clicked(gtx) {
-		ids, names := []string{""}, []string{"Any loader"}
+		ids, names := []string{""}, []string{lang.T("Any loader")}
 		for _, l := range core.Loaders {
 			if l != core.Vanilla && l == l.ModsFor() {
 				ids, names = append(ids, string(l)), append(names, l.String())
@@ -482,7 +483,7 @@ func (d *discover) installInto(a *App, v *content.Version) {
 		fit, names = append(fit, it), append(names, it.Name)
 	}
 	if len(fit) == 0 {
-		a.say("None of your instances can use this. Its versions show what it is made for.")
+		a.say(lang.T("None of your instances can use this. Its versions show what it is made for."))
 		return
 	}
 	a.pickFrom(names, -1, func(i int) {
@@ -501,7 +502,7 @@ func (a *App) pickWorld(it *instanceItem, do func(folder string)) {
 			case err != nil:
 				a.fail(sentence(err))
 			case len(worlds) == 0:
-				a.say(it.Name + " has no worlds yet. Data packs belong to one, so create it in the game first.")
+				a.say(lang.T("%s has no worlds yet. Data packs belong to one, so create it in the game first.", it.Name))
 			case len(worlds) == 1:
 				do(worlds[0].Folder)
 			default:
@@ -529,16 +530,16 @@ func (d *discover) jobKey(a *App) string {
 // installButton is the main thing to do with a project.
 func (d *discover) installButton(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
-	if text, busy := a.progress(gtx, d.jobKey(a), "Cancel"); busy {
+	if text, busy := a.progress(gtx, d.jobKey(a), lang.T("Cancel")); busy {
 		return t.button(gtx, &d.get, stone, &iconClose, text)
 	}
 	if d.kindNow(a) == content.Modpack && len(d.versions) == 0 {
-		return t.button(gtx.Disabled(), &d.get, stone, &iconGet, "Install") // until they are there
+		return t.button(gtx.Disabled(), &d.get, stone, &iconGet, lang.T("Install")) // until they are there
 	}
 	if d.kindNow(a) != content.DataPack && d.installed(a, d.project) != "" {
-		return t.button(gtx.Disabled(), &d.get, stone, &iconCheck, "Installed")
+		return t.button(gtx.Disabled(), &d.get, stone, &iconCheck, lang.T("Installed"))
 	}
-	return t.button(gtx, &d.get, gold, &iconGet, "Install")
+	return t.button(gtx, &d.get, gold, &iconGet, lang.T("Install"))
 }
 
 func (d *discover) categoryClick(c content.Category) *clickable {
@@ -552,7 +553,7 @@ func (d *discover) categoryClick(c content.Category) *clickable {
 func (d *discover) kindNames(a *App) []string {
 	var names []string
 	for _, k := range d.source(a).Kinds() {
-		names = append(names, kindNames[k])
+		names = append(names, lang.T(kindNames[k]))
 	}
 	return names
 }
@@ -614,19 +615,19 @@ func (d *discover) bar(gtx layout.Context, a *App, wide bool) layout.Dimensions 
 	menu := func(c *clickable, name, value string) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.menuButton(gtx, c, name, value) })
 	}
-	children := []layout.FlexChild{menu(&d.siteMenu, "Site", d.source(a).Name()), gap(8)}
+	children := []layout.FlexChild{menu(&d.siteMenu, lang.T("Site"), d.source(a).Name()), gap(8)}
 	if d.locked(a) {
 		return row(gtx, children...)
 	}
 	if !wide && len(names) > 1 {
-		children = append(children, menu(&d.kindMenu, "Show", names[d.kind.index]), gap(8))
+		children = append(children, menu(&d.kindMenu, lang.T("Show"), names[d.kind.index]), gap(8))
 	}
 	children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-		return t.input(gtx, &d.query, &iconSearch, "Search "+d.source(a).Name())
+		return t.input(gtx, &d.query, &iconSearch, lang.T("Search %s", d.source(a).Name()))
 	}))
 	if d.source(a).Filters() {
 		if wide {
-			name, face := "Filters", pebble
+			name, face := lang.T("Filters"), pebble
 			if n := d.narrowed(); n > 0 {
 				name += " (" + strconv.Itoa(n) + ")"
 			}
@@ -637,7 +638,7 @@ func (d *discover) bar(gtx layout.Context, a *App, wide bool) layout.Dimensions 
 				return t.button(gtx, &d.toggle, face, nil, name)
 			}))
 		}
-		children = append(children, gap(8), menu(&d.sortBy, "Sort", sortNames[d.order]))
+		children = append(children, gap(8), menu(&d.sortBy, lang.T("Sort"), lang.T(sortNames[d.order])))
 	}
 	return row(gtx, append(children, gap(12))...)
 }
@@ -658,7 +659,7 @@ func (d *discover) narrowed() int {
 func (t *theme) menuButton(gtx layout.Context, c *clickable, name, value string) layout.Dimensions {
 	full := gtx.Constraints.Min.X == gtx.Constraints.Max.X
 	title := name + ": " + value
-	if name == "Sort" {
+	if name == lang.T("Sort") {
 		value = title // or it would not be clear what the word means
 	}
 	return c.block(gtx, title, pebble, 8, 14, func(gtx layout.Context) layout.Dimensions {
@@ -676,8 +677,8 @@ func (d *discover) unlock(gtx layout.Context, a *App) layout.Dimensions {
 	if a.prefs.updateKey(gtx, a) {
 		a.saveSettings()
 	}
-	return a.theme.message(gtx, "CurseForge needs a key",
-		"It only answers programs that send a key. You get one for free by signing in on its page for developers. It stays on this computer.",
+	return a.theme.message(gtx, lang.T("CurseForge needs a key"),
+		lang.T("It only answers programs that send a key. You get one for free by signing in on its page for developers. It stays on this computer."),
 		func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return a.prefs.keyField(gtx, a.theme)
@@ -704,20 +705,20 @@ func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		return s
 	}
-	menu(&d.fits, "Fit one of my instances", "Choose")
-	menu(&d.versionMenu, "Minecraft", or(d.version, "Any version"))
+	menu(&d.fits, lang.T("Fit one of my instances"), lang.T("Choose"))
+	menu(&d.versionMenu, "Minecraft", or(d.version, lang.T("Any version")))
 	if usesLoader(d.kindNow(a)) {
-		name := "Any loader"
+		name := lang.T("Any loader")
 		if d.loader != "" {
 			name = core.Loader(d.loader).String()
 		}
-		menu(&d.loaderFor, "Mod loader", name)
+		menu(&d.loaderFor, lang.T("Mod loader"), name)
 	}
 	if d.narrowed() > 0 {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Bottom: 10, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return t.button(gtx, &d.reset, pebble, &iconClose, "Clear filters")
+				return t.button(gtx, &d.reset, pebble, &iconClose, lang.T("Clear filters"))
 			})
 		})
 	}
@@ -725,12 +726,12 @@ func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
 	for i, c := range d.groups[d.shelf(a)] {
 		if c.Group != group || i == 0 {
 			group = c.Group
-			name := or(group, "Categories")
+			name := lang.T(or(group, "Categories"))
 			rows = append(rows, pad(4, 0, t.strong(15, white, name)))
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
-			return t.checkbox(gtx, d.categoryClick(c), slices.Contains(d.wanted, c.ID), c.Name)
+			return t.checkbox(gtx, d.categoryClick(c), slices.Contains(d.wanted, c.ID), lang.T(c.Name))
 		})
 	}
 	return t.list(gtx, &d.filterList, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
@@ -738,15 +739,17 @@ func (d *discover) filterColumn(gtx layout.Context, a *App) layout.Dimensions {
 
 func (d *discover) results(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
-	retry := func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &d.retry, stone, nil, "Try again") }
+	retry := func(gtx layout.Context) layout.Dimensions {
+		return t.button(gtx, &d.retry, stone, nil, lang.T("Try again"))
+	}
 	if len(d.hits) == 0 {
 		switch {
 		case d.err != nil:
-			return t.message(gtx, "The search did not work", d.err.Error(), retry)
+			return t.message(gtx, lang.T("The search did not work"), d.err.Error(), retry)
 		case d.loading:
-			return t.message(gtx, "Searching "+d.source(a).Name(), "This usually takes a moment.", nil)
+			return t.message(gtx, lang.T("Searching %s", d.source(a).Name()), lang.T("This usually takes a moment."), nil)
 		}
-		return t.message(gtx, "Nothing found", "Check the spelling, or use fewer words and filters.", nil)
+		return t.message(gtx, lang.T("Nothing found"), lang.T("Check the spelling, or use fewer words and filters."), nil)
 	}
 	children := []layout.FlexChild{
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -856,7 +859,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 			fade(gtx, obsidian, image.Rectangle{Max: size}, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
 			gtx.Constraints = layout.Exact(size)
 			layout.NE.Layout(gtx, pad(10, 10, func(gtx layout.Context) layout.Dimensions {
-				return t.iconButton(gtx, &d.close, &iconClose, "Close details")
+				return t.iconButton(gtx, &d.close, &iconClose, lang.T("Close details"))
 			}))
 			return layout.Dimensions{Size: size}
 		}),
@@ -876,7 +879,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 								if p.Banner != "" {
 									return layout.Dimensions{} // it is on the picture
 								}
-								return t.iconButton(gtx, &d.close, &iconClose, "Close details")
+								return t.iconButton(gtx, &d.close, &iconClose, lang.T("Close details"))
 							}))
 					}),
 					gap(10),
@@ -890,13 +893,13 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 						}
 						if p.Page != "" {
 							children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return t.button(gtx, &d.page, stone, nil, "View page")
+								return t.button(gtx, &d.page, stone, nil, lang.T("View page"))
 							}))
 						}
 						return row(gtx, children...)
 					}),
 					gap(16),
-					layout.Rigid(t.strong(17, white, "Versions")),
+					layout.Rigid(t.strong(17, white, lang.T("Versions"))),
 					gap(4),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.versionRows(gtx, a) }),
 				)
@@ -919,19 +922,19 @@ func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	switch {
 	case d.versionsBusy:
-		return t.text(body, regular, mist, "Loading versions")(gtx)
+		return t.text(body, regular, mist, lang.T("Loading versions"))(gtx)
 	case d.versionsErr != nil:
 		return column(gtx,
 			layout.Rigid(t.lines(0, body, regular, blush, d.versionsErr.Error())), gap(10),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0
-				return t.button(gtx, &d.versionsRetry, stone, nil, "Try again")
+				return t.button(gtx, &d.versionsRetry, stone, nil, lang.T("Try again"))
 			}))
 	case len(d.versions) == 0:
 		if d.version != "" || d.loader != "" {
-			return t.lines(0, body, regular, mist, "No version fits your filters. Clear them to see all.")(gtx)
+			return t.lines(0, body, regular, mist, lang.T("No version fits your filters. Clear them to see all."))(gtx)
 		}
-		return t.lines(0, body, regular, mist, "This project has not published any versions.")(gtx)
+		return t.lines(0, body, regular, mist, lang.T("This project has not published any versions."))(gtx)
 	}
 	return t.list(gtx, &d.versionList, len(d.versions), func(gtx layout.Context, i int) layout.Dimensions {
 		v := d.versions[i]
@@ -950,7 +953,7 @@ func (d *discover) versionRows(gtx layout.Context, a *App) layout.Dimensions {
 					case d.kindNow(a) != content.DataPack && d.installed(a, d.project) == v.ID:
 						return pad(9, 9, iconCheck.layout(18, gold))(gtx)
 					}
-					return t.iconButton(gtx, d.getVersion(v.ID), &iconGet, "Install "+v.Name)
+					return t.iconButton(gtx, d.getVersion(v.ID), &iconGet, lang.T("Install %s", v.Name))
 				}), gap(12))
 		})(gtx)
 	})
@@ -971,21 +974,21 @@ func support(v content.Version) string {
 	} else {
 		slices.SortFunc(list, content.CompareGames)
 	}
-	games := "any version"
+	games := lang.T("any version")
 	switch n := len(list); {
 	case n == 1:
 		games = list[0]
 	case n > 1:
-		games = list[0] + " to " + list[n-1]
+		games = lang.T("%s to %s", list[0], list[n-1])
 	}
 	if len(loaders) == 0 {
 		return "Minecraft " + games
 	}
-	return strings.Join(loaders, ", ") + " for " + games
+	return lang.T("%s for %s", strings.Join(loaders, ", "), games)
 }
 
 func release(v content.Version) string {
-	s := v.Published.Local().Format("2 Jan 2006")
+	s := lang.Date(v.Published.Local(), "2 Jan 2006")
 	if v.File.Size > 0 {
 		s += ", " + megabytes(v.File.Size)
 	}
@@ -999,7 +1002,7 @@ func credit(author string) string {
 	if author == "" {
 		return ""
 	}
-	return "by " + author
+	return lang.T("by %s", author)
 }
 
 func count(n int) string {

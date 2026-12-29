@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -85,7 +86,7 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 			}
 		}
 		if from.URL == "" {
-			return "", fmt.Errorf("Mojang has no Java for this version of Minecraft on %s %s", runtime.GOOS, runtime.GOARCH)
+			return "", fmt.Errorf(lang.T("Mojang has no Java for this version of Minecraft on %s %s"), runtime.GOOS, runtime.GOARCH)
 		}
 		// Files of another release can have the same size and would be kept. Java
 		// does not start with a mixture.
@@ -122,7 +123,7 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 			links[to] = f.Target
 		}
 	}
-	if err := fetch(ctx, p, "Downloading Java", files); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading Java"), files); err != nil {
 		return "", err
 	}
 	for at, target := range links {
@@ -135,7 +136,7 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 	}
 	program := javaProgram(home)
 	if _, err := os.Stat(program); err != nil {
-		return "", errors.New("the Java that Mojang sent has no program in it")
+		return "", errors.New(lang.T("the Java that Mojang sent has no program in it"))
 	}
 	return program, nil
 }

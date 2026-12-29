@@ -18,6 +18,8 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Colours. The worlds behind the interface bring most of the colour, so the
@@ -106,6 +108,19 @@ type theme struct {
 	covered bool
 }
 
+// face is the font for text. Chinese and Japanese share many characters but
+// draw them differently, so the right ones have to be asked for by name.
+func face(w font.Weight) font.Font {
+	f := font.Font{Typeface: "Barlow", Weight: w}
+	switch lang.Code() {
+	case "zh":
+		f.Typeface = "Barlow, Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC, Microsoft YaHei, PingFang SC"
+	case "ja":
+		f.Typeface = "Barlow, Noto Sans CJK JP, Noto Sans JP, Source Han Sans JP, Yu Gothic UI, Meiryo, Hiragino Sans"
+	}
+	return f
+}
+
 func newTheme() (*theme, error) {
 	var faces []font.FontFace
 	for _, name := range []string{"Barlow-Regular", "Barlow-Medium"} {
@@ -156,7 +171,7 @@ func (t *theme) lines(n int, size unit.Sp, w font.Weight, c color.NRGBA, s strin
 		s := plain(s)
 		t.need(s)
 		l := widget.Label{MaxLines: n, LineHeightScale: 1.3}
-		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: w}, size, s, brush(gtx, c))
+		return l.Layout(gtx, t.shaper, face(w), size, s, brush(gtx, c))
 	}
 }
 
@@ -171,7 +186,7 @@ func (t *theme) strongs(to text.Alignment, n int, size unit.Sp, c color.NRGBA, s
 		s := plain(s)
 		t.need(s)
 		l := widget.Label{Alignment: to, MaxLines: n, LineHeightScale: 1.2}
-		return l.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow", Weight: medium}, size, s, brush(gtx, c))
+		return l.Layout(gtx, t.shaper, face(medium), size, s, brush(gtx, c))
 	}
 }
 

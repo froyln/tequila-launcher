@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Shot is a screenshot taken in an instance.
@@ -125,12 +127,12 @@ func (d Dir) ClearCache() error { return os.RemoveAll(d.Cache()) }
 func (d Dir) TrashFile(path string) error {
 	rel, err := filepath.Rel(string(d), path)
 	if err != nil || !filepath.IsLocal(rel) {
-		return fmt.Errorf("%s is not in the launcher's data folder", path)
+		return fmt.Errorf(lang.T("%s is not in the launcher's data folder"), path)
 	}
 	if info, err := os.Lstat(path); err != nil {
 		return err
 	} else if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a file", path)
+		return fmt.Errorf(lang.T("%s is not a file"), path)
 	}
 	_, err = d.toTrash(path)
 	return err

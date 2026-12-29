@@ -24,6 +24,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/crafty"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/skin"
 )
@@ -117,7 +118,7 @@ func (s *skins) reload(a *App) {
 		files, err := a.dir.ListSkins()
 		return func() {
 			if err != nil {
-				a.fail("Your skins could not be listed. " + err.Error())
+				a.fail(lang.T("Your skins could not be listed. %s", err.Error()))
 				return
 			}
 			items := make([]*lookItem, len(files))
@@ -202,7 +203,7 @@ func (s *skins) chooseCape(a *App, it *lookItem) {
 			}
 			if s.worn = c; err != nil {
 				s.cape = nil
-				a.fail("The cape could not be shown: " + err.Error() + ".")
+				a.fail(lang.T("The cape could not be shown: %s.", err.Error()))
 			}
 			s.dress()
 		}
@@ -238,7 +239,7 @@ func (s *skins) save(a *App, name string, load func() ([]byte, error), done func
 				return
 			}
 			if err != nil {
-				a.fail("The skin was not added: " + err.Error() + ".")
+				a.fail(lang.T("The skin was not added: %s.", err.Error()))
 				return
 			}
 			it := s.saved(file)
@@ -254,7 +255,7 @@ func (s *skins) save(a *App, name string, load func() ([]byte, error), done func
 // lookUp asks which skins and capes a player has worn.
 func (s *skins) lookUp(a *App, player string) {
 	if !mojang.ValidName(player) {
-		a.fail("A player name has up to 16 letters, digits and underscores.")
+		a.fail(lang.T("A player name has up to 16 letters, digits and underscores."))
 		return
 	}
 	s.busy, s.pastErr, s.pastNote = true, nil, ""
@@ -270,7 +271,7 @@ func (s *skins) lookUp(a *App, player string) {
 		<-done
 		var past, capes []*lookItem
 		if nowErr == nil {
-			past = append(past, &lookItem{name: player, note: "Worn now", data: now})
+			past = append(past, &lookItem{name: player, note: lang.T("Worn now"), data: now})
 		}
 		for _, t := range h.Skins {
 			if _, err := skin.Decode(t.PNG); err != nil || nowErr == nil && bytes.Equal(t.PNG, now) {
@@ -278,7 +279,7 @@ func (s *skins) lookUp(a *App, player string) {
 			}
 			it := &lookItem{name: player, data: t.PNG}
 			if !t.Since.IsZero() {
-				it.note = "Since " + t.Since.Local().Format("2 Jan 2006")
+				it.note = lang.T("Since %s", lang.Date(t.Since.Local(), "2 Jan 2006"))
 			}
 			past = append(past, it)
 		}
@@ -295,7 +296,7 @@ func (s *skins) lookUp(a *App, player string) {
 				s.pastErr = nowErr
 				return
 			case err != nil:
-				s.pastNote = "Only the current skin: " + err.Error()
+				s.pastNote = lang.T("Only the current skin: %s", err.Error())
 			}
 			if a.settings.Player != player {
 				a.settings.Player = player
@@ -390,17 +391,17 @@ func (s *skins) updateSkin(gtx layout.Context, a *App) {
 			if use {
 				wear(it)
 			}
-			a.say("Added " + mine.name + " to your skins.")
+			a.say(lang.T("Added %s to your skins.", mine.name))
 		})
 	}
 	if s.folder.Clicked(gtx) {
 		a.open(a.dir.Skins())
 	}
 	if s.trash.Clicked(gtx) && it.file != "" {
-		a.ask("Move "+it.name+" to the trash?", "You can put it back from the trash, which is in Settings under Files.",
-			"Keep it", "Move to trash", func() {
+		a.ask(lang.T("Move %s to the trash?", it.name), lang.T("You can put it back from the trash, which is in Settings under Files."),
+			lang.T("Keep it"), lang.T("Move to trash"), func() {
 				if err := a.dir.TrashFile(filepath.Join(a.dir.Skins(), it.file)); err != nil {
-					a.fail("Could not move the skin to the trash. " + err.Error())
+					a.fail(lang.T("Could not move the skin to the trash. %s", err.Error()))
 					return
 				}
 				if a.settings.Skin == it.file {
@@ -425,7 +426,7 @@ func (s *skins) updateCape(gtx layout.Context, a *App) {
 	if it.file == "" {
 		file, err := a.dir.AddCape(it.name, it.data)
 		if err != nil {
-			a.fail("The cape could not be saved. " + err.Error())
+			a.fail(lang.T("The cape could not be saved. %s", err.Error()))
 			return
 		}
 		it.file = file
@@ -456,13 +457,13 @@ func (s *skins) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				children := []layout.FlexChild{
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return s.tab.layout(gtx, t, "My skins", "From a player", "Capes")
+						return s.tab.layout(gtx, t, lang.T("My skins"), lang.T("From a player"), lang.T("Capes"))
 					}),
 					layout.Flexed(1, layout.Spacer{}.Layout),
 				}
 				if s.tab.index == tabMine && len(s.items) > 0 {
 					children = append(children, layout.Rigid(func(layout.Context) layout.Dimensions {
-						return t.button(shrinkTo(ready), &s.add, gold, &iconPlus, "Add a skin")
+						return t.button(shrinkTo(ready), &s.add, gold, &iconPlus, lang.T("Add a skin"))
 					}))
 				}
 				return row(gtx, append(children, gap(12))...)
@@ -477,16 +478,16 @@ func (s *skins) layout(gtx layout.Context, a *App) layout.Dimensions {
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return row(gtx,
 								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-									return t.input(gtx, &s.player, &iconPlayer, "Your player name, or someone else's")
+									return t.input(gtx, &s.player, &iconPlayer, lang.T("Your player name, or someone else's"))
 								}),
 								gap(8),
 								layout.Rigid(func(layout.Context) layout.Dimensions {
-									return t.button(shrinkTo(ready), &s.get, stone, nil, "Look up")
+									return t.button(shrinkTo(ready), &s.get, stone, nil, lang.T("Look up"))
 								}),
 								gap(12))
 						}),
 						gap(6),
-						layout.Rigid(t.text(small, medium, mist, "Asks Mojang and crafty.gg, which remembers what players have worn.")))
+						layout.Rigid(t.text(small, medium, mist, lang.T("Asks Mojang and crafty.gg, which remembers what players have worn."))))
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return s.shelves(gtx, a) }))
@@ -523,8 +524,8 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 		if len(s.items) == 0 {
-			return t.message(gtx, "No skins yet", "Add a skin file from your computer, or look up a player to copy theirs.", func(gtx layout.Context) layout.Dimensions {
-				return t.button(gtx, &s.first, gold, &iconPlus, "Choose a file")
+			return t.message(gtx, lang.T("No skins yet"), lang.T("Add a skin file from your computer, or look up a player to copy theirs."), func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &s.first, gold, &iconPlus, lang.T("Choose a file"))
 			})
 		}
 		var recent, rest []*lookItem
@@ -538,26 +539,26 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 				rest = append(rest, it)
 			}
 		}
-		tiles("Used recently", recent)
-		tiles("Other skins", rest)
+		tiles(lang.T("Used recently"), recent)
+		tiles(lang.T("Other skins"), rest)
 	case tabPlayer:
 		switch {
 		case s.busy:
-			return t.message(gtx, "Looking", "This usually takes a moment.", nil)
+			return t.message(gtx, lang.T("Looking"), lang.T("This usually takes a moment."), nil)
 		case s.pastErr != nil:
-			return t.message(gtx, "Nothing found for "+s.who, s.pastErr.Error(), nil)
+			return t.message(gtx, lang.T("Nothing found for %s", s.who), s.pastErr.Error(), nil)
 		case s.who == "":
-			return t.message(gtx, "Whose skins?", "Type your player name to see the skins you wore before. Nothing is saved until you choose to.", nil)
+			return t.message(gtx, lang.T("Whose skins?"), lang.T("Type your player name to see the skins you wore before. Nothing is saved until you choose to."), nil)
 		}
-		name := "Worn by " + s.who
+		name := lang.T("Worn by %s", s.who)
 		if s.pastNote != "" {
 			name = s.pastNote
 		}
 		tiles(name, s.past)
 	case tabCapes:
-		sh := shelf{name: "Capes", cells: []layout.Widget{func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, nil) }}}
+		sh := shelf{name: lang.T("Capes"), cells: []layout.Widget{func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, nil) }}}
 		if s.who != "" && len(s.capes) > 0 {
-			sh.name = "Capes of " + s.who
+			sh.name = lang.T("Capes of %s", s.who)
 		}
 		for _, it := range s.capeList() {
 			sh.cells = append(sh.cells, func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, it) })
@@ -592,7 +593,7 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 func (s *skins) tile(gtx layout.Context, a *App, it *lookItem) layout.Dimensions {
 	note, c := it.note, mist
 	if it.file != "" && it.file == a.settings.Skin {
-		note, c = "In use", gold
+		note, c = lang.T("In use"), gold
 	}
 	return a.lookTile(gtx, &it.click, it == s.selected, it.name, a.theme.text(small, medium, c, note), 1.5, func(gtx layout.Context, size image.Point) {
 		p := a.local.get(s.key(it), false, func() (image.Image, error) {
@@ -613,13 +614,13 @@ func (s *skins) tile(gtx layout.Context, a *App, it *lookItem) layout.Dimensions
 }
 
 func (s *skins) capeTile(gtx layout.Context, a *App, it *lookItem) layout.Dimensions {
-	click, name, file := &s.noCape, "No cape", ""
+	click, name, file := &s.noCape, lang.T("No cape"), ""
 	if it != nil {
 		click, name, file = &it.click, it.name, it.file
 	}
 	note := ""
 	if file == a.settings.Cape && (it == nil || file != "") {
-		note = "In use"
+		note = lang.T("In use")
 	}
 	return a.lookTile(gtx, click, it == s.cape, name, a.theme.text(small, medium, gold, note), 1.2, func(gtx layout.Context, size image.Point) {
 		if it == nil {
@@ -680,7 +681,7 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	gtx.Constraints = layout.Exact(size)
 	s.player3D(gtx, image.Pt(size.X, size.Y-gtx.Dp(224)))
 
-	name, about, button, can := "No cape", "", "Use this cape", true
+	name, about, button, can := lang.T("No cape"), "", lang.T("Use this cape"), true
 	var rows []layout.FlexChild
 	link := func(c *clickable, name string, ic *icon) {
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -688,33 +689,33 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		}))
 	}
 	if s.tab.index == tabCapes {
-		about = "Your account can only wear capes it has been given."
+		about = lang.T("Your account can only wear capes it has been given.")
 		file := ""
 		if s.cape != nil {
 			name, about, file = s.cape.name, s.cape.note, s.cape.file
 		} else {
-			button = "Wear no cape"
+			button = lang.T("Wear no cape")
 		}
 		can = file != a.settings.Cape || s.cape != nil && file == ""
 	} else {
 		it := s.selected
-		name, about, button = it.name, "Classic arms", "Use this skin"
+		name, about, button = it.name, lang.T("Classic arms"), lang.T("Use this skin")
 		if s.base != nil && s.base.Slim {
-			about = "Slim arms"
+			about = lang.T("Slim arms")
 		}
 		can = it.file == "" || it.file != a.settings.Skin
 		if it.file == "" {
-			link(&s.keep, "Save to my skins", &iconPlus)
+			link(&s.keep, lang.T("Save to my skins"), &iconPlus)
 		} else {
-			link(&s.folder, "Open folder", &iconFolder)
-			link(&s.trash, "Move to trash", &iconTrash)
+			link(&s.folder, lang.T("Open folder"), &iconFolder)
+			link(&s.trash, lang.T("Move to trash"), &iconTrash)
 		}
 		if s.err != nil {
-			about, button, can = s.err.Error(), "Not usable", false
+			about, button, can = s.err.Error(), lang.T("Not usable"), false
 		}
 	}
-	if !can && button != "Not usable" {
-		button = "In use"
+	if !can && button != lang.T("Not usable") {
+		button = lang.T("In use")
 	}
 	layout.S.Layout(gtx, pad(14, 14, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx, append([]layout.FlexChild{
@@ -728,7 +729,7 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 				return t.button(gtx, &s.use, gold, nil, button)
 			}),
 			gap(8),
-			layout.Rigid(t.lines(2, small, medium, mist, "The game will show it once you can sign in here.")),
+			layout.Rigid(t.lines(2, small, medium, mist, lang.T("The game will show it once you can sign in here."))),
 			gap(8),
 		}, rows...)...)
 	}))
@@ -772,5 +773,5 @@ func (s *skins) player3D(gtx layout.Context, size image.Point) {
 		s.img = paint.NewImageOp(s.model.Render(float64(yaw)*math.Pi/180, want.size.X, want.size.Y, want.smooth))
 	}
 	cover(gtx, s.img, size)
-	semantic.LabelOp("Player, drag to turn").Add(gtx.Ops)
+	semantic.LabelOp(lang.T("Player, drag to turn")).Add(gtx.Ops)
 }

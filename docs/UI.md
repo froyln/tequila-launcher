@@ -123,7 +123,7 @@ The aim is a calm screen. The pictures bring colour and detail, so everything el
 | `gold` | `#FFBE3B` | The main action and the current selection, nothing else. The user can choose another colour for it (`accents`) |
 | `brick`, `blush` | `#B93A34`, `#FFA79C` | Destructive buttons, errors |
 
-**Type.** Barlow, medium for names and buttons (`strong`), regular for reading (`lines`). It is embedded. Characters it lacks fall back to system fonts.
+**Type.** Barlow, medium for names and buttons (`strong`), regular for reading (`lines`). It is embedded. Characters it lacks fall back to system fonts. Texts are in five languages, so leave room: Spanish and Portuguese are about a quarter longer than English, and Chinese and Japanese lines are higher.
 
 On a plain background `lift` makes these surfaces lighter, because no picture sets the cards apart there.
 

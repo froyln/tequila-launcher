@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -34,7 +35,7 @@ func installLoader(ctx context.Context, d core.Dir, in core.Instance, s setup, p
 	}
 	number := in.LoaderVersion
 	if number == "" {
-		p.Begin("Choosing the version of "+in.Loader.String(), 0)
+		p.Begin(lang.T("Choosing the version of %s", in.Loader.String()), 0)
 		var err error
 		if _, number, err = LoaderVersions(ctx, in.Loader, in.GameVersion); err != nil {
 			return version{}, "", err
@@ -211,7 +212,7 @@ func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []str
 		}
 	}
 	if best = highest(list); best == "" {
-		return nil, "", fmt.Errorf("there is no %s for Minecraft %s yet. Choose another version or mod loader", l, game)
+		return nil, "", fmt.Errorf(lang.T("there is no %s for Minecraft %s yet. Choose another version or mod loader"), l, game)
 	}
 	return list, best, nil
 }

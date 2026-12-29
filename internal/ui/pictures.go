@@ -21,6 +21,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/scene"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
@@ -147,7 +148,7 @@ func download(url string, size image.Point) (image.Image, error) {
 		return nil, err
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxPictureSide || cfg.Height > maxPictureSide {
-		return nil, errors.New("the picture has an unreasonable size")
+		return nil, errors.New(lang.T("the picture has an unreasonable size"))
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -218,10 +219,10 @@ const maxOwnBytes = 32 << 20
 func checkPicture(data []byte) (string, error) {
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return "", errors.New("this is not a PNG, JPEG, WebP or GIF picture")
+		return "", errors.New(lang.T("this is not a PNG, JPEG, WebP or GIF picture"))
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 {
-		return "", errors.New("the picture has more than 8192 pixels on a side")
+		return "", errors.New(lang.T("the picture has more than 8192 pixels on a side"))
 	}
 	if kind == "gif" {
 		return ".gif", checkGIF(data, cfg.Width, cfg.Height)
@@ -248,7 +249,7 @@ func (a *App) pickPicture(done func(file string)) {
 				return "", err
 			}
 			if len(data) > maxOwnBytes {
-				return "", errors.New("the file is larger than 32 MB")
+				return "", errors.New(lang.T("the file is larger than 32 MB"))
 			}
 			ext, err := checkPicture(data)
 			if err != nil {
@@ -262,7 +263,7 @@ func (a *App) pickPicture(done func(file string)) {
 			case err == nil:
 				done(file)
 			case !errors.Is(err, explorer.ErrUserDecline):
-				a.fail("The picture was not added: " + err.Error() + ".")
+				a.fail(lang.T("The picture was not added: %s.", err.Error()))
 			}
 		}
 	})

@@ -12,6 +12,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/migrate"
 	"github.com/froyln/tequila-launcher/internal/modrinth"
 )
@@ -102,7 +103,7 @@ func (p *imports) pickFolder(a *App) {
 			case err != nil:
 				a.fail(sentence(err))
 			case !found:
-				a.fail("No instances of Prism Launcher, MultiMC or the Modrinth App are in that folder.")
+				a.fail(lang.T("No instances of Prism Launcher, MultiMC or the Modrinth App are in that folder."))
 			default:
 				p.places = append([]string{dir}, p.places...)
 				p.reload(a)
@@ -139,8 +140,8 @@ func (p *imports) update(gtx layout.Context, a *App) {
 			a.importAll(list)
 			return
 		}
-		a.offer("Not everything in "+listed(lacking)+" will work", "Tequila cannot start what is noted below the name yet, so mods that need it will not load. Worlds that use such mods can lose blocks and items if you open them. The originals stay as they are.",
-			"Go back", nil, "Import anyway", func() { a.importAll(list) })
+		a.offer(lang.T("Not everything in %s will work", listed(lacking)), lang.T("Tequila cannot start what is noted below the name yet, so mods that need it will not load. Worlds that use such mods can lose blocks and items if you open them. The originals stay as they are."),
+			lang.T("Go back"), nil, lang.T("Import anyway"), func() { a.importAll(list) })
 	}
 }
 
@@ -148,10 +149,10 @@ func (p *imports) update(gtx layout.Context, a *App) {
 func (a *App) importAll(list []*oldInstance) {
 	key := " import"
 	if a.jobs[key] != nil {
-		a.say("An import is under way. Wait until it is done.")
+		a.say(lang.T("An import is under way. Wait until it is done."))
 		return
 	}
-	title := plural(len(list), "instance")
+	title := lang.Plural(len(list), "instance")
 	if len(list) == 1 {
 		title = list[0].In.Name
 	}
@@ -191,7 +192,7 @@ func (a *App) importAll(list []*oldInstance) {
 			case len(errs) > 0:
 				a.fail(strings.Join(errs[:min(len(errs), 3)], "\n"))
 			case !stopped:
-				a.say("Imported " + title + ". The first start downloads what Minecraft needs.")
+				a.say(lang.T("Imported %s. The first start downloads what Minecraft needs.", title))
 			}
 		}
 	})
@@ -206,20 +207,20 @@ func (p *imports) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &p.back, &iconBack, "Back to instances")
+						return t.iconButton(gtx, &p.back, &iconBack, lang.T("Back to instances"))
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return column(gtx, layout.Rigid(t.strong(heading, white, "Import instances")),
-							layout.Rigid(t.text(small, medium, mist, "They are copied, and the originals stay as they are. Close Minecraft first.")))
+						return column(gtx, layout.Rigid(t.strong(heading, white, lang.T("Import instances"))),
+							layout.Rigid(t.text(small, medium, mist, lang.T("They are copied, and the originals stay as they are. Close Minecraft first."))))
 					}), gap(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.button(gtx, &p.other, stone, &iconFolder, "Another folder")
+						return t.button(gtx, &p.other, stone, &iconFolder, lang.T("Another folder"))
 					}), gap(8),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if n == 0 {
-							return t.button(gtx.Disabled(), &p.submit, stone, &iconGet, "Import")
+							return t.button(gtx.Disabled(), &p.submit, stone, &iconGet, lang.T("Import"))
 						}
-						return t.button(gtx, &p.submit, gold, &iconGet, "Import "+plural(n, "instance"))
+						return t.button(gtx, &p.submit, gold, &iconGet, lang.T("Import %s", lang.Plural(n, "instance")))
 					}))
 			}), gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -227,7 +228,7 @@ func (p *imports) layout(gtx layout.Context, a *App) layout.Dimensions {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return t.input(gtx, &p.search, &iconSearch, "Search instances")
+					return t.input(gtx, &p.search, &iconSearch, lang.T("Search instances"))
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -236,9 +237,9 @@ func (p *imports) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !p.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case len(p.list) == 0:
-					return t.message(gtx, "No other launcher found", "There are no instances where Prism Launcher, MultiMC and the Modrinth App usually keep them. Choose the folder of the launcher, or of one instance.", nil)
+					return t.message(gtx, lang.T("No other launcher found"), lang.T("There are no instances where Prism Launcher, MultiMC and the Modrinth App usually keep them. Choose the folder of the launcher, or of one instance."), nil)
 				case len(list) == 0:
-					return t.message(gtx, "Nothing found", "No instance has that name, launcher or version.", nil)
+					return t.message(gtx, lang.T("Nothing found"), lang.T("No instance has that name, launcher or version."), nil)
 				}
 				return t.list(gtx, &p.scroll, len(list), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.line(gtx, a, list[i]) })
@@ -254,7 +255,7 @@ func (p *imports) line(gtx layout.Context, a *App, it *oldInstance) layout.Dimen
 		detail = it.Launcher + ", " + detail
 	}
 	if line := playTime(it.In, gtx.Now); line != "" {
-		detail += ", " + strings.ToLower(line[:1]) + line[1:]
+		detail += ", " + lang.Lower(line)
 	}
 	size := ""
 	if it.size >= 0 {
@@ -263,12 +264,12 @@ func (p *imports) line(gtx layout.Context, a *App, it *oldInstance) layout.Dimen
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) }, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
 		return row(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.tick(gtx, &it.click, it.chosen, "Import "+it.In.Name)
+				return t.tick(gtx, &it.click, it.chosen, lang.T("Import %s", it.In.Name))
 			}), gap(12),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				children := []layout.FlexChild{layout.Rigid(t.strong(label, white, it.In.Name)), layout.Rigid(t.text(small, regular, mist, detail))}
 				if len(it.Lacks) > 0 {
-					children = append(children, layout.Rigid(t.text(small, regular, blush, "Uses "+listed(it.Lacks)+", which Tequila cannot start yet")))
+					children = append(children, layout.Rigid(t.text(small, regular, blush, lang.T("Uses %s, which Tequila cannot start yet", listed(it.Lacks)))))
 				}
 				return column(gtx, children...)
 			}), gap(12),

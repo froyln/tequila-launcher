@@ -14,6 +14,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // PackFile is a modpack that the player has as a file.
@@ -42,7 +43,7 @@ func ReadPackFile(name string) (PackFile, error) {
 		case f.Name == "manifest.json" && p.Site == "":
 			p.Site = "CurseForge"
 		case base == "mmc-pack.json" && strings.Count(dir, "/") < 2:
-			return p, errors.New("this is an instance from Prism Launcher or MultiMC. Export it there as a Modrinth or CurseForge pack, and choose that file")
+			return p, errors.New(lang.T("this is an instance from Prism Launcher or MultiMC. Export it there as a Modrinth or CurseForge pack, and choose that file"))
 		}
 	}
 	if p.Pack, _, err = readPack(context.Background(), &z.Reader, nil); err != nil {
@@ -74,7 +75,7 @@ func InstallPackFile(ctx context.Context, d core.Dir, sources []content.Source, 
 	}
 	z, err := zip.OpenReader(file.path)
 	if err != nil {
-		return core.Instance{}, nil, fmt.Errorf("the file cannot be read any more: %w", err)
+		return core.Instance{}, nil, fmt.Errorf(lang.T("the file cannot be read any more: %w"), err)
 	}
 	defer z.Close()
 	o := &openedPack{archive: &z.Reader}

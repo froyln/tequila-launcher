@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Skin is a decoded skin in the current 64 by 64 layout.
@@ -28,10 +30,10 @@ func Decode(data []byte) (*Skin, error) {
 	// The size is checked before anything is unpacked.
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, errors.New("this is not a PNG picture")
+		return nil, errors.New(lang.T("this is not a PNG picture"))
 	}
 	if cfg.Width != 64 || cfg.Height != 64 && cfg.Height != 32 {
-		return nil, errors.New("a skin must be 64 by 64 pixels, or 64 by 32 for the old kind")
+		return nil, errors.New(lang.T("a skin must be 64 by 64 pixels, or 64 by 32 for the old kind"))
 	}
 	src, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -60,10 +62,10 @@ type Cape struct{ tex *image.NRGBA }
 func DecodeCape(data []byte) (*Cape, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, errors.New("this is not a PNG picture")
+		return nil, errors.New(lang.T("this is not a PNG picture"))
 	}
 	if cfg.Width != 2*cfg.Height || cfg.Width%64 != 0 || cfg.Width > 1024 {
-		return nil, errors.New("a cape must be 64 by 32 pixels")
+		return nil, errors.New(lang.T("a cape must be 64 by 32 pixels"))
 	}
 	src, err := png.Decode(bytes.NewReader(data))
 	if err != nil {

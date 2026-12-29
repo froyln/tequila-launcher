@@ -66,6 +66,7 @@ Three things keep memory low beyond that:
 | `internal/crafty` | Built | Skins and capes a player has worn, from crafty.gg |
 | `internal/scene` | Built | Paints the block world that pictures each instance |
 | `internal/skin` | Built | Checks skin files and draws the player wearing one, with a cape |
+| `internal/lang` | Built | The texts in other languages |
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
@@ -302,6 +303,14 @@ Mods rewrite their own settings files when the game runs. Such a file counts as 
 ### Skins and capes of players
 
 Mojang gives only the current skin of a player. Earlier ones come from the public API of [crafty.gg](https://crafty.gg), which also names capes. Sites that refuse programs, such as NameMC, are not used. If crafty.gg does not answer, the current skin is still shown.
+
+## Languages
+
+The English text in the code is what a translation is looked up by, so the code stays readable and English needs no file. `lang.T` looks a text up; with values it is a format like that of `fmt.Sprintf`. `lang.Plural` and `lang.Date` are for numbers and dates, and `lang.Error` is for errors that are made before the language is known. The translations are in `internal/lang/<code>.json`, and only those of the language in use are in memory. Without a choice in the settings the language is that of the system.
+
+Not translated are names, what authors wrote about their mods, and values in files: `core.Settings` keeps the English identifiers.
+
+`go test ./internal/lang` fails when a language lacks a text, has one that nothing uses, or puts in other values. Where the order of the values differs, write `%[2]s` and `%[1]s`. To add a language, add its code and own name to `lang.Languages` and a file with all texts; `TEQUILA_TEXTS=texts.json go test ./internal/lang` writes the list of them. Chinese and Japanese use fonts of the system, asked for by name in `ui/theme.go`, because they draw the same characters differently.
 
 ## Sign-in
 

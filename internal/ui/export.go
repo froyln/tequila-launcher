@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/modrinth"
 	"github.com/froyln/tequila-launcher/internal/mods"
@@ -39,14 +39,14 @@ type exportPart struct {
 
 func (a *App) openExport(it *instanceItem) {
 	if a.active(it.ID) != nil { // its files could be half saved
-		a.say(it.Name + " is in use. Stop it first.")
+		a.say(lang.T("%s is in use. Stop it first.", it.Name))
 		return
 	}
 	if a.occupied(&it.Instance) {
 		return
 	}
 	if !mods.CanExport(it.Loader) {
-		a.offer(it.Name+" cannot become a modpack", "Modpacks can name Fabric, Forge, NeoForge and Quilt, but not "+it.Loader.String()+". Whoever installs it would get a game without its mods.", "Close", nil, "Open its folder", func() { a.open(a.dir.GameDir(it.ID)) })
+		a.offer(lang.T("%s cannot become a modpack", it.Name), lang.T("Modpacks can name Fabric, Forge, NeoForge and Quilt, but not %s. Whoever installs it would get a game without its mods.", it.Loader.String()), lang.T("Close"), nil, lang.T("Open its folder"), func() { a.open(a.dir.GameDir(it.ID)) })
 		return
 	}
 	p := &exports{it: it}
@@ -58,7 +58,7 @@ func (a *App) openExport(it *instanceItem) {
 		list, err := mods.Parts(a.dir, it.ID)
 		return func() {
 			if err != nil {
-				a.fail("The files of " + it.Name + " could not be read. " + sentence(err))
+				a.fail(lang.T("The files of %s could not be read. %s", it.Name, sentence(err)))
 			}
 			for _, part := range list {
 				p.parts = append(p.parts, &exportPart{Part: part, chosen: part.Shared()})
@@ -127,11 +127,11 @@ func (p *exports) save(a *App, e mods.Export) {
 			case err != nil:
 				a.fail(sentence(err))
 			case !ok:
-				a.fail("The file cannot be written.")
+				a.fail(lang.T("The file cannot be written."))
 			case a.active(e.Instance.ID) != nil || a.occupied(&e.Instance):
 				// It was started while the question was open.
 				discard(out)
-				a.fail(e.Instance.Name + " is in use. Stop it first.")
+				a.fail(lang.T("%s is in use. Stop it first.", e.Instance.Name))
 			default:
 				a.export(e, out)
 			}
@@ -170,7 +170,7 @@ func (a *App) export(e mods.Export, out *os.File) {
 			switch {
 			case errors.Is(err, context.Canceled):
 			case err != nil:
-				a.fail("The modpack could not be made. " + sentence(err))
+				a.fail(lang.T("The modpack could not be made. %s", sentence(err)))
 			default:
 				a.exported(e.Name, name, inside)
 			}
@@ -192,11 +192,11 @@ func withEnding(name string) string {
 }
 
 func (a *App) exported(title, file string, inside []string) {
-	detail := "It is saved as " + filepath.Base(file) + ". Tequila, the Modrinth App and Prism Launcher can install it."
+	detail := lang.T("It is saved as %s. Tequila, the Modrinth App and Prism Launcher can install it.", filepath.Base(file))
 	if len(inside) > 0 {
-		detail += fmt.Sprintf(" Modrinth does not have %s, so the pack has a copy inside. Ask the authors before you publish it.", listed(inside))
+		detail += lang.T(" Modrinth does not have %s, so the pack has a copy inside. Ask the authors before you publish it.", listed(inside))
 	}
-	a.offer(title+" is ready", detail, "Close", nil, "Open folder", func() { a.open(filepath.Dir(file)) })
+	a.offer(lang.T("%s is ready", title), detail, lang.T("Close"), nil, lang.T("Open folder"), func() { a.open(filepath.Dir(file)) })
 }
 
 func (p *exports) layout(gtx layout.Context, a *App) layout.Dimensions {
@@ -208,34 +208,34 @@ func (p *exports) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &p.back, &iconBack, "Back to instances")
+						return t.iconButton(gtx, &p.back, &iconBack, lang.T("Back to instances"))
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return column(gtx, layout.Rigid(t.strong(heading, white, "Export "+p.it.Name)),
-							layout.Rigid(t.text(small, medium, mist, "Makes a modpack that others can install. The instance stays as it is.")))
+						return column(gtx, layout.Rigid(t.strong(heading, white, lang.T("Export %s", p.it.Name))),
+							layout.Rigid(t.text(small, medium, mist, lang.T("Makes a modpack that others can install. The instance stays as it is."))))
 					}), gap(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if len(names) == 0 || a.picking {
-							return t.button(gtx.Disabled(), &p.submit, stone, &iconShare, "Export modpack")
+							return t.button(gtx.Disabled(), &p.submit, stone, &iconShare, lang.T("Export modpack"))
 						}
-						return t.button(gtx, &p.submit, gold, &iconShare, "Export modpack")
+						return t.button(gtx, &p.submit, gold, &iconShare, lang.T("Export modpack"))
 					}))
 			}), gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Flexed(0.7, func(gtx layout.Context) layout.Dimensions {
-						return column(gtx, layout.Rigid(t.text(small, medium, mist, "Name")), gap(4),
+						return column(gtx, layout.Rigid(t.text(small, medium, mist, lang.T("Name"))), gap(4),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &p.name, nil, p.it.Name) }))
 					}), gap(8),
 					layout.Flexed(0.3, func(gtx layout.Context) layout.Dimensions {
-						return column(gtx, layout.Rigid(t.text(small, medium, mist, "Version")), gap(4),
+						return column(gtx, layout.Rigid(t.text(small, medium, mist, lang.T("Version"))), gap(4),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.input(gtx, &p.version, nil, "1.0.0") }))
 					}))
 			}), gap(16),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				line := "What goes in"
+				line := lang.T("What goes in")
 				if bytes > 0 {
-					line += ", " + gigabytes(bytes) + ". Mods from Modrinth become links, so the file gets much smaller."
+					line += lang.T(", %s. Mods from Modrinth become links, so the file gets much smaller.", gigabytes(bytes))
 				}
 				return t.text(small, medium, mist, line)(gtx)
 			}), gap(8),
@@ -244,7 +244,7 @@ func (p *exports) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !p.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case len(p.parts) == 0:
-					return t.message(gtx, "Nothing to export yet", "This instance has no mods, packs or settings. Add some first, or start it once.", nil)
+					return t.message(gtx, lang.T("Nothing to export yet"), lang.T("This instance has no mods, packs or settings. Add some first, or start it once."), nil)
 				}
 				return t.list(gtx, &p.list, len(p.parts), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.parts[i].layout(gtx, t) })
@@ -254,17 +254,20 @@ func (p *exports) layout(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 func (p *exportPart) layout(gtx layout.Context, t *theme) layout.Dimensions {
-	detail := about[p.Name]
+	detail := ""
+	if text := about[p.Name]; text != "" {
+		detail = lang.T(text)
+	}
 	if p.Folder {
 		if detail != "" {
 			detail += ", "
 		}
-		detail += strings.ToLower(plural(p.Files, "file"))
+		detail += lang.Lower(lang.Plural(p.Files, "file"))
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) }, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
 		return row(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.tick(gtx, &p.click, p.chosen, "Include "+p.Name)
+				return t.tick(gtx, &p.click, p.chosen, lang.T("Include %s", p.Name))
 			}), gap(12),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				children := []layout.FlexChild{layout.Rigid(t.strong(label, white, p.Name))}

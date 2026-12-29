@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
@@ -171,7 +172,7 @@ func mavenPath(name string) (string, error) {
 	}
 	parts := strings.Split(name, ":")
 	if len(parts) < 3 || len(parts) > 4 {
-		return "", fmt.Errorf("%q is not the name of a library", name)
+		return "", fmt.Errorf(lang.T("%q is not the name of a library"), name)
 	}
 	base := parts[1] + "-" + strings.Join(parts[2:], "-") + "." + ext
 	p := path.Join(strings.ReplaceAll(parts[0], ".", "/"), parts[1], parts[2], base)
@@ -273,7 +274,7 @@ func (v version) with(loader version) version {
 func vanilla(ctx context.Context, d core.Dir, id string) (version, error) {
 	var v version
 	if !filepath.IsLocal(id) || filepath.Base(id) != id {
-		return v, fmt.Errorf("invalid Minecraft version %q", id)
+		return v, fmt.Errorf(lang.T("invalid Minecraft version %q"), id)
 	}
 	path := filepath.Join(versions(d), id, id+".json")
 	if err := core.ReadJSON(path, &v); err == nil && v.ID == id && !repairs(ctx) {
@@ -285,7 +286,7 @@ func vanilla(ctx context.Context, d core.Dir, id string) (version, error) {
 	}
 	i := slices.IndexFunc(m.Versions, func(v mojang.Version) bool { return v.ID == id })
 	if i < 0 {
-		return v, fmt.Errorf("Mojang has no Minecraft version %q", id)
+		return v, fmt.Errorf(lang.T("Mojang has no Minecraft version %q"), id)
 	}
 	if err := web.Save(ctx, m.Versions[i].URL, path, m.Versions[i].SHA1, func(int64) {}); err != nil {
 		return v, err
@@ -309,7 +310,7 @@ func getAssets(ctx context.Context, d core.Dir, v version, game string, p *Progr
 		return "", errBroken
 	}
 	index := filepath.Join(assets(d), "indexes", id+".json")
-	if err := fetch(ctx, p, "Downloading sounds and languages", []file{{index, v.AssetIndex.URL, v.AssetIndex.SHA1, v.AssetIndex.Size, false}}); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading sounds and languages"), []file{{index, v.AssetIndex.URL, v.AssetIndex.SHA1, v.AssetIndex.Size, false}}); err != nil {
 		return "", err
 	}
 	var list struct {
@@ -331,7 +332,7 @@ func getAssets(ctx context.Context, d core.Dir, v version, game string, p *Progr
 		}
 		files = append(files, file{object(o.Hash), "https://resources.download.minecraft.net/" + o.Hash[:2] + "/" + o.Hash, o.Hash, o.Size, false})
 	}
-	if err := fetch(ctx, p, "Downloading sounds and languages", files); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading sounds and languages"), files); err != nil {
 		return "", err
 	}
 	folder := assets(d)

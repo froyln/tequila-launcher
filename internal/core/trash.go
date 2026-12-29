@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Trashed is something in the trash.
@@ -38,7 +40,7 @@ const (
 func (d Dir) toTrash(name string) (string, error) {
 	rel, err := filepath.Rel(string(d), name)
 	if err != nil || !filepath.IsLocal(rel) {
-		return "", fmt.Errorf("%s is not in the launcher's data folder", name)
+		return "", fmt.Errorf(lang.T("%s is not in the launcher's data folder"), name)
 	}
 	if err := os.MkdirAll(d.Trash(), 0o755); err != nil {
 		return "", err
@@ -161,7 +163,7 @@ func (d Dir) TrashWorld(id, folder string) (string, error) {
 		return "", err
 	}
 	if !filepath.IsLocal(folder) || filepath.Base(folder) != folder || folder == "." {
-		return "", fmt.Errorf("%q is not the folder of a world", folder)
+		return "", fmt.Errorf(lang.T("%q is not the folder of a world"), folder)
 	}
 	return d.toTrash(filepath.Join(d.GameDir(id), "saves", folder))
 }
@@ -171,18 +173,18 @@ func (d Dir) TrashWorld(id, folder string) (string, error) {
 func (d Dir) Restore(t Trashed) error {
 	from := filepath.FromSlash(t.From)
 	if from == "" || !filepath.IsLocal(from) {
-		return errors.New("it is not known where it was")
+		return errors.New(lang.T("it is not known where it was"))
 	}
 	folder, _, _ := strings.Cut(t.From, "/")
 	rename := folder == "instances" || folder == "skins"
 	if id, inside := t.Owner(); id != "" {
 		if _, err := os.Stat(filepath.Join(d.InstanceDir(id), "instance.json")); err != nil {
-			return errors.New("the instance it belongs to is not there any more")
+			return errors.New(lang.T("the instance it belongs to is not there any more"))
 		}
 		// A new folder in saves would look like a broken world.
 		if parts := strings.Split(inside, "/"); parts[0] == "saves" && len(parts) > 2 {
 			if _, err := os.Stat(filepath.Join(d.GameDir(id), "saves", parts[1])); err != nil {
-				return errors.New("the world it belongs to is not there any more")
+				return errors.New(lang.T("the world it belongs to is not there any more"))
 			}
 		}
 		rename = strings.HasPrefix(inside, "screenshots/") || t.World()
@@ -202,7 +204,7 @@ func (d Dir) Restore(t Trashed) error {
 			return err
 		}
 		if !rename {
-			return fmt.Errorf("there is another %s in its place", filepath.Base(to))
+			return fmt.Errorf(lang.T("there is another %s in its place"), filepath.Base(to))
 		}
 		to = fmt.Sprintf("%s-%d%s", base, n, ext)
 	}
@@ -222,7 +224,7 @@ func (d Dir) Restore(t Trashed) error {
 // Purge deletes something in the trash for good.
 func (d Dir) Purge(t Trashed) error {
 	if t.top == "" || filepath.Base(t.top) != t.top || !filepath.IsLocal(t.top) {
-		return errors.New("it is not in the trash")
+		return errors.New(lang.T("it is not in the trash"))
 	}
 	// Under another name first, as half of an instance should not be put back.
 	doomed := filepath.Join(d.Trash(), gone+t.top)

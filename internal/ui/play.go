@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/io/clipboard"
 	"gioui.org/layout"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
@@ -82,9 +85,9 @@ func (a *App) active(id string) *run {
 func (r *run) status() (text string, part float32) {
 	switch {
 	case r.stopping:
-		return "Closing", 1
+		return lang.T("Closing"), 1
 	case r.game != nil:
-		return "Running", 1
+		return lang.T("Running"), 1
 	}
 	step, done, total := r.progress.Now()
 	if total <= 0 {
@@ -99,15 +102,15 @@ func (l *library) playAction(a *App, it *instanceItem) action {
 	r := a.active(it.ID)
 	switch {
 	case r == nil:
-		return action{"Play", "Enter", &iconPlay, func() { l.launch(a, it) }}
+		return action{lang.T("Play"), "Enter", &iconPlay, func() { l.launch(a, it) }}
 	case r.game == nil:
-		return action{"Cancel", "", &iconClose, func() { r.cancel() }}
+		return action{lang.T("Cancel"), "", &iconClose, func() { r.cancel() }}
 	case r.stopping:
-		return action{"End now", "", &iconStop, func() { a.end(it.Name, r.game.Kill()) }}
+		return action{lang.T("End now"), "", &iconStop, func() { a.end(it.Name, r.game.Kill()) }}
 	}
-	return action{"Stop", "", &iconStop, func() {
-		a.ask("Stop "+it.Name+"?", "It closes right away. Leave the world in the game first, or the last minutes can be lost.",
-			"Keep playing", "Stop", func() {
+	return action{lang.T("Stop"), "", &iconStop, func() {
+		a.ask(lang.T("Stop %s?", it.Name), lang.T("It closes right away. Leave the world in the game first, or the last minutes can be lost."),
+			lang.T("Keep playing"), lang.T("Stop"), func() {
 				if !r.over {
 					r.stopping = true
 					a.end(it.Name, r.game.Stop())
@@ -118,7 +121,7 @@ func (l *library) playAction(a *App, it *instanceItem) action {
 
 func (a *App) end(name string, err error) {
 	if err != nil {
-		a.fail("Could not stop " + name + ". " + err.Error())
+		a.fail(lang.T("Could not stop %s. %s", name, err.Error()))
 	}
 }
 
@@ -132,10 +135,10 @@ func (l *library) launch(a *App, it *instanceItem) {
 		return
 	}
 	if auth.ClientID == "" {
-		a.fail("Signing in is not possible yet, and Minecraft needs it: Mojang has to approve Tequila first.")
+		a.fail(lang.T("Signing in is not possible yet, and Minecraft needs it: Mojang has to approve Tequila first."))
 		return
 	}
-	a.offer("Sign in to play", "Minecraft needs the Microsoft account that owns it.", "Not now", nil, "Sign in", func() { a.signIn(func() { a.start(it) }) })
+	a.offer(lang.T("Sign in to play"), lang.T("Minecraft needs the Microsoft account that owns it."), lang.T("Not now"), nil, lang.T("Sign in"), func() { a.signIn(func() { a.start(it) }) })
 }
 
 // offer opens a question of which neither answer removes anything.
@@ -170,7 +173,7 @@ func (a *App) start(it *instanceItem) {
 	account := auth.Account{Name: a.settings.Account, UUID: a.settings.AccountID}
 	a.async(func() func() {
 		defer cancel()
-		r.progress.Begin("Checking mods", 0)
+		r.progress.Begin(lang.T("Checking mods"), 0)
 		// If the mods cannot be read, the game tells more about it.
 		if list, _ := mods.Check(ctx, a.dir, in); len(list) > 0 && mods.ProblemsKey(list) != in.Accepted {
 			canceled := ctx.Err() != nil // it always is after this function
@@ -185,7 +188,7 @@ func (a *App) start(it *instanceItem) {
 		note, renewed := "", false
 		switch {
 		case account.UUID == "" || !fresh || session.UUID != account.UUID:
-			r.progress.Begin("Signing in", 0)
+			r.progress.Begin(lang.T("Signing in"), 0)
 			s, err := renew(ctx, account.UUID)
 			switch {
 			case err == nil:
@@ -194,7 +197,7 @@ func (a *App) start(it *instanceItem) {
 			case auth.Down(err):
 				// The account was checked when it signed in, so its own worlds stay open.
 				who.Token = ""
-				note = "The sign-in services do not answer, so servers will not let you in."
+				note = lang.T("The sign-in services do not answer, so servers will not let you in.")
 			default:
 				return func() { a.notStarted(it, r, err) }
 			}
@@ -225,18 +228,18 @@ func (a *App) warn(it *instanceItem, list []mods.Problem) {
 	var lines []string
 	for i, p := range list {
 		if i == most && len(list) > most+1 {
-			lines = append(lines, "And "+strconv.Itoa(len(list)-most)+" more.")
+			lines = append(lines, lang.T("And %s more.", strconv.Itoa(len(list)-most)))
 			break
 		}
 		lines = append(lines, p.Text)
 	}
-	a.offer("The mods of "+it.Name+" may not work together", strings.Join(lines, "\n"), "Play anyway", func() {
+	a.offer(lang.T("The mods of %s may not work together", it.Name), strings.Join(lines, "\n"), lang.T("Play anyway"), func() {
 		it.Accepted = mods.ProblemsKey(list)
 		if err := a.dir.SaveInstance(it.Instance); err != nil {
-			a.fail("Could not save " + it.Name + ". " + err.Error())
+			a.fail(lang.T("Could not save %s. %s", it.Name, err.Error()))
 		}
 		a.start(it)
-	}, "Show mods", func() { a.openContents(it) })
+	}, lang.T("Show mods"), func() { a.openContents(it) })
 }
 
 // follow waits for the end of a game.
@@ -247,7 +250,7 @@ func (a *App) follow(in core.Instance, r *run) {
 			r.over = true
 			a.addTime(in.ID, time.Since(r.since))
 			if err != nil {
-				a.showLog(in.ID, in.Name+" stopped because of an error")
+				a.showLog(in.ID, lang.T("%s stopped because of an error", in.Name))
 			}
 		}
 	})
@@ -285,7 +288,7 @@ func (a *App) findGames() func() {
 func (a *App) repair(it *instanceItem) bool {
 	for _, r := range a.runs {
 		if !r.over {
-			a.say("Close all games first, as they use the same files.")
+			a.say(lang.T("Close all games first, as they use the same files."))
 			return false
 		}
 	}
@@ -311,9 +314,9 @@ func (a *App) repair(it *instanceItem) bool {
 			switch {
 			case errors.Is(err, context.Canceled):
 			case err != nil:
-				a.fail("Could not repair " + in.Name + ". " + sentence(err))
+				a.fail(lang.T("Could not repair %s. %s", in.Name, sentence(err)))
 			default:
-				a.say("The game files of " + in.Name + " are complete and undamaged.")
+				a.say(lang.T("The game files of %s are complete and undamaged.", in.Name))
 			}
 		}
 	})
@@ -339,10 +342,10 @@ func (a *App) notStarted(it *instanceItem, r *run, err error) {
 	switch {
 	case errors.Is(err, context.Canceled):
 	case errors.Is(err, auth.ErrExpired):
-		a.offer("Sign in again", "Microsoft wants to know that it is still you.", "Not now", nil, "Sign in",
+		a.offer(lang.T("Sign in again"), lang.T("Microsoft wants to know that it is still you."), lang.T("Not now"), nil, lang.T("Sign in"),
 			func() { a.signIn(func() { a.start(it) }) })
 	default:
-		a.fail("Could not start " + it.Name + ". " + sentence(err))
+		a.fail(lang.T("Could not start %s. %s", it.Name, sentence(err)))
 	}
 }
 
@@ -358,7 +361,7 @@ func (a *App) started(from core.Instance, number string) {
 			it.LoaderVersion = number
 		}
 		if err := a.dir.SaveInstance(it.Instance); err != nil {
-			a.fail("Could not save " + it.Name + ". " + err.Error())
+			a.fail(lang.T("Could not save %s. %s", it.Name, err.Error()))
 		}
 	}
 }
@@ -372,7 +375,7 @@ func (a *App) addTime(id string, played time.Duration) {
 	}
 	it.PlayedSeconds += n
 	if err := a.dir.SaveInstance(it.Instance); err != nil {
-		a.fail("Could not save " + it.Name + ". " + err.Error())
+		a.fail(lang.T("Could not save %s. %s", it.Name, err.Error()))
 	}
 	a.library.reload(a) // the game has left worlds and screenshots, too
 }
@@ -385,29 +388,30 @@ func playTime(in core.Instance, now time.Time) string {
 		last = ago(in.Played, now)
 	}
 	n := int(in.PlayedSeconds / 60)
-	long := fmt.Sprintf("%d h %d min", n/60, n%60)
+	long := lang.T("%d h %d min", n/60, n%60)
 	switch {
 	case in.PlayedSeconds <= 0 && last == "":
 		return ""
 	case in.PlayedSeconds <= 0:
-		return "Last played " + last
+		return lang.T("Last played %s", last)
 	case n < 1:
-		long = "less than a minute"
+		long = lang.T("less than a minute")
 	case n < 60:
-		long = plural(n, "minute")
+		long = lang.Plural(n, "minute")
 	case n%60 == 0 || n >= 10*60:
-		long = plural(n/60, "hour")
+		long = lang.Plural(n/60, "hour")
 	}
 	if last != "" {
-		last = ", last " + last
+		last = lang.T(", last %s", last)
 	}
-	return "Played for " + long + last
+	return lang.T("Played for %s%s", long, last)
 }
 
 // sentence makes an error look like the rest of a message.
 func sentence(err error) string {
 	s := err.Error()
-	return strings.ToUpper(s[:1]) + s[1:]
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // signIn lets the user sign in in their browser, and then goes on.
@@ -426,10 +430,10 @@ func (a *App) signIn(then func()) {
 		t := a.theme
 		return width(420, func(gtx layout.Context) layout.Dimensions {
 			return column(gtx,
-				layout.Rigid(t.strong(heading, white, "Go on in your browser")), gap(8),
-				layout.Rigid(t.lines(0, body, regular, mist, "Microsoft's page has opened there. This closes by itself when you are done.")), gap(20),
+				layout.Rigid(t.strong(heading, white, lang.T("Go on in your browser"))), gap(8),
+				layout.Rigid(t.lines(0, body, regular, mist, lang.T("Microsoft's page has opened there. This closes by itself when you are done."))), gap(20),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return t.button(gtx, stop, stone, nil, "Cancel") })
+					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return t.button(gtx, stop, stone, nil, lang.T("Cancel")) })
 				}))
 		})(gtx)
 	})
@@ -451,17 +455,17 @@ func (a *App) signIn(then func()) {
 				return
 			}
 			if errors.Is(err, context.DeadlineExceeded) {
-				err = errors.New("nobody signed in for ten minutes")
+				err = errors.New(lang.T("nobody signed in for ten minutes"))
 			}
 			if err != nil {
-				a.fail("Could not sign in. " + sentence(err))
+				a.fail(lang.T("Could not sign in. %s", sentence(err)))
 				return
 			}
 			a.player.session, a.player.at = s, time.Now()
 			a.settings.Account, a.settings.AccountID = s.Name, s.UUID
 			a.saveSettings()
 			if kept != nil {
-				a.fail("You are signed in, but only until Tequila closes. " + sentence(kept))
+				a.fail(lang.T("You are signed in, but only until Tequila closes. %s", sentence(kept)))
 			}
 			then()
 		}
@@ -483,8 +487,8 @@ func (a *App) signOut() {
 func (l *library) playButton(gtx layout.Context, a *App, it *instanceItem, do action) layout.Dimensions {
 	t, r := a.theme, a.active(it.ID)
 	if r == nil {
-		return l.panel[0].block(gtx, "Play "+it.Name, gold, 7, 16, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(iconPlay.layout(22, umber)), gap(4), layout.Rigid(t.strong(16, umber, "Play")))
+		return l.panel[0].block(gtx, lang.T("Play %s", it.Name), gold, 7, 16, func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Rigid(iconPlay.layout(22, umber)), gap(4), layout.Rigid(t.strong(16, umber, lang.T("Play"))))
 		})
 	}
 	text, part := r.status()
@@ -527,7 +531,7 @@ func (a *App) showLog(id, head string) {
 		list.ScrollToEnd = len(lines) > 40 // a short log starts at the top
 		if copied.Clicked(gtx) {
 			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(strings.Join(lines, "\n")))})
-			a.say("Log copied. Look through it before you post it, as it can hold your name.")
+			a.say(lang.T("Log copied. Look through it before you post it, as it can hold your name."))
 		}
 		if files.Clicked(gtx) {
 			a.open(a.dir.GameDir(id))
@@ -550,7 +554,7 @@ func (a *App) showLog(id, head string) {
 					gtx.Constraints.Max.Y = min(gtx.Dp(420), gtx.Constraints.Max.Y-gtx.Dp(60))
 					gtx.Constraints.Min = gtx.Constraints.Max
 					if len(lines) == 0 {
-						return t.text(body, regular, mist, "Nothing yet.")(gtx)
+						return t.text(body, regular, mist, lang.T("Nothing yet."))(gtx)
 					}
 					return t.list(gtx, list, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
 						fg := mist
@@ -563,16 +567,18 @@ func (a *App) showLog(id, head string) {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = 0
 					return row(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &done, gold, nil, "Close") }), gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &copied, stone, &iconCopy, "Copy") }), gap(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &done, gold, nil, lang.T("Close")) }), gap(8),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &files, stone, &iconFolder, "Open folder")
+							return t.button(gtx, &copied, stone, &iconCopy, lang.T("Copy"))
+						}), gap(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return t.button(gtx, &files, stone, &iconFolder, lang.T("Open folder"))
 						}), gap(8),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if !r.over {
 								return layout.Dimensions{}
 							}
-							return t.button(gtx, &mend, stone, nil, "Repair game files")
+							return t.button(gtx, &mend, stone, nil, lang.T("Repair game files"))
 						}))
 				}))
 		})(gtx)

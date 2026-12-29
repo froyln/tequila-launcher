@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
@@ -195,7 +196,7 @@ func read(dir string) (o Old, ok bool) {
 	}
 	if strings.HasPrefix(names, "net.ornithemc:") && (o.In.Loader == core.Fabric || o.In.Loader == core.Quilt) {
 		if o.In.Loader == core.Quilt { // it can be used with either, and here with Fabric's
-			o.Lacks, o.In.LoaderVersion = append(o.Lacks, "Quilt mods next to Ornithe"), ""
+			o.Lacks, o.In.LoaderVersion = append(o.Lacks, lang.T("Quilt mods next to Ornithe")), ""
 		}
 		o.In.Loader = core.Ornithe
 	}
@@ -362,13 +363,13 @@ func Copy(ctx context.Context, d core.Dir, o Old, site mods.Describer, memoryMB 
 			// Many file systems copy without using space, so only the disk
 			// itself can tell.
 			if free := freeBytes(game); free >= 0 && free < reserve {
-				return errors.New("the disk is almost full")
+				return errors.New(lang.T("the disk is almost full"))
 			}
 			j.Add(size)
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("%s was not copied: %w", in.Name, err)
+			return fmt.Errorf(lang.T("%s was not copied: %w"), in.Name, err)
 		}
 		items, err := mods.Identify(ctx, site, in, game)
 		if err != nil {

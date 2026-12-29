@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -91,7 +92,7 @@ func fetch(ctx context.Context, p *Progress, step string, files []file) error {
 			continue
 		}
 		if f.url == "" {
-			return fmt.Errorf("%s is missing, and there is no address to get it from", filepath.Base(f.path))
+			return fmt.Errorf(lang.T("%s is missing, and there is no address to get it from"), filepath.Base(f.path))
 		}
 		seen[f.path] = true
 		missing = append(missing, f)
@@ -142,7 +143,7 @@ var one = make(chan struct{}, 1)
 // ready to start. If the instance has no loader version yet, the best one is
 // chosen and given back in the game.
 func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*Game, error) {
-	p.Begin("Waiting for another download", 0)
+	p.Begin(lang.T("Waiting for another download"), 0)
 	select {
 	case one <- struct{}{}:
 		defer func() { <-one }()
@@ -152,13 +153,13 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	mark := unfinished(d)
 	_ = os.WriteFile(mark, nil, 0o644) // only means that nothing is cleaned up later
 	defer os.Remove(mark)
-	p.Begin("Reading the version", 0)
+	p.Begin(lang.T("Reading the version"), 0)
 	v, err := vanilla(ctx, d, in.GameVersion)
 	if err != nil {
 		return nil, err
 	}
 	client := file{filepath.Join(versions(d), v.ID, v.ID+".jar"), v.Downloads.Client.URL, v.Downloads.Client.SHA1, v.Downloads.Client.Size, false}
-	if err := fetch(ctx, p, "Downloading Minecraft", []file{client}); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading Minecraft"), []file{client}); err != nil {
 		return nil, err
 	}
 	g := &Game{dir: d, instance: in, client: client.path}
@@ -213,13 +214,13 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 		g.logConfig = filepath.Join(assets(d), "log_configs", l.ID)
 		need = append(need, file{g.logConfig, l.URL, l.SHA1, l.Size, false})
 	}
-	if err := fetch(ctx, p, "Downloading libraries", need); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading libraries"), need); err != nil {
 		return nil, err
 	}
 	if g.assets, err = getAssets(ctx, d, v, d.GameDir(in.ID), p); err != nil {
 		return nil, err
 	}
-	p.Begin("Starting", 0)
+	p.Begin(lang.T("Starting"), 0)
 	return g, ctx.Err()
 }
 
@@ -255,7 +256,7 @@ func CleanUp(d core.Dir) {
 	os.Remove(mark)
 }
 
-var errBroken = errors.New("the description of this version is broken")
+var errBroken error = lang.Error("the description of this version is broken")
 
 // link makes a second name for a file, or a copy where that does not work.
 func link(from, to string) error {

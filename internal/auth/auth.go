@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -49,7 +50,7 @@ type Session struct {
 }
 
 // ErrExpired means that the user has to sign in again.
-var ErrExpired = errors.New("your sign-in has expired. Sign in again")
+var ErrExpired error = lang.Error("your sign-in has expired. Sign in again")
 
 func secret() string {
 	b := make([]byte, 32)
@@ -61,7 +62,7 @@ func secret() string {
 // which the browser brings to an address on this computer.
 func SignIn(ctx context.Context, open func(url string)) (Session, error) {
 	if ClientID == "" {
-		return Session{}, errors.New("this build of the launcher is not registered with Microsoft")
+		return Session{}, errors.New(lang.T("this build of the launcher is not registered with Microsoft"))
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -80,13 +81,13 @@ func SignIn(ctx context.Context, open func(url string)) (Session, error) {
 			http.NotFound(w, r) // not from the page that was opened
 			return
 		}
-		a, text := answer{code: q.Get("code")}, "Microsoft is done. Go back to Tequila, which now asks Minecraft about your account. You can close this page."
+		a, text := answer{code: q.Get("code")}, lang.T("Microsoft is done. Go back to Tequila, which now asks Minecraft about your account. You can close this page.")
 		if a.code == "" {
-			a.err = errors.New("Microsoft did not sign you in")
+			a.err = errors.New(lang.T("Microsoft did not sign you in"))
 			if q.Get("error") == "access_denied" {
 				a.err = context.Canceled
 			}
-			text = "You were not signed in. You can close this page and go back to Tequila."
+			text = lang.T("You were not signed in. You can close this page and go back to Tequila.")
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<!doctype html><title>Tequila</title><body style="font:20px sans-serif;background:#191320;color:#fff;display:grid;place-items:center;height:95vh">%s`, text)
@@ -145,7 +146,7 @@ func finish(ctx context.Context, form url.Values) (Session, error) {
 		return s, refused("Microsoft", status, nil)
 	}
 	if status != http.StatusOK || ms.Access == "" {
-		return s, fmt.Errorf("Microsoft refused the sign-in (error %d %s)", status, ms.Error)
+		return s, fmt.Errorf(lang.T("Microsoft refused the sign-in (error %d %s)"), status, ms.Error)
 	}
 	s.Refresh = ms.Refresh
 
@@ -182,7 +183,7 @@ func finish(ctx context.Context, form url.Values) (Session, error) {
 		"identityToken": "XBL3.0 x=" + xsts.Claims.Users[0].Hash + ";" + xsts.Token,
 	}, &mc)
 	if status == http.StatusForbidden {
-		return s, errors.New("Mojang has not approved this launcher for signing in yet")
+		return s, errors.New(lang.T("Mojang has not approved this launcher for signing in yet"))
 	}
 	if err != nil || status != http.StatusOK || mc.Token == "" {
 		return s, refused("Minecraft", status, err)
@@ -196,7 +197,7 @@ func finish(ctx context.Context, form url.Values) (Session, error) {
 	err = web.JSONWith(ctx, minecraftURL+"minecraft/profile", http.Header{"Authorization": {"Bearer " + mc.Token}}, &profile)
 	var se *web.StatusError
 	if errors.As(err, &se) && se.Code == http.StatusNotFound || err == nil && profile.ID == "" {
-		return s, errors.New("this Microsoft account does not own Minecraft: Java Edition, or has not chosen a player name yet")
+		return s, errors.New(lang.T("this Microsoft account does not own Minecraft: Java Edition, or has not chosen a player name yet"))
 	}
 	if err != nil {
 		return s, err
@@ -215,7 +216,7 @@ func postJSON(ctx context.Context, url string, body, v any) (status int, err err
 		return status, err
 	}
 	if err := json.Unmarshal(data, v); err != nil && status == http.StatusOK {
-		return status, fmt.Errorf("unexpected response from the server: %w", err)
+		return status, fmt.Errorf(lang.T("unexpected response from the server: %w"), err)
 	}
 	return status, nil
 }
@@ -227,7 +228,7 @@ func refused(who string, status int, err error) error {
 	if overloaded(status) {
 		return &web.StatusError{Host: who, Code: status}
 	}
-	return fmt.Errorf("%s refused the sign-in (error %d). Try again later", who, status)
+	return fmt.Errorf(lang.T("%s refused the sign-in (error %d). Try again later"), who, status)
 }
 
 // overloaded reports whether a status is about the service, not the account.
@@ -247,13 +248,13 @@ func xboxProblem(code int64) string {
 	case 0:
 		return ""
 	case 2148916233:
-		return "this Microsoft account has no Xbox profile yet. Sign in once at minecraft.net to make one"
+		return lang.T("this Microsoft account has no Xbox profile yet. Sign in once at minecraft.net to make one")
 	case 2148916235:
-		return "Xbox is not available in your country, so Microsoft does not let this account play"
+		return lang.T("Xbox is not available in your country, so Microsoft does not let this account play")
 	case 2148916236, 2148916237:
-		return "Microsoft wants to check your age first. Sign in at xbox.com to do that"
+		return lang.T("Microsoft wants to check your age first. Sign in at xbox.com to do that")
 	case 2148916238:
-		return "this account belongs to a child, and an adult has to add it to a Microsoft family first"
+		return lang.T("this account belongs to a child, and an adult has to add it to a Microsoft family first")
 	}
-	return fmt.Sprintf("Xbox does not let this account play (error %d)", code)
+	return lang.T("Xbox does not let this account play (error %d)", code)
 }

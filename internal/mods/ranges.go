@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // answer is whether a version is in a range. Mods write versions in many ways,
@@ -266,11 +268,11 @@ func readable(want []string) string {
 	for _, w := range want {
 		w = strings.TrimSpace(w)
 		if low, ok := strings.CutPrefix(w, ">="); ok && !strings.Contains(low, " ") {
-			w = strings.TrimSuffix(low, "-") + " or newer"
+			w = lang.T("%s or newer", strings.TrimSuffix(low, "-"))
 		} else if low, ok := strings.CutSuffix(w, ",)"); ok && strings.HasPrefix(low, "[") && !strings.Contains(low, ",") {
-			w = low[1:] + " or newer"
+			w = lang.T("%s or newer", low[1:])
 		}
 		list = append(list, w)
 	}
-	return strings.Join(list, " or ")
+	return strings.Join(list, lang.T(" or "))
 }

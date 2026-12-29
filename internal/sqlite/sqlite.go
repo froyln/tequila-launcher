@@ -13,9 +13,11 @@ import (
 	"math"
 	"os"
 	"strings"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
-var errBroken = errors.New("the database is damaged, or was changed while it was read")
+var errBroken error = lang.Error("the database is damaged, or was changed while it was read")
 
 // DB is an open database.
 type DB struct {

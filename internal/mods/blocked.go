@@ -15,6 +15,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Finder looks for files that the player has downloaded with a browser. It only
@@ -35,7 +36,7 @@ type hashed struct {
 func (f *Finder) Find(ctx context.Context, wanted []Missing) (map[string]string, error) {
 	entries, err := os.ReadDir(f.Folder)
 	if err != nil {
-		return nil, fmt.Errorf("the folder for downloads cannot be read: %w", err)
+		return nil, fmt.Errorf(lang.T("the folder for downloads cannot be read: %w"), err)
 	}
 	if f.hashes == nil {
 		f.hashes = map[string]hashed{}
@@ -110,7 +111,7 @@ func FillIn(ctx context.Context, d core.Dir, id string, f *Finder) ([]Missing, e
 			case errors.Is(failed, errNotThere):
 				return false
 			case failed != nil:
-				err = fmt.Errorf("%s cannot be put into the instance: %w", m.Title, failed)
+				err = fmt.Errorf(lang.T("%s cannot be put into the instance: %w"), m.Title, failed)
 				return false
 			}
 			added = append(added, m)
@@ -139,7 +140,7 @@ func FillIn(ctx context.Context, d core.Dir, id string, f *Finder) ([]Missing, e
 	return list, errors.Join(err, note(d, id, added))
 }
 
-var errNotThere = errors.New("it is not there")
+var errNotThere error = lang.Error("it is not there")
 
 // note writes down which files came with the modpack after all.
 func note(d core.Dir, id string, added []Missing) error {
@@ -178,7 +179,7 @@ func copyIn(ctx context.Context, d core.Dir, from, to, sum string, share bool) e
 	if have, err := core.HashFile(ctx, to); err != nil {
 		return err
 	} else if !strings.EqualFold(have, sum) {
-		return fmt.Errorf("%s has changed meanwhile", filepath.Base(from))
+		return fmt.Errorf(lang.T("%s has changed meanwhile"), filepath.Base(from))
 	}
 	if share {
 		_, _ = d.Share(ctx, to, sum) // only saves space
@@ -198,7 +199,7 @@ func (e *WebOnly) Error() string {
 	for _, m := range e.Files {
 		names = append(names, m.Title)
 	}
-	return fmt.Sprintf("the web page on %s is the only place to download %s", e.Site, strings.Join(names, ", "))
+	return lang.T("the web page on %s is the only place to download %s", e.Site, strings.Join(names, ", "))
 }
 
 // webOnly describes a version without an address.

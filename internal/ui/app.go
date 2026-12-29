@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"image"
 	"image/color"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/migrate"
 	"github.com/froyln/tequila-launcher/internal/mods"
@@ -138,9 +140,10 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	a.values = map[string]any{}
 	s, err := dir.LoadSettings()
 	a.settings = s
+	lang.Use(cmp.Or(s.Language, systemLanguage))
 	a.library.selected = s.Selected
 	if err != nil {
-		a.fail("Your settings could not be read, so the defaults are in use. " + err.Error())
+		a.fail(lang.T("Your settings could not be read, so the defaults are in use. %s", err.Error()))
 	}
 	a.async(func() func() {
 		err := mods.Recover(dir) // before anything is read or started
@@ -161,9 +164,15 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	return a, nil
 }
 
+// systemLanguage is the language of the system. Tests leave it alone.
+var systemLanguage = "en"
+
 // Run opens the window and returns when it is closed.
 func Run(dir core.Dir) error {
+	systemLanguage = lang.System()
 	if !dir.Lock() {
+		s, _ := dir.LoadSettings()
+		lang.Use(cmp.Or(s.Language, systemLanguage))
 		return sayOpen()
 	}
 	w := new(app.Window)
@@ -236,8 +245,8 @@ func sayOpen() error {
 				w.Perform(system.ActionClose)
 			}
 			paint.Fill(gtx.Ops, hollow)
-			t.message(gtx, "Tequila is already open", "Go on in its window. Two at once could damage your instances.", func(gtx layout.Context) layout.Dimensions {
-				return t.button(gtx, &done, gold, nil, "Close")
+			t.message(gtx, lang.T("Tequila is already open"), lang.T("Go on in its window. Two at once could damage your instances."), func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &done, gold, nil, lang.T("Close"))
 			})
 			e.Frame(gtx.Ops)
 		}
@@ -256,7 +265,7 @@ func (a *App) mayClose() bool {
 	if a.leaving || len(a.jobs) == 0 && len(preparing) == 0 {
 		return true
 	}
-	a.ask("Close Tequila now?", "Something is still being downloaded, installed or copied. It stops if you close, and you can start it again later.", "Keep going", "Close", func() {
+	a.ask(lang.T("Close Tequila now?"), lang.T("Something is still being downloaded, installed or copied. It stops if you close, and you can start it again later."), lang.T("Keep going"), lang.T("Close"), func() {
 		a.leaving = true
 		for _, r := range preparing {
 			r.cancel()
@@ -308,7 +317,7 @@ func (a *App) fail(msg string) { a.toast = toast{text: msg, bad: true} }
 
 func (a *App) saveSettings() {
 	if err := a.dir.SaveSettings(a.settings); err != nil {
-		a.fail("Your settings could not be saved. " + err.Error())
+		a.fail(lang.T("Your settings could not be saved. %s", err.Error()))
 	}
 }
 
@@ -323,7 +332,7 @@ func (a *App) open(target string) {
 	}
 	a.async(func() func() {
 		if err := exec.Command(name, args...).Run(); err != nil {
-			return func() { a.fail("Could not open " + target + ". " + err.Error()) }
+			return func() { a.fail(lang.T("Could not open %s. %s", target, err.Error())) }
 		}
 		return nil
 	})
@@ -783,7 +792,7 @@ func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 			for i := range a.tabs {
 				children = append(children, put(func(gtx layout.Context) layout.Dimensions {
 					c, fg, active := a.tab(gtx, i)
-					d := c.layout(gtx, tabs[i].name, pad(10, 12, t.strong(17, fg, tabs[i].name)))
+					d := c.layout(gtx, lang.T(tabs[i].name), pad(10, 12, t.strong(17, fg, lang.T(tabs[i].name))))
 					if active {
 						in := gtx.Dp(12)
 						mark = image.Rect(x+in, d.Size.Y-gtx.Dp(3), x+d.Size.X-in, d.Size.Y)
@@ -814,8 +823,8 @@ func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
 	for i := range a.tabs {
 		c, fg, active := a.tab(gtx, i)
 		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-		d := c.layout(gtx, tabs[i].name, pad(10, 20, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(tabs[i].icon.layout(20, fg)), gap(14), layout.Flexed(1, t.strong(17, fg, tabs[i].name)))
+		d := c.layout(gtx, lang.T(tabs[i].name), pad(10, 20, func(gtx layout.Context) layout.Dimensions {
+			return row(gtx, layout.Rigid(tabs[i].icon.layout(20, fg)), gap(14), layout.Flexed(1, t.strong(17, fg, lang.T(tabs[i].name))))
 		}))
 		off.Pop()
 		if active {
@@ -880,7 +889,7 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	}
 	gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, window.Y)}
 	m := op.Record(gtx.Ops)
-	d := n.close.layout(gtx, "Dismiss message", func(gtx layout.Context) layout.Dimensions {
+	d := n.close.layout(gtx, lang.T("Dismiss message"), func(gtx layout.Context) layout.Dimensions {
 		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			sheet(gtx, pebble, image.Rectangle{Max: gtx.Constraints.Min})
 			return layout.Dimensions{Size: gtx.Constraints.Min}

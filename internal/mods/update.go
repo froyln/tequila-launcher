@@ -12,6 +12,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // PackInfo tells which version of which modpack an instance has.
@@ -187,10 +188,10 @@ func decide(game string, before, after packRecord, wanted []content.PackFile, it
 func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, v content.Version, j *Job) (Report, error) {
 	var before packRecord
 	if err := core.ReadJSON(d.PackFile(id), &before); err != nil {
-		return Report{}, fmt.Errorf("it is not known which modpack this instance has: %w", err)
+		return Report{}, fmt.Errorf(lang.T("it is not known which modpack this instance has: %w"), err)
 	}
 	if before.Site != src.Name() {
-		return Report{}, fmt.Errorf("this modpack comes from %s", before.Site)
+		return Report{}, fmt.Errorf(lang.T("this modpack comes from %s"), before.Site)
 	}
 	if err := recoverUpdate(d.InstanceDir(id)); err != nil {
 		return Report{}, err
@@ -278,7 +279,7 @@ func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, 
 	for _, at := range slices.Sorted(maps.Keys(now.put)) {
 		name := now.put[at]
 		if _, err := os.Lstat(filepath.Join(fresh, filepath.FromSlash(name))); err != nil {
-			return Report{}, errors.New("the instance was changed during the update. Try again")
+			return Report{}, errors.New(lang.T("the instance was changed during the update. Try again"))
 		}
 		moves = append(moves, move{From: "files/" + name, To: "minecraft/" + at})
 	}
@@ -370,7 +371,7 @@ func carryOut(dir string, moves []move) error {
 	}()
 	if err != nil {
 		if undone := recoverUpdate(dir); undone != nil {
-			return fmt.Errorf("%w. It could not be undone either and is tried again at the next start: %w", err, undone)
+			return fmt.Errorf(lang.T("%w. It could not be undone either and is tried again at the next start: %w"), err, undone)
 		}
 	}
 	return err
@@ -389,7 +390,7 @@ func recoverUpdate(dir string) error {
 	}
 	for i, m := range slices.Backward(moves) {
 		if !allowed(m.To) || m.From != "" && !allowed(m.From) {
-			return errors.New("the plan of an interrupted update is damaged")
+			return errors.New(lang.T("the plan of an interrupted update is damaged"))
 		}
 		to := filepath.Join(dir, filepath.FromSlash(m.To))
 		if from := filepath.Join(stage, filepath.FromSlash(m.From)); m.From != "" && !fileThere(from) && fileThere(to) {
@@ -417,7 +418,7 @@ func Recover(d core.Dir) error {
 	for _, e := range entries {
 		dir := filepath.Join(d.Instances(), e.Name())
 		if err := recoverUpdate(dir); err != nil {
-			errs = append(errs, fmt.Errorf("the interrupted update of %q cannot be undone: %w", e.Name(), err))
+			errs = append(errs, fmt.Errorf(lang.T("the interrupted update of %q cannot be undone: %w"), e.Name(), err))
 			continue
 		}
 		// Without a plan nothing has been changed.

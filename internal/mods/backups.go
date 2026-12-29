@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Backup is a zip file with a world in it, made by the launcher, by Minecraft or
@@ -34,7 +35,7 @@ type Backup struct {
 // the disk would have.
 const maxWorld = 64 << 30
 
-var errNoWorld = errors.New("there is no world in this file")
+var errNoWorld error = lang.Error("there is no world in this file")
 
 // backups is the folder that Minecraft itself uses.
 func backups(d core.Dir, id string) string { return filepath.Join(d.GameDir(id), "backups") }
@@ -98,10 +99,10 @@ func ReadBackup(name string) (Backup, error) {
 func worldFolder(d core.Dir, id, folder string) (string, error) {
 	at := filepath.Join(d.GameDir(id), "saves", folder)
 	if !allowed(folder) || strings.Contains(folder, "/") {
-		return "", fmt.Errorf("the folder %q has a name that does not work on every system. Rename it first", folder)
+		return "", fmt.Errorf(lang.T("the folder %q has a name that does not work on every system. Rename it first"), folder)
 	}
 	if info, err := os.Stat(filepath.Join(at, "level.dat")); err != nil || !info.Mode().IsRegular() {
-		return "", fmt.Errorf("the world %s is not there any more", folder)
+		return "", fmt.Errorf(lang.T("the world %s is not there any more"), folder)
 	}
 	return at, nil
 }
@@ -136,7 +137,7 @@ func MakeBackup(ctx context.Context, d core.Dir, id, folder string, j *Job) (err
 			return nil
 		}
 		if !allowed(name) {
-			return fmt.Errorf("%q has a name that does not work on every system. Rename it first", name)
+			return fmt.Errorf(lang.T("%q has a name that does not work on every system. Rename it first"), name)
 		}
 		if info.IsDir() {
 			_, err := z.CreateHeader(&zip.FileHeader{Name: folder + "/" + name + "/", Modified: info.ModTime()})
@@ -181,7 +182,7 @@ func Restore(ctx context.Context, d core.Dir, id string, b Backup, replace bool,
 	return addWorld(d, id, b.Folder, replace, func(to string) error {
 		z, err := zip.OpenReader(b.Path)
 		if err != nil {
-			return fmt.Errorf("the backup cannot be read: %w", err)
+			return fmt.Errorf(lang.T("the backup cannot be read: %w"), err)
 		}
 		defer z.Close()
 		var files []*zip.File
@@ -192,10 +193,10 @@ func Restore(ctx context.Context, d core.Dir, id string, b Backup, replace bool,
 				continue
 			}
 			if !allowed(strings.TrimSuffix(name, "/")) || !f.Mode().IsRegular() && !f.Mode().IsDir() {
-				return fmt.Errorf("the file wants to write to %q, which is not allowed", name)
+				return fmt.Errorf(lang.T("the file wants to write to %q, which is not allowed"), name)
 			}
 			if total += f.UncompressedSize64; total > maxWorld || f.UncompressedSize64 > maxWorld {
-				return errors.New("the world in this file is too large")
+				return errors.New(lang.T("the world in this file is too large"))
 			}
 			files = append(files, f)
 		}
@@ -232,7 +233,7 @@ func unzip(ctx context.Context, f *zip.File, to string, j *Job) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return fmt.Errorf("%s cannot be unpacked: %w", path.Base(f.Name), err)
+		return fmt.Errorf(lang.T("%s cannot be unpacked: %w"), path.Base(f.Name), err)
 	}
 	if f.Modified.IsZero() {
 		return nil
@@ -273,7 +274,7 @@ func addWorld(d core.Dir, id, folder string, replace bool, fill func(to string) 
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(d.InstanceDir(id), "instance.json")); err != nil {
-		return errors.New("the instance is not there any more")
+		return errors.New(lang.T("the instance is not there any more"))
 	}
 	saves := filepath.Join(d.GameDir(id), "saves")
 	if err := os.MkdirAll(saves, 0o755); err != nil {

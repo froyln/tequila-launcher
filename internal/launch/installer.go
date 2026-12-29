@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -72,7 +73,7 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 	if err != nil {
 		var status *web.StatusError
 		if errors.As(err, &status) && status.Code == 404 {
-			return done, fmt.Errorf("%s for Minecraft %s is too old to install", l, game)
+			return done, fmt.Errorf(lang.T("%s for Minecraft %s is too old to install"), l, game)
 		}
 		return done, err
 	}
@@ -82,7 +83,7 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 	}
 	defer os.RemoveAll(work)
 	installer := filepath.Join(work, "installer.jar")
-	if err := fetch(ctx, p, "Downloading "+l.String(), []file{{path: installer, url: link, sha1: strings.TrimSpace(string(sum))}}); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading %s", l.String()), []file{{path: installer, url: link, sha1: strings.TrimSpace(string(sum))}}); err != nil {
 		return done, err
 	}
 	z, err := zip.OpenReader(installer)
@@ -99,14 +100,14 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 		return oldInstaller(d, &z.Reader, plan)
 	}
 	if plan.JSON == "" {
-		return done, fmt.Errorf("%s for Minecraft %s is too old to install", l, game)
+		return done, fmt.Errorf(lang.T("%s for Minecraft %s is too old to install"), l, game)
 	}
 	if err := readZipJSON(&z.Reader, plan.JSON, &done.Version); err != nil {
 		return done, err
 	}
 	if l == core.Cleanroom {
 		if done.Version.Parent != "" {
-			return done, fmt.Errorf("%s %s is too old to install. Choose a newer version of it", l, number)
+			return done, fmt.Errorf(lang.T("%s %s is too old to install. Choose a newer version of it"), l, number)
 		}
 		done.Version.Whole = true
 		done.Version.Arguments.JVM = append(done.Version.Arguments.JVM, argument{Value: plan.JVM}, onMac)
@@ -139,7 +140,7 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 			}
 		}
 	}
-	if err := fetch(ctx, p, "Downloading "+l.String(), need); err != nil {
+	if err := fetch(ctx, p, lang.T("Downloading %s", l.String()), need); err != nil {
 		return done, err
 	}
 
@@ -177,10 +178,10 @@ func runInstaller(ctx context.Context, d core.Dir, l core.Loader, game, number s
 			steps = append(steps, step)
 		}
 	}
-	p.Begin("Installing "+l.String(), int64(len(steps)))
+	p.Begin(lang.T("Installing %s", l.String()), int64(len(steps)))
 	for _, step := range steps {
 		if err := step.run(ctx, d, s.java, work, values); err != nil {
-			return done, fmt.Errorf("%s could not be installed: %w", l, err)
+			return done, fmt.Errorf(lang.T("%s could not be installed: %w"), l, err)
 		}
 		p.Add(1)
 	}
@@ -241,7 +242,7 @@ func (step processor) run(ctx context.Context, d core.Dir, java, work string, va
 	}
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		return fmt.Errorf("%w. %s", err, strings.TrimSpace(lines[len(lines)-1]))
+		return fmt.Errorf(lang.T("%w. %s"), err, strings.TrimSpace(lines[len(lines)-1]))
 	}
 	return nil
 }
@@ -276,7 +277,7 @@ func findZip(z *zip.Reader, name string) (*zip.File, error) {
 			return f, nil
 		}
 	}
-	return nil, fmt.Errorf("the installer has no %s", path.Base(name))
+	return nil, fmt.Errorf(lang.T("the installer has no %s"), path.Base(name))
 }
 
 func readZipJSON(z *zip.Reader, name string, v any) error {
@@ -301,7 +302,7 @@ func readZip(f *zip.File) ([]byte, error) {
 	defer r.Close()
 	data, err := io.ReadAll(io.LimitReader(r, maxUnzip+1))
 	if err == nil && len(data) > maxUnzip {
-		err = errors.New(path.Base(f.Name) + " is too large")
+		err = errors.New(lang.T("%s is too large", path.Base(f.Name)))
 	}
 	return data, err
 }
@@ -341,5 +342,5 @@ func mainClass(jar string) (string, error) {
 			return strings.TrimSpace(v), nil
 		}
 	}
-	return "", errors.New(filepath.Base(jar) + " cannot be started")
+	return "", errors.New(lang.T("%s cannot be started", filepath.Base(jar)))
 }

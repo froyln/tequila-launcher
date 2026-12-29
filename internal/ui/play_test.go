@@ -285,7 +285,7 @@ func TestTuning(t *testing.T) {
 	}
 	a.toast = toast{}
 	a.form.tuning.java.SetText(self)
-	s.click("None")
+	s.click("No options")
 	s.write("-XX:+UseZGC")
 	s.click("Own size")
 	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {

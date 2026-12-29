@@ -14,6 +14,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/paint"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // maxGIF is how many pixels all frames of a GIF may have together. Unpacked,
@@ -22,9 +24,9 @@ const maxGIF = 48 << 20
 
 // checkGIF adds up the frames without unpacking them.
 func checkGIF(data []byte, w, h int) error {
-	broken := errors.New("the GIF is damaged")
+	broken := errors.New(lang.T("the GIF is damaged"))
 	if w > 1920 || h > 1920 {
-		return errors.New("the GIF has more than 1920 pixels on a side")
+		return errors.New(lang.T("the GIF has more than 1920 pixels on a side"))
 	}
 	if len(data) < 13 {
 		return broken
@@ -59,7 +61,7 @@ func checkGIF(data []byte, w, h int) error {
 			at += 10 + table(d[9]) + 1
 		case 0x3b: // end
 			if pixels > maxGIF {
-				return errors.New("the GIF is too long to play without using a lot of memory. Make it shorter or smaller")
+				return errors.New(lang.T("the GIF is too long to play without using a lot of memory. Make it shorter or smaller"))
 			}
 			return nil
 		default:

@@ -18,6 +18,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -118,7 +119,7 @@ func claim(d core.Dir, id string) (release func()) {
 func List(d core.Dir, id string) ([]Item, error) {
 	var known []Item
 	if err := core.ReadJSON(d.ContentFile(id), &known); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the list of installed mods cannot be read: %w", err)
+		return nil, fmt.Errorf(lang.T("the list of installed mods cannot be read: %w"), err)
 	}
 	var list []Item
 	var places []Item // one for each folder
@@ -183,7 +184,7 @@ func turn(d core.Dir, id string, it Item, on bool) error {
 		return nil
 	}
 	if _, err := os.Lstat(to.path(d, id)); err == nil {
-		return fmt.Errorf("there is a second file for %s in the folder. Remove one of them first", it.Name())
+		return fmt.Errorf(lang.T("there is a second file for %s in the folder. Remove one of them first"), it.Name())
 	}
 	return os.Rename(it.path(d, id), to.path(d, id))
 }
@@ -302,7 +303,7 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 			continue
 		}
 		if n.Kind == content.Mod && in.Loader == core.Vanilla {
-			return nil, fmt.Errorf("%s needs a mod, and %s has no mod loader. Edit it and choose one, such as Fabric", n.by, in.Name)
+			return nil, fmt.Errorf(lang.T("%s needs a mod, and %s has no mod loader. Edit it and choose one, such as Fabric"), n.by, in.Name)
 		}
 		v := n.Version
 		if v == nil {
@@ -314,9 +315,9 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 				if n.Project.Title == "" {
 					n.Project, _ = src.Project(ctx, id) // only for its name
 				}
-				text := fmt.Sprintf("%s has no version for %s", cmp.Or(n.Project.Title, "something it needs"), describe(in, n.Kind))
+				text := lang.T("%s has no version for %s", cmp.Or(n.Project.Title, lang.T("something it needs")), describe(in, n.Kind))
 				if n.by != "" {
-					text = n.by + " needs another mod. " + text
+					text = lang.T("%s needs another mod. %s", n.by, text)
 				}
 				return nil, errors.New(text)
 			}
@@ -348,7 +349,7 @@ func plan(ctx context.Context, src content.Source, in core.Instance, have []Item
 				continue
 			}
 			if dep.ProjectID == "" {
-				return nil, fmt.Errorf("%s needs something that %s does not name. Look at its page", n.Project.Title, src.Name())
+				return nil, fmt.Errorf(lang.T("%s needs something that %s does not name. Look at its page"), n.Project.Title, src.Name())
 			}
 			next := Want{Kind: content.Mod, Project: content.Project{ID: dep.ProjectID}}
 			if n.Kind == content.DataPack {
@@ -406,11 +407,11 @@ func (s step) check() error {
 	f, end := s.version.File, folders[s.kind][1]
 	switch {
 	case f.URL != "" && !strings.HasPrefix(f.URL, scheme):
-		return fmt.Errorf("the address of %s is not safe", s.project.Title)
+		return fmt.Errorf(lang.T("the address of %s is not safe"), s.project.Title)
 	case !filepath.IsLocal(f.Name) || filepath.Base(f.Name) != f.Name || strings.ContainsAny(f.Name, `/\:`) || strings.HasPrefix(f.Name, "."):
-		return fmt.Errorf("the file of %s has a name that is not allowed", s.project.Title)
+		return fmt.Errorf(lang.T("the file of %s has a name that is not allowed"), s.project.Title)
 	case !usable(s.kind, f.Name):
-		return fmt.Errorf("%s is not a %s file, so the game could not use it", f.Name, end)
+		return fmt.Errorf(lang.T("%s is not a %s file, so the game could not use it"), f.Name, end)
 	}
 	return nil
 }
@@ -429,10 +430,10 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 	}
 	for _, w := range wants {
 		if w.Kind == content.DataPack && names[w.World] == "" {
-			return nil, fmt.Errorf("%s has no such world any more", in.Name)
+			return nil, fmt.Errorf(lang.T("%s has no such world any more"), in.Name)
 		}
 		if w.Kind == content.Mod && in.Loader == core.Vanilla {
-			return nil, fmt.Errorf("%s has no mod loader. Edit it and choose one, such as Fabric", in.Name)
+			return nil, fmt.Errorf(lang.T("%s has no mod loader. Edit it and choose one, such as Fabric"), in.Name)
 		}
 	}
 	have, err := List(d, in.ID)

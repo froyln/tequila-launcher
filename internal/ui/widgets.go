@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -17,6 +16,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // clickable is a widget.Clickable that shows a focus ring for keyboard users
@@ -115,15 +115,21 @@ func (c *choice) update(gtx layout.Context, n int) bool {
 func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Dimensions {
 	tight := gtx.Constraints.Max.X < gtx.Dp(700)
 	children := make([]layout.FlexChild, len(names))
+	var x int
+	var chosen image.Rectangle // drawn last, as only then the height is known
 	for i, name := range names {
-		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			face, fg := color.NRGBA{}, mist
-			if i == c.index {
-				face, fg = stone, white
-			} else if c.clicks[i].Hovered() {
+		children[i] = layout.Rigid(func(gtx layout.Context) (d layout.Dimensions) {
+			fg := mist
+			if i == c.index || c.clicks[i].Hovered() {
 				fg = white
 			}
-			return c.clicks[i].block(gtx, name, face, 7, 12, func(gtx layout.Context) layout.Dimensions {
+			defer func() {
+				if i == c.index {
+					chosen = image.Rect(x, 0, x+d.Size.X, 0)
+				}
+				x += d.Size.X
+			}()
+			return c.clicks[i].block(gtx, name, color.NRGBA{}, 7, 12, func(gtx layout.Context) layout.Dimensions {
 				semantic.SelectedOp(i == c.index).Add(gtx.Ops)
 				if c.dots == nil {
 					return t.strong(label, fg, name)(gtx)
@@ -141,9 +147,11 @@ func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Di
 		})
 	}
 	m := op.Record(gtx.Ops)
-	d := layout.Flex{}.Layout(gtx, children...)
+	d := layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	call := m.Stop()
 	sheet(gtx, pebble, image.Rectangle{Max: d.Size})
+	chosen.Max.Y = d.Size.Y
+	sheet(gtx, stone, chosen)
 	call.Add(gtx.Ops)
 	return d
 }
@@ -232,7 +240,7 @@ func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint strin
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					e.LineHeightScale = 1.3
 					t.need(e.Text())
-					return e.Layout(gtx, t.shaper, font.Font{Typeface: "Barlow"}, body, brush(gtx, white), brush(gtx, stone))
+					return e.Layout(gtx, t.shaper, face(regular), body, brush(gtx, white), brush(gtx, stone))
 				}),
 			)
 			call := m.Stop()
@@ -320,11 +328,11 @@ func (s *stepper) layout(gtx layout.Context, t *theme, mb int) layout.Dimensions
 		})
 	}
 	return row(gtx,
-		step(&s.less, &iconMinus, "Less memory", mb > core.MinMemory),
+		step(&s.less, &iconMinus, lang.T("Less memory"), mb > core.MinMemory),
 		layout.Rigid(width(84, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, t.strong(17, white, memory(mb)))
 		})),
-		step(&s.more, &iconPlus, "More memory", mb < core.MemoryLimit()))
+		step(&s.more, &iconPlus, lang.T("More memory"), mb < core.MemoryLimit()))
 }
 
 // flat is a quiet card behind something.

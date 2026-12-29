@@ -12,6 +12,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
@@ -54,7 +55,7 @@ func (p *trash) reload(a *App) {
 		}
 		return func() {
 			if err != nil {
-				a.fail("The trash could not be read. " + err.Error())
+				a.fail(lang.T("The trash could not be read. %s", err.Error()))
 				return
 			}
 			old := map[string]*trashItem{}
@@ -78,7 +79,7 @@ func (p *trash) reload(a *App) {
 
 // describe says what it is. The names are those of the instances there are.
 func (it *trashItem) describe(names map[string]string) {
-	it.name, it.kind = it.Name(), "File"
+	it.name, it.kind = it.Name(), lang.T("File")
 	id, inside := it.Owner()
 	it.owner = id
 	folder, _, _ := strings.Cut(it.From, "/")
@@ -86,28 +87,28 @@ func (it *trashItem) describe(names map[string]string) {
 	case it.Instance != nil:
 		it.name, it.kind = it.Instance.Name, describe(*it.Instance)
 	case it.world != "":
-		it.name, it.kind = it.world, "World"
+		it.name, it.kind = it.world, lang.T("World")
 	case strings.HasPrefix(inside, "backups/"):
-		it.kind = "Backup"
+		it.kind = lang.T("Backup")
 	case folder == "skins":
-		it.name, it.kind = skinName(it.name), "Skin"
+		it.name, it.kind = skinName(it.name), lang.T("Skin")
 	case strings.HasPrefix(inside, "screenshots/"):
-		it.kind = "Screenshot"
+		it.kind = lang.T("Screenshot")
 	case strings.HasPrefix(inside, "mods/"):
-		it.kind = "Mod"
+		it.kind = lang.T("Mod")
 	case strings.HasPrefix(inside, "resourcepacks/"):
-		it.kind = "Resource pack"
+		it.kind = lang.T("Resource pack")
 	case strings.HasPrefix(inside, "shaderpacks/"):
-		it.kind = "Shader pack"
+		it.kind = lang.T("Shader pack")
 	case strings.HasPrefix(inside, "saves/") && strings.Contains(inside, "/datapacks/"):
-		it.kind = "Data pack"
+		it.kind = lang.T("Data pack")
 	}
 	if id != "" {
 		name := names[id]
 		if name == "" {
-			name = "an instance that is gone"
+			name = lang.T("an instance that is gone")
 		}
-		it.kind += " of " + name
+		it.kind += lang.T(" of %s", name)
 	}
 }
 
@@ -142,19 +143,19 @@ func (p *trash) update(gtx layout.Context, a *App) {
 	}
 	if p.empty.Clicked(gtx) && len(p.items) > 0 {
 		all := p.items
-		a.ask("Delete everything in the trash?", plural(len(all), "item")+", "+gigabytes(p.size())+". They are deleted for good, with all worlds in them. Nobody can get them back.",
-			"Keep them", "Delete everything", func() { p.purge(a, all, "The trash is empty.") })
+		a.ask(lang.T("Delete everything in the trash?"), lang.T("%s, %s. They are deleted for good, with all worlds in them. Nobody can get them back.", lang.Plural(len(all), "item"), gigabytes(p.size())),
+			lang.T("Keep them"), lang.T("Delete everything"), func() { p.purge(a, all, lang.T("The trash is empty.")) })
 	}
 	for _, it := range p.items {
 		if it.restore.Clicked(gtx) {
 			p.restore(a, it)
 		}
 		if it.purge.Clicked(gtx) {
-			detail := "It is deleted for good, and nobody can get it back."
+			detail := lang.T("It is deleted for good, and nobody can get it back.")
 			if it.Instance != nil {
-				detail = "Its worlds, mods and settings are deleted for good, and nobody can get them back."
+				detail = lang.T("Its worlds, mods and settings are deleted for good, and nobody can get them back.")
 			}
-			a.ask("Delete "+it.name+"?", detail, "Keep it", "Delete for good", func() { p.purge(a, []*trashItem{it}, "Deleted "+it.name+".") })
+			a.ask(lang.T("Delete %s?", it.name), detail, lang.T("Keep it"), lang.T("Delete for good"), func() { p.purge(a, []*trashItem{it}, lang.T("Deleted %s.", it.name)) })
 		}
 	}
 }
@@ -165,7 +166,7 @@ func (p *trash) restore(a *App, it *trashItem) {
 	}
 	if owner := a.library.instance(it.owner); owner != nil {
 		if a.active(owner.ID) != nil {
-			a.say(owner.Name + " is in use. Stop it first.")
+			a.say(lang.T("%s is in use. Stop it first.", owner.Name))
 			return
 		}
 		if a.occupied(&owner.Instance) {
@@ -178,9 +179,9 @@ func (p *trash) restore(a *App, it *trashItem) {
 		return func() {
 			p.busy = false
 			if err != nil {
-				a.fail("Could not put " + it.name + " back. " + sentence(err))
+				a.fail(lang.T("Could not put %s back. %s", it.name, sentence(err)))
 			} else {
-				a.say("Put " + it.name + " back.")
+				a.say(lang.T("Put %s back.", it.name))
 				a.library.reload(a)
 			}
 			p.reload(a)
@@ -205,7 +206,7 @@ func (p *trash) purge(a *App, items []*trashItem, done string) {
 		return func() {
 			p.busy = false
 			if problem != nil {
-				a.fail("Not everything could be deleted. " + sentence(problem))
+				a.fail(lang.T("Not everything could be deleted. %s", sentence(problem)))
 			} else {
 				a.say(done)
 			}
@@ -221,28 +222,28 @@ func (p *trash) layout(gtx layout.Context, a *App) layout.Dimensions {
 	return layout.Inset{Top: 12, Left: 24, Right: 24, Bottom: 16}.Layout(gtx, width(1000, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				about := "What you remove waits here until you delete it for good."
+				about := lang.T("What you remove waits here until you delete it for good.")
 				if len(p.items) > 0 {
-					about = plural(len(p.items), "item") + ", " + gigabytes(p.size()) + ". They stay until you delete them for good."
+					about = lang.T("%s, %s. They stay until you delete them for good.", lang.Plural(len(p.items), "item"), gigabytes(p.size()))
 				}
 				if p.busy {
-					about = "Working on it."
+					about = lang.T("Working on it.")
 				}
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &p.back, &iconBack, "Back to settings")
+						return t.iconButton(gtx, &p.back, &iconBack, lang.T("Back to settings"))
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return column(gtx, layout.Rigid(t.strong(heading, white, "Trash")), layout.Rigid(t.text(small, medium, mist, about)))
+						return column(gtx, layout.Rigid(t.strong(heading, white, lang.T("Trash"))), layout.Rigid(t.text(small, medium, mist, about)))
 					}), gap(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.button(gtx, &p.folder, stone, &iconFolder, "Open folder")
+						return t.button(gtx, &p.folder, stone, &iconFolder, lang.T("Open folder"))
 					}), gap(8),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if len(p.items) == 0 || p.busy {
 							gtx = gtx.Disabled()
 						}
-						return t.button(gtx, &p.empty, brick, &iconTrash, "Empty trash")
+						return t.button(gtx, &p.empty, brick, &iconTrash, lang.T("Empty trash"))
 					}))
 			}), gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -250,7 +251,7 @@ func (p *trash) layout(gtx layout.Context, a *App) layout.Dimensions {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return t.input(gtx, &p.search, &iconSearch, "Search the trash")
+					return t.input(gtx, &p.search, &iconSearch, lang.T("Search the trash"))
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -259,9 +260,9 @@ func (p *trash) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !p.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case len(p.items) == 0:
-					return t.message(gtx, "The trash is empty", "Instances, mods, skins and screenshots that you remove come here first, so a wrong click costs nothing.", nil)
+					return t.message(gtx, lang.T("The trash is empty"), lang.T("Instances, mods, skins and screenshots that you remove come here first, so a wrong click costs nothing."), nil)
 				case len(list) == 0:
-					return t.message(gtx, "Nothing found", "Nothing in the trash has that name.", nil)
+					return t.message(gtx, lang.T("Nothing found"), lang.T("Nothing in the trash has that name."), nil)
 				}
 				return t.list(gtx, &p.list, len(list), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.line(gtx, a, list[i]) })
@@ -277,10 +278,10 @@ func (p *trash) line(gtx layout.Context, a *App, it *trashItem) layout.Dimension
 	}
 	detail := it.kind
 	if !it.Deleted.IsZero() {
-		detail += ", removed " + ago(it.Deleted, time.Now())
+		detail += lang.T(", removed %s", ago(it.Deleted, time.Now()))
 	}
 	if it.From == "" {
-		detail += ". Tequila does not know where it was"
+		detail += lang.T(". Tequila does not know where it was")
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) }, pad(8, 10, func(gtx layout.Context) layout.Dimensions {
 		return row(gtx,
@@ -297,10 +298,10 @@ func (p *trash) line(gtx layout.Context, a *App, it *trashItem) layout.Dimension
 				if p.busy {
 					fg = mist
 				}
-				return it.restore.block(gtx, "Put back "+it.name, stone, 8, 16, t.strong(label, fg, "Put back"))
+				return it.restore.block(gtx, lang.T("Put back %s", it.name), stone, 8, 16, t.strong(label, fg, lang.T("Put back")))
 			}), gap(6),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.iconButton(gtx, &it.purge, &iconTrash, "Delete "+it.name+" for good")
+				return t.iconButton(gtx, &it.purge, &iconTrash, lang.T("Delete %s for good", it.name))
 			}))
 	}))
 }
@@ -317,11 +318,11 @@ func (it *trashItem) picture(gtx layout.Context, a *App) layout.Dimensions {
 	case it.Instance != nil:
 		w := worldOf(*it.Instance)
 		symbol, p, focus = &iconCube, a.thumb(w, false), scene.Landmark(uint64(w.seed))
-	case strings.HasPrefix(it.kind, "Screenshot"):
+	case strings.Contains(it.From, "/screenshots/"):
 		symbol, p = &iconPicture, a.shot(it.Path, tileSide)
 	case it.world != "":
 		symbol, focus, p = &iconWorld, 0.5, a.worldIcon(it.Path)
-	case it.kind == "Skin":
+	case strings.HasPrefix(it.From, "skins/"):
 		symbol = &iconPlayer
 	}
 	if p != nil {
@@ -338,9 +339,9 @@ func ago(then, now time.Time) string {
 	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 	switch then = then.In(now.Location()); {
 	case !then.Before(today):
-		return "today"
+		return lang.T("today")
 	case !then.Before(today.AddDate(0, 0, -1)):
-		return "yesterday"
+		return lang.T("yesterday")
 	}
-	return "on " + then.Format("2 Jan 2006")
+	return lang.T("on %s", lang.Date(then, "2 Jan 2006"))
 }

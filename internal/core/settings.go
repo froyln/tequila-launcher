@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 const damagedName = "settings-damaged.json"
@@ -26,6 +28,8 @@ type Settings struct {
 
 	// Design is the look of everything: "worlds" or "minimal".
 	Design string `json:"design"`
+	// Language is a code such as "es", or empty for that of the system.
+	Language string `json:"language,omitempty"`
 	// Tabs is where the main navigation goes: "top", "left" or "right".
 	Tabs string `json:"tabs"`
 	// Tiles is the size of instances in the grid: "tiny", "small",
@@ -111,7 +115,7 @@ func (d Dir) LoadSettings() (Settings, error) {
 			return def, nil
 		}
 		if os.Rename(d.settings(), filepath.Join(string(d), damagedName)) == nil {
-			err = fmt.Errorf("%w. The old file is kept as %s", err, damagedName)
+			err = fmt.Errorf(lang.T("%w. The old file is kept as %s"), err, damagedName)
 		}
 		return def, err
 	}

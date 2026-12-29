@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/content"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -291,7 +292,7 @@ func (c Client) get(ctx context.Context, path string, p url.Values, v any) error
 func explain(err error) error {
 	var status *web.StatusError
 	if errors.As(err, &status) && (status.Code == http.StatusForbidden || status.Code == http.StatusUnauthorized) {
-		return errors.New("CurseForge did not accept the key. Check it in Settings, under Discover.")
+		return errors.New(lang.T("CurseForge did not accept the key. Check it in Settings, under Discover."))
 	}
 	return err
 }

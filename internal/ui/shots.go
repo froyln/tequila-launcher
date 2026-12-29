@@ -20,6 +20,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // shots is the page with the screenshots of every instance.
@@ -107,7 +108,7 @@ func loadShot(path string, size image.Point, crop bool) (image.Image, error) {
 		return nil, err
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 {
-		return nil, errors.New("the screenshot has an unreasonable size")
+		return nil, errors.New(lang.T("the screenshot has an unreasonable size"))
 	}
 	if _, err := f.Seek(0, 0); err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	order := max(slices.Index(shotOrders, a.settings.ShotSort), 0)
 	if s.sortBy.Clicked(gtx) {
-		a.pickFrom(shotOrderNames, order, func(i int) {
+		a.pickFrom(lang.All(shotOrderNames...), order, func(i int) {
 			a.settings.ShotSort = shotOrders[i]
 			a.saveSettings()
 			s.list.Position = layout.Position{}
@@ -157,9 +158,9 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 				}
 				return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return row(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return t.input(gtx, &s.search, &iconSearch, "Search by instance")
+						return t.input(gtx, &s.search, &iconSearch, lang.T("Search by instance"))
 					}), gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.menuButton(gtx, &s.sortBy, "Sort", shotOrderNames[order])
+						return t.menuButton(gtx, &s.sortBy, lang.T("Sort"), lang.T(shotOrderNames[order]))
 					}), gap(12))
 				})
 			}),
@@ -168,9 +169,9 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !s.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case len(s.items) == 0:
-					return t.message(gtx, "No screenshots yet", "Press F2 in the game to take one. Those of all your instances show up here.", nil)
+					return t.message(gtx, lang.T("No screenshots yet"), lang.T("Press F2 in the game to take one. Those of all your instances show up here."), nil)
 				case len(s.shown) == 0:
-					return t.message(gtx, "No screenshots found", "No instance with that name has any.", nil)
+					return t.message(gtx, lang.T("No screenshots found"), lang.T("No instance with that name has any."), nil)
 				}
 				return s.grid(gtx, a)
 			}))
@@ -190,7 +191,7 @@ func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
 		if grouped {
 			return it.Instance
 		}
-		return it.Taken.Format("January 2006")
+		return lang.Date(it.Taken, "January 2006")
 	}
 	type part struct {
 		at    int // the column it starts in
@@ -252,11 +253,11 @@ func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
 	})
 }
 
-func (it *shotItem) taken() string { return it.Taken.Format("2 Jan 2006, 15:04") }
+func (it *shotItem) taken() string { return lang.Date(it.Taken, "2 Jan 2006, 15:04") }
 
 func (s *shots) tile(gtx layout.Context, a *App, it *shotItem, size image.Point, named bool) layout.Dimensions {
 	t := a.theme
-	return it.click.layout(gtx, "Screenshot from "+it.taken(), func(gtx layout.Context) layout.Dimensions {
+	return it.click.layout(gtx, lang.T("Screenshot from %s", it.taken()), func(gtx layout.Context) layout.Dimensions {
 		box := image.Rectangle{Max: size}
 		area := rounded(gtx, box).Push(gtx.Ops)
 		fill(gtx, obsidian, box)
@@ -351,20 +352,20 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 		full := gtx.Constraints.Max.Y
 		gtx.Constraints.Min.Y = 0
 		d := row(gtx,
-			button(&s.prev, &iconBack, "Previous screenshot", at > 0), gap(6),
-			button(&s.next, &iconNext, "Next screenshot", at < len(s.shown)-1), gap(18),
+			button(&s.prev, &iconBack, lang.T("Previous screenshot"), at > 0), gap(6),
+			button(&s.next, &iconNext, lang.T("Next screenshot"), at < len(s.shown)-1), gap(18),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return column(gtx, layout.Rigid(t.strong(label, white, it.name)), layout.Rigid(t.text(small, regular, mist, it.taken())))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.button(shrinkTo(gtx), &s.file, stone, &iconPicture, "Open")
+				return t.button(shrinkTo(gtx), &s.file, stone, &iconPicture, lang.T("Open"))
 			}), gap(6),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.button(shrinkTo(gtx), &s.folder, stone, &iconFolder, "Show in folder")
+				return t.button(shrinkTo(gtx), &s.folder, stone, &iconFolder, lang.T("Show in folder"))
 			}), gap(6),
-			button(&s.trash, &iconTrash, "Move to trash", true), gap(18),
+			button(&s.trash, &iconTrash, lang.T("Move to trash"), true), gap(18),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.button(shrinkTo(gtx), &s.done, stone, &iconClose, "Close")
+				return t.button(shrinkTo(gtx), &s.done, stone, &iconClose, lang.T("Close"))
 			}))
 		call := m.Stop()
 		defer op.Offset(image.Pt(0, (full-d.Size.Y)/2)).Push(gtx.Ops).Pop()
@@ -375,10 +376,10 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 
 func (s *shots) confirmTrash(a *App, at int) {
 	it := s.shown[at]
-	a.ask("Move this screenshot to the trash?", "You can put it back from the trash, which is in Settings under Files.",
-		"Keep it", "Move to trash", func() {
+	a.ask(lang.T("Move this screenshot to the trash?"), lang.T("You can put it back from the trash, which is in Settings under Files."),
+		lang.T("Keep it"), lang.T("Move to trash"), func() {
 			if err := a.dir.TrashFile(it.Path); err != nil {
-				a.fail("Could not move the screenshot to the trash. " + err.Error())
+				a.fail(lang.T("Could not move the screenshot to the trash. %s", err.Error()))
 				return
 			}
 			s.items = slices.DeleteFunc(s.items, func(o *shotItem) bool { return o == it })

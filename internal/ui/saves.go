@@ -19,6 +19,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
@@ -103,7 +104,7 @@ func (p *saves) reload(a *App) {
 func (p *saves) work(a *App, verb string, concerned []*instanceItem, do func(context.Context, *mods.Job) error, done string) {
 	for _, it := range concerned {
 		if a.active(it.ID) != nil {
-			a.say(it.Name + " is in use. Stop it first.")
+			a.say(lang.T("%s is in use. Stop it first.", it.Name))
 			return
 		}
 		if a.occupied(&it.Instance) {
@@ -162,9 +163,9 @@ func (p *saves) update(gtx layout.Context, a *App, it *instanceItem) {
 	one := []*instanceItem{it}
 	for _, s := range p.worlds {
 		if s.main.Clicked(gtx) {
-			p.work(a, "Backing up", one, func(ctx context.Context, j *mods.Job) error {
+			p.work(a, lang.T("Backing up"), one, func(ctx context.Context, j *mods.Job) error {
 				return mods.MakeBackup(ctx, a.dir, it.ID, s.Folder, j)
-			}, "Backed up "+s.Name+".")
+			}, lang.T("Backed up %s.", s.Name))
 		}
 		if s.copy.Clicked(gtx) {
 			p.copyTo(a, it, s)
@@ -173,7 +174,7 @@ func (p *saves) update(gtx layout.Context, a *App, it *instanceItem) {
 			a.open(s.path)
 		}
 		if s.remove.Clicked(gtx) {
-			a.ask("Move "+s.Name+" to the trash?", "You can put it back from the trash, which is in Settings under Files. Its backups stay.", "Keep it", "Move to trash", func() {
+			a.ask(lang.T("Move %s to the trash?", s.Name), lang.T("You can put it back from the trash, which is in Settings under Files. Its backups stay."), lang.T("Keep it"), lang.T("Move to trash"), func() {
 				p.drop(a, it, func() error { _, err := a.dir.TrashWorld(it.ID, s.Folder); return err })
 			})
 		}
@@ -183,7 +184,7 @@ func (p *saves) update(gtx layout.Context, a *App, it *instanceItem) {
 			p.restore(a, it, s.backup)
 		}
 		if s.remove.Clicked(gtx) {
-			a.ask("Move this backup to the trash?", "It is of "+s.Name+", made "+when(s.Saved, time.Now())+". You can put it back from the trash, which is in Settings under Files.", "Keep it", "Move to trash", func() {
+			a.ask(lang.T("Move this backup to the trash?"), lang.T("It is of %s, made %s. You can put it back from the trash, which is in Settings under Files.", s.Name, when(s.Saved, time.Now())), lang.T("Keep it"), lang.T("Move to trash"), func() {
 				p.drop(a, it, func() error { return a.dir.TrashFile(s.path) })
 			})
 		}
@@ -193,7 +194,7 @@ func (p *saves) update(gtx layout.Context, a *App, it *instanceItem) {
 // drop moves something to the trash.
 func (p *saves) drop(a *App, it *instanceItem, do func() error) {
 	if a.active(it.ID) != nil {
-		a.say(it.Name + " is in use. Stop it first.")
+		a.say(lang.T("%s is in use. Stop it first.", it.Name))
 		return
 	}
 	if a.occupied(&it.Instance) {
@@ -203,7 +204,7 @@ func (p *saves) drop(a *App, it *instanceItem, do func() error) {
 		err := do()
 		return func() {
 			if err != nil {
-				a.fail("It could not be moved to the trash. " + sentence(err))
+				a.fail(lang.T("It could not be moved to the trash. %s", sentence(err)))
 			}
 			p.reload(a)
 			a.library.reload(a)
@@ -225,7 +226,7 @@ func (a *App) careful(it *instanceItem, name, version string, do func()) {
 		do()
 		return
 	}
-	a.ask(name+" is too new for "+it.Name, "It was last played with Minecraft "+version+", and "+it.Name+" has "+it.GameVersion+". An older Minecraft can damage a world or refuse to open it. The original stays as it is.", "Cancel", "Add it anyway", do)
+	a.ask(lang.T("%s is too new for %s", name, it.Name), lang.T("It was last played with Minecraft %s, and %s has %s. An older Minecraft can damage a world or refuse to open it. The original stays as it is.", version, it.Name, it.GameVersion), lang.T("Cancel"), lang.T("Add it anyway"), do)
 }
 
 // copyTo asks for the instance that gets a copy of a world.
@@ -235,7 +236,7 @@ func (p *saves) copyTo(a *App, it *instanceItem, s *save) {
 	for i, o := range all {
 		names[i] = o.Name
 		if o == it {
-			names[i] += ", this one"
+			names[i] += lang.T(", this one")
 		}
 	}
 	a.pickFrom(names, -1, func(i int) {
@@ -245,9 +246,9 @@ func (p *saves) copyTo(a *App, it *instanceItem, s *save) {
 			if to != it {
 				concerned = append(concerned, to)
 			}
-			p.work(a, "Copying", concerned, func(ctx context.Context, j *mods.Job) error {
+			p.work(a, lang.T("Copying"), concerned, func(ctx context.Context, j *mods.Job) error {
 				return mods.CopyWorld(ctx, a.dir, it.ID, s.Folder, to.ID, j)
-			}, "Copied "+s.Name+" to "+to.Name+".")
+			}, lang.T("Copied %s to %s.", s.Name, to.Name))
 		})
 	})
 }
@@ -256,9 +257,9 @@ func (p *saves) restore(a *App, it *instanceItem, b mods.Backup) {
 	do := func(replace bool) func() {
 		return func() {
 			a.careful(it, b.Name, b.GameVersion, func() {
-				p.work(a, "Restoring", []*instanceItem{it}, func(ctx context.Context, j *mods.Job) error {
+				p.work(a, lang.T("Restoring"), []*instanceItem{it}, func(ctx context.Context, j *mods.Job) error {
 					return mods.Restore(ctx, a.dir, it.ID, b, replace, j)
-				}, b.Name+" is back.")
+				}, lang.T("%s is back.", b.Name))
 			})
 		}
 	}
@@ -266,7 +267,7 @@ func (p *saves) restore(a *App, it *instanceItem, b mods.Backup) {
 		do(false)()
 		return
 	}
-	a.offer("Replace "+b.Name+"?", "The backup was made "+when(b.Made, time.Now())+". The world as it is now goes to the trash, or you can keep both.", "Keep both", do(false), "Replace", do(true))
+	a.offer(lang.T("Replace %s?", b.Name), lang.T("The backup was made %s. The world as it is now goes to the trash, or you can keep both.", when(b.Made, time.Now())), lang.T("Keep both"), do(false), lang.T("Replace"), do(true))
 }
 
 // pick adds a world from a file, such as a map that somebody made.
@@ -284,7 +285,7 @@ func (p *saves) pick(a *App, it *instanceItem) {
 			defer f.Close()
 			file, ok := f.(*os.File) // as on all systems with a desktop
 			if !ok {
-				return b, errors.New("the file cannot be opened")
+				return b, errors.New(lang.T("the file cannot be opened"))
 			}
 			return mods.ReadBackup(file.Name())
 		}()
@@ -296,9 +297,9 @@ func (p *saves) pick(a *App, it *instanceItem) {
 				a.fail(sentence(err))
 			default:
 				a.careful(it, b.Name, b.GameVersion, func() {
-					p.work(a, "Adding", []*instanceItem{it}, func(ctx context.Context, j *mods.Job) error {
+					p.work(a, lang.T("Adding"), []*instanceItem{it}, func(ctx context.Context, j *mods.Job) error {
 						return mods.Restore(ctx, a.dir, it.ID, b, false, j)
-					}, "Added "+b.Name+".")
+					}, lang.T("Added %s.", b.Name))
 				})
 			}
 		}
@@ -313,7 +314,7 @@ func (p *saves) layout(gtx layout.Context, a *App) layout.Dimensions {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	p.update(gtx, a, it)
-	names := []string{"Worlds", "Backups"}
+	names := []string{lang.T("Worlds"), lang.T("Backups")}
 	for i, n := range []int{len(p.worlds), len(p.backups)} {
 		if n > 0 {
 			names[i] += fmt.Sprintf(" (%d)", n)
@@ -324,10 +325,10 @@ func (p *saves) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &p.back, &iconBack, "Back to instances")
+						return t.iconButton(gtx, &p.back, &iconBack, lang.T("Back to instances"))
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return column(gtx, layout.Rigid(t.strong(heading, white, "Worlds of "+it.Name)), layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
+						return column(gtx, layout.Rigid(t.strong(heading, white, lang.T("Worlds of %s", it.Name))), layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
 					}), gap(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						key := jobKey(it.ID, "", "world")
@@ -340,10 +341,10 @@ func (p *saves) layout(gtx layout.Context, a *App) layout.Dimensions {
 						return layout.Dimensions{}
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.button(gtx, &p.folder, stone, &iconFolder, "Open folder")
+						return t.button(gtx, &p.folder, stone, &iconFolder, lang.T("Open folder"))
 					}), gap(8),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.button(gtx, &p.add, gold, &iconPlus, "Add a world")
+						return t.button(gtx, &p.add, gold, &iconPlus, lang.T("Add a world"))
 					}))
 			}), gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.tab.layout(gtx, t, names...) }), gap(12),
@@ -356,11 +357,11 @@ func (p *saves) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !p.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case p.err != nil:
-					return t.message(gtx, "The worlds cannot be listed", sentence(p.err), nil)
+					return t.message(gtx, lang.T("The worlds cannot be listed"), sentence(p.err), nil)
 				case len(list) == 0 && p.tab.index == tabBackups:
-					return t.message(gtx, "No backups yet", "Back up a world before you change mods or the version of Minecraft. Backups that you make in the game show up here as well.", nil)
+					return t.message(gtx, lang.T("No backups yet"), lang.T("Back up a world before you change mods or the version of Minecraft. Backups that you make in the game show up here as well."), nil)
 				case len(list) == 0:
-					return t.message(gtx, "No worlds yet", "Play and make one, or add one that you downloaded as a zip file.", nil)
+					return t.message(gtx, lang.T("No worlds yet"), lang.T("Play and make one, or add one that you downloaded as a zip file."), nil)
 				}
 				return t.list(gtx, &p.list, len(list), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.line(gtx, a, it, list[i]) })
@@ -371,16 +372,15 @@ func (p *saves) layout(gtx layout.Context, a *App) layout.Dimensions {
 
 func (p *saves) line(gtx layout.Context, a *App, it *instanceItem, s *save) layout.Dimensions {
 	t, isWorld := a.theme, s.backup.Path == ""
-	detail := "Saved "
+	detail := lang.T("Saved %s", when(s.Saved, time.Now()))
 	if !isWorld {
-		detail = "Made "
+		detail = lang.T("Made %s", when(s.Saved, time.Now()))
 	}
-	detail += when(s.Saved, time.Now())
 	if s.GameVersion != "" {
-		detail += ", Minecraft " + s.GameVersion
+		detail += lang.T(", Minecraft %s", s.GameVersion)
 	}
 	if s.Folder != s.Name {
-		detail += ", folder " + s.Folder
+		detail += lang.T(", folder %s", s.Folder)
 	}
 	size := ""
 	if s.bytes >= 0 {
@@ -388,15 +388,15 @@ func (p *saves) line(gtx layout.Context, a *App, it *instanceItem, s *save) layo
 	}
 	name := s.Name
 	if !isWorld {
-		name += " from " + when(s.Saved, time.Now()) // several have the same
+		name += lang.T(" from %s", when(s.Saved, time.Now())) // several have the same
 	}
 	icon := func(c *clickable, ic *icon, what string) []layout.FlexChild {
 		return []layout.FlexChild{gap(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.iconButton(gtx, c, ic, what) })}
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) }, pad(8, 10, func(gtx layout.Context) layout.Dimensions {
-		do := "Back up"
+		do := lang.T("Back up")
 		if !isWorld {
-			do = "Restore"
+			do = lang.T("Restore")
 		}
 		children := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -421,10 +421,10 @@ func (p *saves) line(gtx layout.Context, a *App, it *instanceItem, s *save) layo
 			}),
 		}
 		if isWorld {
-			children = append(children, icon(&s.copy, &iconCopy, "Copy "+name)...)
-			children = append(children, icon(&s.open, &iconFolder, "Open the folder of "+name)...)
+			children = append(children, icon(&s.copy, &iconCopy, lang.T("Copy %s", name))...)
+			children = append(children, icon(&s.open, &iconFolder, lang.T("Open the folder of %s", name))...)
 		}
-		children = append(children, icon(&s.remove, &iconTrash, "Move "+name+" to the trash")...)
+		children = append(children, icon(&s.remove, &iconTrash, lang.T("Move %s to the trash", name))...)
 		return row(gtx, children...)
 	}))
 }
@@ -438,5 +438,5 @@ func (a *App) worldIcon(folder string) *picture {
 
 // when tells the day and the time.
 func when(then, now time.Time) string {
-	return ago(then, now) + " at " + then.In(now.Location()).Format("15:04")
+	return lang.T("%s at %s", ago(then, now), then.In(now.Location()).Format("15:04"))
 }

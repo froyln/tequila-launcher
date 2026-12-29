@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // UserAgent identifies the launcher. Modrinth rejects generic ones.
@@ -34,11 +36,11 @@ type StatusError struct {
 func (e *StatusError) Error() string {
 	switch {
 	case e.Code == http.StatusTooManyRequests:
-		return e.Host + " is receiving too many requests. Try again in a minute."
+		return lang.T("%s is receiving too many requests. Try again in a minute.", e.Host)
 	case e.Code >= 500:
-		return fmt.Sprintf("%s is having problems (error %d). Try again later.", e.Host, e.Code)
+		return lang.T("%s is having problems (error %d). Try again later.", e.Host, e.Code)
 	}
-	return fmt.Sprintf("%s refused the request (error %d).", e.Host, e.Code)
+	return lang.T("%s refused the request (error %d).", e.Host, e.Code)
 }
 
 // JSON fetches url and decodes the response into v.
@@ -51,7 +53,7 @@ func JSONWith(ctx context.Context, url string, header http.Header, v any) error 
 		return err
 	}
 	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("unexpected response from the server: %w", err)
+		return fmt.Errorf(lang.T("unexpected response from the server: %w"), err)
 	}
 	return nil
 }
@@ -98,7 +100,7 @@ func get(ctx context.Context, url string, header http.Header, limit int64) (data
 		if ctx.Err() != nil {
 			return nil, -1, ctx.Err()
 		}
-		return nil, 0, fmt.Errorf("cannot reach %s. Check your connection: %w", req.URL.Host, err)
+		return nil, 0, fmt.Errorf(lang.T("cannot reach %s. Check your connection: %w"), req.URL.Host, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -118,7 +120,7 @@ func get(ctx context.Context, url string, header http.Header, limit int64) (data
 		return nil, 0, err
 	}
 	if int64(len(data)) > limit {
-		return nil, -1, errors.New("the response from " + req.URL.Host + " is too large")
+		return nil, -1, errors.New(lang.T("the response from %s is too large", req.URL.Host))
 	}
 	return data, 0, nil
 }
@@ -147,7 +149,7 @@ func Ask(ctx context.Context, url string, header http.Header, question, v any) e
 		return &StatusError{Host: host, Code: status}
 	}
 	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("unexpected response from the server: %w", err)
+		return fmt.Errorf(lang.T("unexpected response from the server: %w"), err)
 	}
 	return nil
 }
@@ -168,7 +170,7 @@ func post(ctx context.Context, url string, header http.Header, kind string, body
 		if ctx.Err() != nil {
 			return nil, 0, ctx.Err()
 		}
-		return nil, 0, fmt.Errorf("cannot reach %s. Check your connection: %w", req.URL.Host, err)
+		return nil, 0, fmt.Errorf(lang.T("cannot reach %s. Check your connection: %w"), req.URL.Host, err)
 	}
 	defer res.Body.Close()
 	data, err = io.ReadAll(io.LimitReader(res.Body, limit))

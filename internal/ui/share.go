@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
@@ -48,11 +49,11 @@ func (a *App) shareMods() {
 			switch {
 			case errors.Is(problem, context.Canceled): // what is shared stays so
 			case problem != nil:
-				a.fail("Not all mods could be read. " + sentence(problem))
+				a.fail(lang.T("Not all mods could be read. %s", sentence(problem)))
 			case saved == 0:
-				a.say("There is nothing more to share.")
+				a.say(lang.T("There is nothing more to share."))
 			default:
-				a.say("Freed " + gigabytes(saved) + ".")
+				a.say(lang.T("Freed %s.", gigabytes(saved)))
 			}
 		}
 	})

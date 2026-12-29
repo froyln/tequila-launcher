@@ -427,6 +427,7 @@ func TestLayouts(t *testing.T) {
 		t.Fatal("size or colour did not change")
 	}
 	s.click("Gold")
+	a.prefs.list.ScrollTo(100) // what a large size moves out of sight
 	s.click("Animate")
 	if !a.settings.Calm {
 		t.Fatal("the checkbox for animations was out of reach")
@@ -629,7 +630,7 @@ func TestGIF(t *testing.T) {
 	a.away = true
 	s.quiet()
 	a.away = false
-	s.click("Play")
+	s.click("Play them")
 	s.quiet()
 	if a.movie != nil {
 		t.Fatal("a GIF that does not play uses memory")

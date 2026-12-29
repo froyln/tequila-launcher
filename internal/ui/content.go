@@ -14,6 +14,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
@@ -116,7 +117,7 @@ func (c *contents) readVersions(a *App) {
 // change does something to the files of an instance that is not running.
 func (a *App) change(it *instanceItem, do func() error) {
 	if a.active(it.ID) != nil {
-		a.say(it.Name + " is in use. Stop it first.")
+		a.say(lang.T("%s is in use. Stop it first.", it.Name))
 		return
 	}
 	if a.occupied(&it.Instance) {
@@ -147,7 +148,7 @@ func (a *App) installWith(it *instanceItem, src content.Source, key string, want
 		return
 	}
 	if a.active(it.ID) != nil {
-		a.say(it.Name + " is in use. Stop it first.")
+		a.say(lang.T("%s is in use. Stop it first.", it.Name))
 		return
 	}
 	in := it.Instance
@@ -177,7 +178,7 @@ func (a *App) installWith(it *instanceItem, src content.Source, key string, want
 				if n := len(added); n > 0 && added[0].World != "" && added[0].World == added[n-1].World {
 					where = added[0].WorldName
 				}
-				a.say("Installed " + listed(names) + " in " + where + ".")
+				a.say(lang.T("Installed %s in %s.", listed(names), where))
 				if done != nil {
 					done()
 				}
@@ -199,13 +200,13 @@ type job struct {
 func (j *job) verb() string {
 	switch {
 	case j.copies:
-		return "Importing"
+		return lang.T("Importing")
 	case j.does != "":
 		return j.does
 	case j.exports:
-		return "Exporting"
+		return lang.T("Exporting")
 	}
-	return "Installing"
+	return lang.T("Installing")
 }
 
 func (a *App) begin(key, pack string) (context.Context, *job) {
@@ -258,7 +259,7 @@ func (a *App) makePack(key, title string, local map[string]string, do func(conte
 				a.showMissing(in, missing)
 				return
 			}
-			a.say(in.Name + " is ready. It is with your instances.")
+			a.say(lang.T("%s is ready. It is with your instances.", in.Name))
 		}
 	})
 }
@@ -268,7 +269,7 @@ func (a *App) makePack(key, title string, local map[string]string, do func(conte
 func (a *App) occupied(it *core.Instance) bool {
 	for key := range a.jobs {
 		if strings.HasPrefix(key, it.ID+" ") {
-			a.say("Tequila is still working on " + it.Name + ". Wait until it is done.")
+			a.say(lang.T("Tequila is still working on %s. Wait until it is done.", it.Name))
 			return true
 		}
 	}
@@ -279,17 +280,17 @@ func (a *App) occupied(it *core.Instance) bool {
 // question.
 func (a *App) changePack(it *instanceItem, src content.Source, v content.Version) {
 	if a.active(it.ID) != nil {
-		a.say(it.Name + " is in use. Stop it first.")
+		a.say(lang.T("%s is in use. Stop it first.", it.Name))
 		return
 	}
 	if a.occupied(&it.Instance) {
 		return
 	}
-	detail := "Files that you changed, removed or turned off stay that way, and so do your worlds."
+	detail := lang.T("Files that you changed, removed or turned off stay that way, and so do your worlds.")
 	if !slices.Contains(v.GameVersions, it.GameVersion) && len(v.GameVersions) > 0 {
-		detail = "It is for Minecraft " + v.GameVersions[len(v.GameVersions)-1] + ". A world cannot go back to an older Minecraft, so back up yours first, under Worlds. " + detail
+		detail = lang.T("It is for Minecraft %s. A world cannot go back to an older Minecraft, so back up yours first, under Worlds. %s", v.GameVersions[len(v.GameVersions)-1], detail)
 	}
-	a.offer("Change to "+v.Name+"?", detail, "Not now", nil, "Change", func() { a.movePackWith(it, src, v, nil) })
+	a.offer(lang.T("Change to %s?", v.Name), detail, lang.T("Not now"), nil, lang.T("Change"), func() { a.movePackWith(it, src, v, nil) })
 }
 
 // movePackWith changes the version with files that the user has downloaded, by
@@ -321,12 +322,12 @@ func (a *App) movePackWith(it *instanceItem, src content.Source, v content.Versi
 			case err != nil:
 				a.fail(sentence(err))
 			case len(report.Beside) > 0:
-				a.offer(name+" now has "+v.Name, "You and the modpack both changed "+plural(len(report.Beside), "file")+". Yours stay in use. Those of the modpack are beside them, and their names end in .pack-new.",
-					"Done", nil, "Open folder", func() { a.open(a.dir.GameDir(id)) })
+				a.offer(lang.T("%s now has %s", name, v.Name), lang.T("You and the modpack both changed %s. Yours stay in use. Those of the modpack are beside them, and their names end in .pack-new.", lang.Plural(len(report.Beside), "file")),
+					lang.T("Done"), nil, lang.T("Open folder"), func() { a.open(a.dir.GameDir(id)) })
 			case len(report.Missing) > 0:
 				a.showMissing(it.Instance, report.Missing)
 			default:
-				a.say(name + " now has " + v.Name + ".")
+				a.say(lang.T("%s now has %s.", name, v.Name))
 			}
 		}
 	})
@@ -335,14 +336,14 @@ func (a *App) movePackWith(it *instanceItem, src content.Source, v content.Versi
 // stopPack asks before the work of minutes is thrown away.
 func (a *App) stopPack(j *job) {
 	if j.exports {
-		a.ask("Stop exporting "+j.pack+"?", "The unfinished file is removed. The instance stays as it is.", "Keep going", "Stop", j.cancel)
+		a.ask(lang.T("Stop exporting %s?", j.pack), lang.T("The unfinished file is removed. The instance stays as it is."), lang.T("Keep going"), lang.T("Stop"), j.cancel)
 		return
 	}
 	if j.copies {
-		a.ask("Stop importing "+j.pack+"?", "Instances that are done stay. The originals are not touched.", "Keep going", "Stop", j.cancel)
+		a.ask(lang.T("Stop importing %s?", j.pack), lang.T("Instances that are done stay. The originals are not touched."), lang.T("Keep going"), lang.T("Stop"), j.cancel)
 		return
 	}
-	a.ask("Stop installing "+j.pack+"?", "What has been downloaded for it is thrown away.", "Keep going", "Stop", j.cancel)
+	a.ask(lang.T("Stop installing %s?", j.pack), lang.T("What has been downloaded for it is thrown away."), lang.T("Keep going"), lang.T("Stop"), j.cancel)
 }
 
 // installing returns the installation of a modpack that is under way, if any.
@@ -360,13 +361,13 @@ func (a *App) installing() *job {
 func listed(names []string) string {
 	switch n := len(names); {
 	case n == 0:
-		return "nothing new"
+		return lang.T("nothing new")
 	case n == 1:
 		return names[0]
 	case n > 4:
-		return names[0] + " and " + fmt.Sprint(n-1) + " more"
+		return lang.T("%s and %s more", names[0], fmt.Sprint(n-1))
 	default:
-		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+		return lang.T("%s and %s", strings.Join(names[:n-1], ", "), names[n-1])
 	}
 }
 
@@ -459,9 +460,9 @@ func (c *contents) lookForUpdates(a *App, it *instanceItem) {
 			}
 			switch {
 			case err != nil:
-				a.fail("Not everything could be checked. " + sentence(err))
+				a.fail(lang.T("Not everything could be checked. %s", sentence(err)))
 			case n == 0:
-				a.say("Everything is up to date.")
+				a.say(lang.T("Everything is up to date."))
 			}
 		}
 	})
@@ -522,12 +523,12 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 		r := c.row(m)
 		if r.on.Clicked(gtx) {
 			if by := m.NeededBy(c.items); !m.Off && len(by) > 0 {
-				effect := "The game will probably not start"
+				effect := lang.T("The game will probably not start")
 				if m.World != "" {
-					effect = m.WorldName + " may not work"
+					effect = lang.T("%s may not work", m.WorldName)
 				}
-				a.offer("Turn off "+m.Name()+"?", effect+", as "+listed(by)+" cannot do without it.", "Keep it on", nil,
-					"Turn off", func() { a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, false) }) })
+				a.offer(lang.T("Turn off %s?", m.Name()), lang.T("%s, as %s cannot do without it.", effect, listed(by)), lang.T("Keep it on"), nil,
+					lang.T("Turn off"), func() { a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, false) }) })
 				continue
 			}
 			a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, m.Off) })
@@ -542,13 +543,13 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 			}
 		}
 		if r.remove.Clicked(gtx) {
-			detail := "You can put it back from the trash, which is in Settings under Files."
+			detail := lang.T("You can put it back from the trash, which is in Settings under Files.")
 			if m.World != "" {
-				detail = "What it has already done to " + m.WorldName + " stays. " + detail
+				detail = lang.T("What it has already done to %s stays. %s", m.WorldName, detail)
 			} else if by := m.NeededBy(c.items); len(by) > 0 {
-				detail = "The game will probably not start, as " + listed(by) + " cannot do without it."
+				detail = lang.T("The game will probably not start, as %s cannot do without it.", listed(by))
 			}
-			a.ask("Move "+m.Name()+" to the trash?", detail, "Keep it", "Move to trash", func() {
+			a.ask(lang.T("Move %s to the trash?", m.Name()), detail, lang.T("Keep it"), lang.T("Move to trash"), func() {
 				a.change(it, func() error { return mods.Remove(a.dir, it.ID, m) })
 			})
 		}
@@ -572,12 +573,12 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 				n++
 			}
 		}
-		names[i] = kindNames[k]
+		names[i] = lang.T(kindNames[k])
 		if n > 0 {
 			names[i] += fmt.Sprintf(" (%d)", n)
 		}
 	}
-	what := strings.ToLower(kindNames[c.kindNow()])
+	what := lang.Lower(lang.T(kindNames[c.kindNow()]))
 	button := func(cl *clickable, face int, ic *icon, name string) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if face == 0 {
@@ -591,7 +592,7 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &c.back, &iconBack, "Back to instances")
+						return t.iconButton(gtx, &c.back, &iconBack, lang.T("Back to instances"))
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return column(gtx, layout.Rigid(t.strong(heading, white, it.Name)), layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))
@@ -601,11 +602,11 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 							return layout.Dimensions{}
 						}
 						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &c.get, stone, &iconGet, plural(len(c.missing), "file")+" missing")
+							return t.button(gtx, &c.get, stone, &iconGet, lang.T("%s missing", lang.Plural(len(c.missing), "file")))
 						})
 					}),
-					button(&c.folder, 1, &iconFolder, "Open folder"), gap(8),
-					button(&c.add, 0, &iconPlus, "Add "+what))
+					button(&c.folder, 1, &iconFolder, lang.T("Open folder")), gap(8),
+					button(&c.add, 0, &iconPlus, lang.T("Add %s", what)))
 			}), gap(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if c.pack == nil {
@@ -617,7 +618,7 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.kind.layout(gtx, t, names...) }), gap(8),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return t.input(gtx, &c.search, &iconSearch, "Search "+what)
+						return t.input(gtx, &c.search, &iconSearch, lang.T("Search %s", what))
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if c.updatable() {
@@ -632,15 +633,15 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 				case !c.loaded:
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				case c.err != nil:
-					return t.message(gtx, "The mods cannot be listed", sentence(c.err), nil)
+					return t.message(gtx, lang.T("The mods cannot be listed"), sentence(c.err), nil)
 				case len(list) == 0 && c.search.Len() > 0:
-					return t.message(gtx, "Nothing found", "No "+what+" with that name are installed.", nil)
+					return t.message(gtx, lang.T("Nothing found"), lang.T("No %s with that name are installed.", what), nil)
 				case len(list) == 0 && c.kindNow() == content.Mod && it.Loader == core.Vanilla:
-					return t.message(gtx, "Mods need a mod loader", "Edit "+it.Name+" and choose one, such as Fabric. Resource packs work without one.", nil)
+					return t.message(gtx, lang.T("Mods need a mod loader"), lang.T("Edit %s and choose one, such as Fabric. Resource packs work without one.", it.Name), nil)
 				case len(list) == 0 && c.kindNow() == content.DataPack:
-					return t.message(gtx, "No data packs yet", "Each belongs to one world. Add some from Discover, and choose the world there.", nil)
+					return t.message(gtx, lang.T("No data packs yet"), lang.T("Each belongs to one world. Add some from Discover, and choose the world there."), nil)
 				case len(list) == 0:
-					return t.message(gtx, "No "+what+" yet", "Add some from Discover, or put files into the folder.", nil)
+					return t.message(gtx, lang.T("No %s yet", what), lang.T("Add some from Discover, or put files into the folder."), nil)
 				}
 				return t.list(gtx, &c.list, len(list), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Bottom: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.line(gtx, a, list[i]) })
@@ -652,19 +653,19 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 // packLine names the modpack and offers its other versions.
 func (c *contents) packLine(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
 	t, better := a.theme, c.pack.Better(c.versions, it.GameVersion)
-	detail := "Up to date"
+	detail := lang.T("Up to date")
 	switch {
 	case c.packSite(a) == nil:
-		detail = c.pack.Site + " is not set up, so its versions cannot be read"
+		detail = lang.T("%s is not set up, so its versions cannot be read", c.pack.Site)
 	case c.versionsErr != nil:
-		detail = "Its versions could not be read"
+		detail = lang.T("Its versions could not be read")
 	case c.versions == nil:
-		detail = "Looking for updates"
+		detail = lang.T("Looking for updates")
 	case better != nil:
-		detail = better.Name + " is out"
+		detail = lang.T("%s is out", better.Name)
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flat(gtx, obsidian) }, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
-		text, busy := a.progress(gtx, jobKey(it.ID, c.pack.Site, "modpack"), "Cancel")
+		text, busy := a.progress(gtx, jobKey(it.ID, c.pack.Site, "modpack"), lang.T("Cancel"))
 		return row(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return column(gtx, layout.Rigid(t.strong(label, white, c.pack.Project.Title+", "+c.pack.Version.Name)), layout.Rigid(t.text(small, regular, mist, detail)))
@@ -673,14 +674,14 @@ func (c *contents) packLine(gtx layout.Context, a *App, it *instanceItem) layout
 				if busy || len(c.versions) < 2 {
 					return layout.Dimensions{}
 				}
-				return t.button(gtx, &c.packPick, stone, nil, "Other versions")
+				return t.button(gtx, &c.packPick, stone, nil, lang.T("Other versions"))
 			}), gap(6),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				switch {
 				case busy:
 					return t.button(gtx, &c.packUpdate, stone, &iconClose, text)
 				case better != nil:
-					return t.button(gtx, &c.packUpdate, gold, nil, "Update modpack")
+					return t.button(gtx, &c.packUpdate, gold, nil, lang.T("Update modpack"))
 				}
 				return layout.Dimensions{}
 			}))
@@ -690,18 +691,18 @@ func (c *contents) packLine(gtx layout.Context, a *App, it *instanceItem) layout
 func (c *contents) updateButton(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
 	t, n := a.theme, 0
 	for site, list := range c.updates {
-		if text, busy := a.progress(gtx, jobKey(it.ID, site, "updates"), "Updating"); busy {
+		if text, busy := a.progress(gtx, jobKey(it.ID, site, "updates"), lang.T("Updating")); busy {
 			return t.button(gtx.Disabled(), &c.all, stone, nil, text)
 		}
 		n += len(list)
 	}
 	switch {
 	case c.checking:
-		return t.button(gtx.Disabled(), &c.check, stone, nil, "Checking")
+		return t.button(gtx.Disabled(), &c.check, stone, nil, lang.T("Checking"))
 	case n > 0:
-		return t.button(gtx, &c.all, gold, nil, "Update all ("+fmt.Sprint(n)+")")
+		return t.button(gtx, &c.all, gold, nil, lang.T("Update all (%s)", fmt.Sprint(n)))
 	}
-	return t.button(gtx, &c.check, stone, nil, "Look for updates")
+	return t.button(gtx, &c.check, stone, nil, lang.T("Look for updates"))
 }
 
 // line is one installed thing: whether it is on, what it is, and what can be
@@ -715,15 +716,15 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 	detail := m.VersionName
 	switch {
 	case m.Project == "" && m.Pack:
-		detail = "Part of the modpack"
+		detail = lang.T("Part of the modpack")
 	case m.Project == "":
-		detail = "Added by you"
+		detail = lang.T("Added by you")
 	}
 	if m.World != "" {
-		detail += ", in " + m.WorldName
+		detail += lang.T(", in %s", m.WorldName)
 	}
 	if m.Off {
-		detail += ", off"
+		detail += lang.T(", off")
 	}
 	texts := []layout.FlexChild{layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail))}
 	for _, p := range c.problems {
@@ -735,7 +736,9 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 		return flat(gtx, obsidian)
 	}, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
 		return row(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.tick(gtx, &r.on, !m.Off, "Use "+m.Name()) }), gap(10),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return t.tick(gtx, &r.on, !m.Off, lang.T("Use %s", m.Name()))
+			}), gap(10),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return projectIcon(gtx, a, m.Icon, m.Color, gtx.Dp(36))
 			}), gap(12),
@@ -743,22 +746,22 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 				return column(gtx, texts...)
 			}), gap(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if text, busy := a.progress(gtx, c.itemKey(m), "Updating"); busy {
+				if text, busy := a.progress(gtx, c.itemKey(m), lang.T("Updating")); busy {
 					return t.button(gtx.Disabled(), &r.update, stone, nil, text)
 				}
 				if c.newer(m) == nil {
 					return layout.Dimensions{}
 				}
-				return t.button(gtx, &r.update, gold, nil, "Update")
+				return t.button(gtx, &r.update, gold, nil, lang.T("Update"))
 			}), gap(6),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if m.Page == "" {
 					return layout.Dimensions{}
 				}
-				return t.button(gtx, &r.page, stone, nil, "Page")
+				return t.button(gtx, &r.page, stone, nil, lang.T("Page"))
 			}), gap(6),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return t.iconButton(gtx, &r.remove, &iconTrash, "Remove "+m.Name())
+				return t.iconButton(gtx, &r.remove, &iconTrash, lang.T("Remove %s", m.Name()))
 			}))
 	}))
 }

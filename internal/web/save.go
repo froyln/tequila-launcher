@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Parallel is how many files are worth downloading at once.
@@ -70,9 +72,9 @@ func save(ctx context.Context, url string, header map[string]string, path, sum s
 			return ctx.Err()
 		}
 		if inner.Err() != nil {
-			return fmt.Errorf("%s stopped answering", host)
+			return fmt.Errorf(lang.T("%s stopped answering"), host)
 		}
-		return fmt.Errorf("cannot reach %s. Check your connection: %w", host, err)
+		return fmt.Errorf(lang.T("cannot reach %s. Check your connection: %w"), host, err)
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	for k, v := range header {
@@ -116,7 +118,7 @@ func save(ctx context.Context, url string, header map[string]string, path, sum s
 		}
 	}
 	if have := hex.EncodeToString(hash.Sum(nil)); sum != "" && !strings.EqualFold(have, sum) {
-		return size, true, fmt.Errorf("%s from %s arrived damaged", filepath.Base(path), host)
+		return size, true, fmt.Errorf(lang.T("%s from %s arrived damaged"), filepath.Base(path), host)
 	}
 	if err := errors.Join(f.Chmod(0o644), f.Close()); err != nil {
 		return size, false, err

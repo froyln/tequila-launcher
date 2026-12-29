@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -20,7 +21,7 @@ func ValidName(s string) bool { return playerName.MatchString(s) }
 // FetchSkin downloads the skin that a player is wearing now.
 func FetchSkin(ctx context.Context, player string) ([]byte, error) {
 	if !ValidName(player) {
-		return nil, errors.New("a player name has up to 16 letters, digits and underscores")
+		return nil, errors.New(lang.T("a player name has up to 16 letters, digits and underscores"))
 	}
 	var id struct {
 		ID string `json:"id"`
@@ -28,7 +29,7 @@ func FetchSkin(ctx context.Context, player string) ([]byte, error) {
 	err := web.JSON(ctx, "https://api.mojang.com/users/profiles/minecraft/"+player, &id)
 	var status *web.StatusError
 	if errors.As(err, &status) && (status.Code == http.StatusNotFound || status.Code == http.StatusNoContent) {
-		return nil, errors.New("there is no player called " + player)
+		return nil, errors.New(lang.T("there is no player called %s", player))
 	}
 	if err != nil {
 		return nil, err
@@ -51,7 +52,7 @@ func FetchSkin(ctx context.Context, player string) ([]byte, error) {
 	return nil, errNoSkin
 }
 
-var errNoSkin = errors.New("this player has no skin of their own")
+var errNoSkin error = lang.Error("this player has no skin of their own")
 
 // skinURL finds the address of the skin in a profile's "textures" property.
 func skinURL(property string) (string, error) {
@@ -72,7 +73,7 @@ func skinURL(property string) (string, error) {
 	}
 	u, err := url.Parse(v.Textures.Skin.URL)
 	if err != nil || u.Host != "textures.minecraft.net" {
-		return "", errors.New("the skin is at an unexpected address")
+		return "", errors.New(lang.T("the skin is at an unexpected address"))
 	}
 	u.Scheme = "https" // the service still hands out http links
 	return u.String(), nil

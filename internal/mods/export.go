@@ -18,6 +18,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // packKeys name the mod loaders in packs of Modrinth's kind. It has no names
@@ -123,7 +124,7 @@ type packIndexFile struct {
 // returns the names of the mods and packs among those.
 func ExportPack(ctx context.Context, d core.Dir, site Describer, e Export, out *os.File, j *Job) (inside []string, err error) {
 	if !CanExport(e.Instance.Loader) {
-		return nil, fmt.Errorf("modpacks cannot say that they need %s", e.Instance.Loader)
+		return nil, fmt.Errorf(lang.T("modpacks cannot say that they need %s"), e.Instance.Loader)
 	}
 	defer claim(d, e.Instance.ID)()
 	game := d.GameDir(e.Instance.ID)
@@ -139,7 +140,7 @@ func ExportPack(ctx context.Context, d core.Dir, site Describer, e Export, out *
 				return nil // the pack is being saved in the instance
 			}
 			if !allowed(name) {
-				return fmt.Errorf("%q has a name that does not work on Windows. Rename it, or leave out %s", name, part)
+				return fmt.Errorf(lang.T("%q has a name that does not work on Windows. Rename it, or leave out %s"), name, part)
 			}
 			files = append(files, exported{name: name, size: info.Size()})
 			total += info.Size()
@@ -158,7 +159,7 @@ func ExportPack(ctx context.Context, d core.Dir, site Describer, e Export, out *
 		Dependencies: map[string]string{"minecraft": e.Instance.GameVersion}}
 	if key := packKeys[e.Instance.Loader]; key != "" {
 		if e.LoaderVersion == "" {
-			return nil, fmt.Errorf("the version of %s is not known", e.Instance.Loader)
+			return nil, fmt.Errorf(lang.T("the version of %s is not known"), e.Instance.Loader)
 		}
 		index.Dependencies[key] = e.LoaderVersion
 	}
@@ -170,7 +171,7 @@ func ExportPack(ctx context.Context, d core.Dir, site Describer, e Export, out *
 			continue
 		}
 		if left -= f.size; left < 0 {
-			return nil, errors.New("this would be more than 4 GB, which is too large for a modpack. Leave something out, such as worlds")
+			return nil, errors.New(lang.T("this would be more than 4 GB, which is too large for a modpack. Leave something out, such as worlds"))
 		}
 		if installable(f.name) {
 			inside = append(inside, path.Base(f.name))

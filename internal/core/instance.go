@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Loader is a mod loader.
@@ -42,7 +44,7 @@ var Loaders = []Loader{Vanilla, Fabric, NeoForge, Forge, Quilt, Cleanroom, Legac
 func (l Loader) String() string {
 	switch l {
 	case Vanilla:
-		return "None"
+		return lang.T("None")
 	case Fabric:
 		return "Fabric"
 	case Quilt:
@@ -130,15 +132,15 @@ func (in *Instance) tidy() error {
 	in.Java, in.JavaOptions = strings.TrimSpace(in.Java), strings.TrimSpace(in.JavaOptions)
 	switch {
 	case in.Name == "":
-		return errors.New("the instance needs a name")
+		return errors.New(lang.T("the instance needs a name"))
 	case in.GameVersion == "":
-		return errors.New("the instance needs a Minecraft version")
+		return errors.New(lang.T("the instance needs a Minecraft version"))
 	case !slices.Contains(Loaders, in.Loader):
-		return fmt.Errorf("unknown mod loader %q", in.Loader)
+		return fmt.Errorf(lang.T("unknown mod loader %q"), in.Loader)
 	case in.MemoryMB < MinMemory || in.MemoryMB > MaxMemory:
-		return fmt.Errorf("memory must be between %d and %d MB", MinMemory, MaxMemory)
+		return fmt.Errorf(lang.T("memory must be between %d and %d MB"), MinMemory, MaxMemory)
 	case (in.Width != 0 || in.Height != 0) && !WindowFits(in.Width, in.Height):
-		return errors.New("the window must be between 320 x 240 and 16384 x 16384")
+		return errors.New(lang.T("the window must be between 320 x 240 and 16384 x 16384"))
 	}
 	return nil
 }
@@ -168,7 +170,7 @@ func (d Dir) CopyInstance(ctx context.Context, in Instance) (Instance, error) {
 		return in, err
 	}
 	from := d.GameDir(in.ID)
-	in.Name += " copy"
+	in.Name += lang.T(" copy")
 	in.Played, in.PlayedSeconds = time.Time{}, 0
 	records := []string{d.ContentFile(in.ID), d.PackFile(in.ID)}
 	return d.BuildInstance(in, func(game string) error {
@@ -277,10 +279,10 @@ func (d Dir) ListInstances() ([]Instance, error) {
 		var in Instance
 		err := ReadJSON(filepath.Join(d.InstanceDir(e.Name()), "instance.json"), &in)
 		if err == nil && in.Format > instanceFormat {
-			err = errors.New("it was made by a newer version of the launcher")
+			err = errors.New(lang.T("it was made by a newer version of the launcher"))
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("cannot read instance %q: %w", e.Name(), err))
+			errs = append(errs, fmt.Errorf(lang.T("cannot read instance %q: %w"), e.Name(), err))
 			continue
 		}
 		in.ID = e.Name()
@@ -352,7 +354,7 @@ func (d Dir) PackFile(id string) string { return filepath.Join(d.InstanceDir(id)
 // out of the data folder.
 func checkID(id string) error {
 	if id == "" || strings.HasPrefix(id, ".") || filepath.Base(id) != id || !filepath.IsLocal(id) {
-		return fmt.Errorf("invalid instance ID %q", id)
+		return fmt.Errorf(lang.T("invalid instance ID %q"), id)
 	}
 	return nil
 }

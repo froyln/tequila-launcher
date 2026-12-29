@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Dir is the root of the launcher's data folder.
@@ -44,7 +46,7 @@ func DefaultDir() (Dir, error) {
 		}
 	}
 	if base == "" {
-		return "", errors.New("cannot find your data folder; set TEQUILA_HOME to choose one")
+		return "", errors.New(lang.T("cannot find your data folder; set TEQUILA_HOME to choose one"))
 	}
 	return Dir(filepath.Join(base, "tequila-launcher")), nil
 }

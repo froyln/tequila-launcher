@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
@@ -33,7 +34,7 @@ func discard(ctx context.Context, p *Progress, files []file) error {
 	for _, f := range files {
 		total += f.size
 	}
-	p.Begin("Checking files", total)
+	p.Begin(lang.T("Checking files"), total)
 	for _, f := range files {
 		if ctx.Err() != nil {
 			return ctx.Err()

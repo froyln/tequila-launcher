@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Player is who plays.
@@ -148,7 +149,7 @@ func (g *Game) Start(p Player) (*Process, error) {
 	path := runningFile(g.dir, g.instance.ID)
 	hold, free := core.Hold(path)
 	if !free {
-		return nil, errors.New("it is still running. Close the game first")
+		return nil, errors.New(lang.T("it is still running. Close the game first"))
 	}
 	defer hold.Close() // the game has it too by then
 	natives := filepath.Join(g.dir.InstanceDir(g.instance.ID), "natives")

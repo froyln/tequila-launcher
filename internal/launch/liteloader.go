@@ -8,6 +8,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // liteLoaders are the last builds of LiteLoader, by version of Minecraft. The
@@ -66,9 +67,9 @@ func Supports(l core.Loader, game string) error {
 	}
 	last := len(games) - 1
 	if last == 0 {
-		return fmt.Errorf("%s is only for Minecraft %s. Choose that version or another mod loader", l, games[0])
+		return fmt.Errorf(lang.T("%s is only for Minecraft %s. Choose that version or another mod loader"), l, games[0])
 	}
-	return fmt.Errorf("%s is only for Minecraft %s and %s. Choose one of them or another mod loader", l, strings.Join(games[:last], ", "), games[last])
+	return fmt.Errorf(lang.T("%s is only for Minecraft %s and %s. Choose one of them or another mod loader"), l, strings.Join(games[:last], ", "), games[last])
 }
 
 // Fixed reports whether a loader has a single version for each of the game.

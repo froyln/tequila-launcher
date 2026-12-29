@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // FindJava returns the program of a Java that the user has chosen, which can be
@@ -19,15 +21,15 @@ import (
 func FindJava(path string) (string, error) {
 	path = strings.Trim(strings.TrimSpace(path), `"`)
 	if !filepath.IsAbs(path) {
-		return "", errors.New("the path to Java has to be a full one")
+		return "", errors.New(lang.T("the path to Java has to be a full one"))
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", fmt.Errorf("there is no Java at %s", path)
+		return "", fmt.Errorf(lang.T("there is no Java at %s"), path)
 	}
 	if !info.IsDir() {
 		if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
-			return "", fmt.Errorf("%s is not a program", filepath.Base(path))
+			return "", fmt.Errorf(lang.T("%s is not a program"), filepath.Base(path))
 		}
 		return path, nil
 	}
@@ -41,7 +43,7 @@ func FindJava(path string) (string, error) {
 			return full, nil
 		}
 	}
-	return "", fmt.Errorf("the folder %s has no Java in it", filepath.Base(path))
+	return "", fmt.Errorf(lang.T("the folder %s has no Java in it"), filepath.Base(path))
 }
 
 // ownJava checks the Java that the user has chosen for an instance. One that is
@@ -64,10 +66,10 @@ func ownJava(ctx context.Context, path, game string, need int) (string, error) {
 		return "", ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("the Java you chose does not start: %w", err)
+		return "", fmt.Errorf(lang.T("the Java you chose does not start: %w"), err)
 	}
 	if have := javaNumber(string(out)); have > 0 && have < need {
-		return "", fmt.Errorf("Minecraft %s needs Java %d or newer, and the one you chose is Java %d", game, need, have)
+		return "", fmt.Errorf(lang.T("Minecraft %s needs Java %d or newer, and the one you chose is Java %d"), game, need, have)
 	}
 	return program, nil
 }
