@@ -99,6 +99,7 @@
 	"it is not there": "não está lá",
 	"the folder for downloads cannot be read: %w": "não foi possível ler a pasta de downloads: %w",
 	"the web page on %s is the only place to download %s": "a página do %s é o único lugar para baixar %s",
+	"%s does not work with %s.": "%s não funciona com %s.",
 	"%s does not work with %s %s.": "%s não funciona com %s %s.",
 	"%s is for %s, and this instance has %s.": "%s é para %s, e esta instância tem %s.",
 	"%s is not made for Minecraft %s.": "%s não foi feito para Minecraft %s.",

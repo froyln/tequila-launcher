@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -187,7 +186,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 		if len(f.mods) == 0 {
 			// Those for servers have a description that was understood.
 			if len(f.loaders) > 0 && !slices.ContainsFunc(f.loaders, func(l string) bool { return loads(in, l) }) && !(connected && slices.Contains(f.loaders, "Fabric")) {
-				wrong(strings.Join(f.loaders, " and "))
+				wrong(listNames(f.loaders))
 			}
 			continue
 		}
@@ -244,7 +243,7 @@ func compare(in core.Instance, list []Item, files []manifest, trusting bool) (pr
 				if n.breaks {
 					// The loader takes one of them, so all have to be bad.
 					if len(have) > 0 && !slices.ContainsFunc(have, func(c copy) bool { return c.file == i || n.fits(c.version) != yes }) {
-						tell(strings.TrimSpace(fmt.Sprintf("%s does not work with %s %s", name(i), cmp.Or(have[0].name, name(have[0].file)), have[0].version)) + ".")
+						tell(lang.T("%s does not work with %s.", name(i), strings.TrimSpace(cmp.Or(have[0].name, name(have[0].file))+" "+have[0].version)))
 					}
 					continue
 				}

@@ -99,6 +99,7 @@
 	"it is not there": "そこにありません",
 	"the folder for downloads cannot be read: %w": "ダウンロードフォルダーを読み込めません: %w",
 	"the web page on %s is the only place to download %s": "%[2]s は %[1]s の Web ページからしかダウンロードできません",
+	"%s does not work with %s.": "%s は %s では動作しません。",
 	"%s does not work with %s %s.": "%s は %s %s では動作しません。",
 	"%s is for %s, and this instance has %s.": "%s は %s 用ですが、このインスタンスは %s です。",
 	"%s is not made for Minecraft %s.": "%s は Minecraft %s 用ではありません。",

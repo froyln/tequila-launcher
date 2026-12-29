@@ -99,6 +99,7 @@
 	"it is not there": "它不在那里",
 	"the folder for downloads cannot be read: %w": "无法读取下载文件夹：%w",
 	"the web page on %s is the only place to download %s": "%[2]s 只能从 %[1]s 的网页下载",
+	"%s does not work with %s.": "%s 不兼容 %s。",
 	"%s does not work with %s %s.": "%s 不兼容 %s %s。",
 	"%s is for %s, and this instance has %s.": "%s 适用于 %s，而此实例使用 %s。",
 	"%s is not made for Minecraft %s.": "%s 不适用于 Minecraft %s。",
