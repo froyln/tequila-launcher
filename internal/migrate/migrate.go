@@ -155,6 +155,7 @@ var parts = map[string]core.Loader{
 	"net.fabricmc.fabric-loader": core.Fabric, "org.quiltmc.quilt-loader": core.Quilt,
 	"net.minecraftforge": core.Forge, "net.neoforged": core.NeoForge,
 	"org.lwjgl": "", "org.lwjgl3": "", "net.fabricmc.intermediary": "", "org.quiltmc.hashed": "",
+	"net.ornithemc.flap": "", // comes with Ornithe
 }
 
 func read(dir string) (o Old, ok bool) {
@@ -173,7 +174,7 @@ func read(dir string) (o Old, ok bool) {
 		return o, false
 	}
 	o.In = core.Instance{Name: tidyName(cmp.Or(cfg["name"], filepath.Base(dir))), Loader: core.Vanilla}
-	lite := false
+	lite, names := false, ""
 	for _, c := range pack.Components {
 		version := cmp.Or(c.Version, c.CachedVersion)
 		loader, known := parts[c.UID]
@@ -185,9 +186,17 @@ func read(dir string) (o Old, ok bool) {
 			o.In.Loader, o.In.LoaderVersion = loader, version
 		case c.UID == "com.mumfrey.liteloader":
 			lite = true
-		case !known && !c.DependencyOnly:
+		case c.UID == "net.fabricmc.intermediary":
+			names = library(dir, c.UID)
+		case !known && !c.DependencyOnly && !ornitheOwn(dir, c.UID):
 			o.Lacks = append(o.Lacks, cmp.Or(c.CachedName, c.UID))
 		}
+	}
+	if strings.HasPrefix(names, "net.ornithemc:") && (o.In.Loader == core.Fabric || o.In.Loader == core.Quilt) {
+		if o.In.Loader == core.Quilt { // it can be used with either, and here with Fabric's
+			o.Lacks, o.In.LoaderVersion = append(o.Lacks, "Quilt mods next to Ornithe"), ""
+		}
+		o.In.Loader = core.Ornithe
 	}
 	switch {
 	case !lite:
@@ -211,6 +220,34 @@ func read(dir string) (o Old, ok bool) {
 		o.In.Played = time.UnixMilli(ms).UTC().Truncate(time.Second)
 	}
 	return o, true
+}
+
+// patch reads what Prism adds to a part of an instance.
+func patch(dir, uid string) (libraries []struct{ Name, URL string }) {
+	var file struct {
+		Libraries []struct{ Name, URL string }
+	}
+	if filepath.Base(uid) != uid || core.ReadJSON(filepath.Join(dir, "patches", uid+".json"), &file) != nil {
+		return nil
+	}
+	return file.Libraries
+}
+
+// library returns the name of the library that a part of an instance is
+// replaced with, if any.
+func library(dir, uid string) string {
+	if l := patch(dir, uid); len(l) > 0 {
+		return l[0].Name
+	}
+	return ""
+}
+
+// ornitheOwn reports whether a part is one of the newer libraries that the
+// installer of Ornithe adds. They come with it here, too.
+func ornitheOwn(dir, uid string) bool {
+	l := patch(dir, uid)
+	return strings.HasPrefix(library(dir, "net.fabricmc.intermediary"), "net.ornithemc:") && len(l) == 1 &&
+		(strings.HasPrefix(l[0].URL, "https://libraries.minecraft.net/") || strings.HasPrefix(l[0].URL, "https://maven.ornithemc.net/"))
 }
 
 func tidyName(name string) string { return strings.Join(strings.Fields(name), " ") }

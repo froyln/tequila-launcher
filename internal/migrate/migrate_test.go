@@ -213,3 +213,29 @@ func TestRealFind(t *testing.T) {
 		t.Error("free space", free)
 	}
 }
+
+func TestOrnithe(t *testing.T) {
+	names := func(name string) string {
+		return `{"uid":"x","libraries":[{"name":"` + name + `","url":"https://maven.ornithemc.net/releases"}]}`
+	}
+	newer := `{"uid":"org.slf4j.slf4j-api","libraries":[{"name":"org.slf4j:slf4j-api:2.0.17","url":"https://libraries.minecraft.net/"}]}`
+	for i, c := range []struct{ loader, names, want string }{
+		{"net.fabricmc.fabric-loader", "net.ornithemc:calamus-intermediary-gen2:1.12.2", "Ornithe 0.18 lacks Mine"},
+		{"net.fabricmc.fabric-loader", "net.ornithemc:calamus-intermediary:1.12.2", "Ornithe 0.18 lacks Mine"},
+		{"org.quiltmc.quilt-loader", "net.ornithemc:calamus-intermediary-gen2:1.12.2", "Ornithe  lacks Mine+Quilt mods next to Ornithe"},
+		{"net.fabricmc.fabric-loader", "net.fabricmc:intermediary:1.12.2", "Fabric 0.18 lacks slf4j+Mine"},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"instance.cfg": "name=x\n", "minecraft/a": "", "patches/net.fabricmc.intermediary.json": names(c.names),
+			"patches/org.slf4j.slf4j-api.json": newer, "patches/mine.json": `{"libraries":[{"name":"a:b:1","url":"https://example.com/"}]}`,
+			"mmc-pack.json": pack(`{"uid":"net.minecraft","version":"1.12.2"},{"uid":"net.fabricmc.intermediary","version":"1.12.2","dependencyOnly":true},{"uid":"` + c.loader +
+				`","version":"0.18"},{"uid":"org.slf4j.slf4j-api","cachedName":"slf4j"},{"uid":"net.ornithemc.flap","cachedName":"Flap"},{"uid":"mine","cachedName":"Mine"}`)})
+		l := Find([]string{dir})
+		if len(l) != 1 {
+			t.Fatal(i, l)
+		}
+		if got := l[0].In.Loader.String() + " " + l[0].In.LoaderVersion + " lacks " + strings.Join(l[0].Lacks, "+"); got != c.want {
+			t.Errorf("%d: got %q, want %q", i, got, c.want)
+		}
+	}
+}
