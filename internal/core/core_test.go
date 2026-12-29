@@ -134,7 +134,7 @@ func TestSlug(t *testing.T) {
 func TestSettings(t *testing.T) {
 	d := Dir(t.TempDir())
 	s, err := d.LoadSettings()
-	if err != nil || s.MemoryMB != 4096 {
+	if err != nil || s.MemoryMB != defaultMemory() {
 		t.Fatalf("defaults: %+v, %v", s, err)
 	}
 	s.Selected, s.MemoryMB = "sky-pack", 1
@@ -147,7 +147,7 @@ func TestSettings(t *testing.T) {
 	if err := os.WriteFile(d.settings(), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if s, err = d.LoadSettings(); err == nil || s.MemoryMB != 4096 {
+	if s, err = d.LoadSettings(); err == nil || s.MemoryMB != defaultMemory() {
 		t.Fatalf("damaged file: %+v, %v", s, err)
 	}
 	if err := d.SaveSettings(s); err != nil {

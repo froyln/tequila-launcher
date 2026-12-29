@@ -107,10 +107,15 @@ func (s *Settings) UseSkin(file string) {
 // file is damaged it returns the defaults together with the error, and puts it
 // aside, as the next change would replace it and all that is in it.
 func (d Dir) LoadSettings() (Settings, error) {
-	def := Settings{MemoryMB: 4096, Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", Sort: "name", ShotSort: "instance",
+	def := Settings{Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", Sort: "name", ShotSort: "instance",
 		PanelWidth: "medium", PanelPicture: "world"}
 	s := def
-	if err := ReadJSON(d.settings(), &s); err != nil {
+	err := ReadJSON(d.settings(), &s)
+	if err != nil || s.MemoryMB == 0 { // only then, as macOS takes a while to tell
+		def.MemoryMB = defaultMemory()
+		s.MemoryMB = def.MemoryMB
+	}
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return def, nil
 		}

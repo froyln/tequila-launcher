@@ -17,3 +17,12 @@ func MemoryLimit() int {
 	}
 	return MaxMemory
 }
+
+// defaultMemory is what new instances get at first. Minecraft with mods likes
+// 4 GB, but on a small computer the system needs a part as well.
+func defaultMemory() int {
+	if mb := ComputerMB(); mb > 0 {
+		return min(max(mb/2, MinMemory), 4096)
+	}
+	return 4096
+}
