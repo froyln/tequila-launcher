@@ -72,7 +72,6 @@ Three things keep memory low beyond that:
 | `internal/mods` | Built | Installing modpacks, and mods, resource packs, shaders and data packs with what they need. The list of them, updates |
 | `internal/migrate` | Built | Finds the instances of Prism Launcher, MultiMC and the Modrinth App, and copies them |
 | `internal/sqlite` | Built | Reads tables of SQLite databases, for the Modrinth App |
-| `internal/store` | Designed | Mod files shared between instances |
 
 A package is added when its first feature is. There are no empty placeholders in the tree.
 
@@ -92,12 +91,12 @@ tequila-launcher/
   skins/                   skin files, one PNG each
   capes/                   capes the user chose
   pictures/                pictures and GIFs the user chose, named by their content
-  trash/                   deleted instances, skins and screenshots
+  trash/                   whatever was removed, below the time
   cache/                   version manifest and painted worlds, safe to delete
   assets/                  shared, content-addressed by SHA-1 (Mojang layout)
   libraries/               shared, Maven layout
   versions/                version JSON and client jars, one more folder per installed mod loader
-  store/                   Designed: mod files, content-addressed by SHA-512
+  store/                   shared mods and packs, content-addressed by SHA-1
   java/                    Java runtimes from Mojang
 ```
 
@@ -132,13 +131,15 @@ All three keep the game apart with the `--gameDir` argument and share assets and
 
 **Built.** Folder-per-instance as in Prism, with one JSON file for metadata.
 
-**Designed: shared mod store.** Mods are the one large thing duplicated between instances. A downloaded mod is saved once as `store/<first two hex digits>/<sha512>` and then placed in `minecraft/mods`:
+**Built: shared mod store** (`core/store.go`). Mods and packs are the one large thing duplicated between instances. Each is kept once as `store/<first two hex digits>/<sha1>`, and the files in the instances are hard links to it: further names of the same file, which need no space. That works on ext4, Btrfs, APFS and NTFS without administrator rights. Where it does not, such as across drives, an instance simply has its own file.
 
-1. Reflink where the filesystem supports it (Btrfs, XFS, APFS). It is a private copy that shares disk blocks, so editing one cannot affect another.
-2. Otherwise hard link. This works on ext4 and NTFS without administrator rights.
-3. Otherwise copy, for example across drives.
+- **Downloads** look in the store first. What is there is not downloaded again, and what is new is added. SHA-1 is used because Modrinth, CurseForge and FTB all give it.
+- **Copies, imports and files that come inside a modpack** are added as well. "Share now" in the settings does it for what was there before.
+- **Nothing is counted.** The disk knows how many names a file has. One with a single name is not used by any instance, and is deleted at the next start or when the trash is emptied.
 
-Hard links share content, so an in-place edit would reach every instance. Three rules contain that: only `.jar` and `.zip` files recorded with a hash are linked, never configs or saves; store files are read-only; and the launcher always replaces files by rename, which breaks the link instead of writing through it. A store file whose link count is 1 is unused and can be collected.
+A change in place would reach every instance. Three rules contain that: only mods, resource packs and shaders are shared, and data packs that were downloaded, but never configs or other files of worlds; the files are read-only; and the launcher always replaces files by a new one instead of writing into them. Before a file is taken from the store its hash is checked, so one that was changed all the same is not handed on.
+
+Reflinks would be private copies, but NTFS and ext4 do not have them, and they do not tell whether a file is still used.
 
 Symlinks are avoided for files. On Windows they need Developer Mode or administrator rights, and some mods resolve the real path and escape the instance.
 

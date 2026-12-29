@@ -168,7 +168,7 @@ func TestModrinthPack(t *testing.T) {
 			return s.archive("modrinth.index.json", index(strings.ReplaceAll(entry("mods/a.jar", "/any/tiny.jar", "tiny", "required"), s.url, "https://evil.example")))
 		},
 		"gone": func() content.Version {
-			return s.archive("modrinth.index.json", index(entry("mods/a.jar", "/nowhere", "tiny", "required")))
+			return s.archive("modrinth.index.json", index(entry("mods/a.jar", "/nowhere", "nobody has it", "required")))
 		},
 		"kind": func() content.Version { return s.archive("readme.txt", "hello") },
 		"no zip": func() content.Version {
@@ -196,7 +196,7 @@ func TestModrinthPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := unpack(t.Context(), z, "overrides", t.TempDir(), map[string]string{}, &left); err == nil {
+	if err := unpack(t.Context(), core.Dir(t.TempDir()), z, "overrides", t.TempDir(), map[string]string{}, &left); err == nil {
 		t.Error("unpacked more than allowed")
 	}
 }

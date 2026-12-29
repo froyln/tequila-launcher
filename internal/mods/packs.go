@@ -122,7 +122,7 @@ func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Pro
 		}
 		o.close = func() { os.RemoveAll(tmp) }
 		j.total.Store(v.File.Size)
-		if err := get(ctx, []download{{v.File, filepath.Join(tmp, "pack.zip")}}, j); err != nil {
+		if err := get(ctx, d, []download{{v.File, filepath.Join(tmp, "pack.zip"), true}}, j); err != nil {
 			return nil, err
 		}
 		file, err := zip.OpenReader(filepath.Join(tmp, "pack.zip"))
@@ -192,10 +192,10 @@ func (o *openedPack) setUp(in *core.Instance) {
 }
 
 // unpack copies what is in the archive to a folder.
-func (o *openedPack) unpack(ctx context.Context, to string) error {
+func (o *openedPack) unpack(ctx context.Context, d core.Dir, to string) error {
 	left := int64(maxUnpacked)
 	for _, folder := range o.copied {
-		if err := unpack(ctx, o.archive, folder, to, o.record.Files, &left); err != nil {
+		if err := unpack(ctx, d, o.archive, folder, to, o.record.Files, &left); err != nil {
 			return err
 		}
 	}
@@ -226,15 +226,15 @@ func (o *openedPack) install(ctx context.Context, d core.Dir, memoryMB int, j *J
 			if f.Off {
 				to += disabled
 			}
-			list = append(list, download{f.File, to})
+			list = append(list, download{f.File, to, !installable(f.Path)})
 		}
-		if err := get(ctx, list, j); err != nil {
+		if err := get(ctx, d, list, j); err != nil {
 			return err
 		}
 		if err := o.fillHashes(list); err != nil {
 			return err
 		}
-		if err := o.unpack(ctx, game); err != nil {
+		if err := o.unpack(ctx, d, game); err != nil {
 			return err
 		}
 		if err := core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), packItems(o.record.Site, o.record.Files, o.known)); err != nil {
@@ -263,16 +263,7 @@ func (o *openedPack) fillHashes(list []download) error {
 	return nil
 }
 
-func hashFile(name string) (string, error) {
-	f, err := os.Open(name)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	hash := sha1.New()
-	_, err = io.Copy(hash, f)
-	return hex.EncodeToString(hash.Sum(nil)), err
-}
+func hashFile(name string) (string, error) { return core.HashFile(context.Background(), name) }
 
 // packItems describes the mods and packs among the files of a modpack.
 func packItems(site string, files map[string]string, known map[string]*content.Found) []Item {
@@ -300,7 +291,7 @@ func allowed(name string) bool {
 }
 
 // unpack copies a folder of the archive into the game folder.
-func unpack(ctx context.Context, z *zip.Reader, folder, game string, hashes map[string]string, left *int64) error {
+func unpack(ctx context.Context, d core.Dir, z *zip.Reader, folder, game string, hashes map[string]string, left *int64) error {
 	for _, f := range z.File {
 		name, ok := strings.CutPrefix(f.Name, folder+"/")
 		if !ok || name == "" || strings.HasSuffix(name, "/") {
@@ -321,6 +312,9 @@ func unpack(ctx context.Context, z *zip.Reader, folder, game string, hashes map[
 			return err
 		}
 		hashes[name] = sum
+		if installable(name) {
+			_, _ = d.Share(ctx, to, sum) // only saves space
+		}
 	}
 	return nil
 }
@@ -331,7 +325,12 @@ func extract(f *zip.File, to string, left *int64) (sum string, err error) {
 		return "", errPack
 	}
 	defer from.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	// The pack may have had it downloaded, too. That one can belong to other
+	// instances as well, so it is not written to.
+	if err := os.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err
 	}

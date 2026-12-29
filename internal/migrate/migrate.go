@@ -344,7 +344,7 @@ var freeBytes = core.FreeBytes
 func Copy(ctx context.Context, d core.Dir, o Old, site mods.Describer, memoryMB int, j *mods.Job) (core.Instance, error) {
 	in := o.In
 	in.MemoryMB = cmp.Or(in.MemoryMB, memoryMB)
-	return d.BuildInstance(in, func(game string) error {
+	in, err := d.BuildInstance(in, func(game string) error {
 		err := core.CopyFolder(ctx, o.game, game, func(size int64) error {
 			// Many file systems copy without using space, so only the disk
 			// itself can tell.
@@ -363,4 +363,8 @@ func Copy(ctx context.Context, d core.Dir, o Old, site mods.Describer, memoryMB 
 		}
 		return core.WriteJSON(filepath.Join(filepath.Dir(game), "content.json"), items)
 	})
+	if err == nil {
+		_, _ = mods.Share(ctx, d, in.ID, new(mods.Job)) // only saves space
+	}
+	return in, err
 }

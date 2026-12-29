@@ -211,7 +211,7 @@ func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, 
 		}
 	}()
 	fresh := filepath.Join(stage, "files")
-	if err := o.unpack(ctx, fresh); err != nil {
+	if err := o.unpack(ctx, d, fresh); err != nil {
 		return Report{}, err
 	}
 	game := d.GameDir(id)
@@ -234,12 +234,12 @@ func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, 
 		if _, err := os.Lstat(to); err == nil || !used[f.Path] { // the archive has it, or the instance
 			continue
 		}
-		list = append(list, download{f.File, to})
+		list = append(list, download{f.File, to, !installable(f.Path)})
 		total += f.File.Size
 	}
 	j.done.Store(0)
 	j.total.Store(total)
-	if err := get(ctx, list, j); err != nil {
+	if err := get(ctx, d, list, j); err != nil {
 		return Report{}, err
 	}
 	for _, f := range list {

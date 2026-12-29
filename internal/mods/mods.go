@@ -461,9 +461,9 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 	defer os.RemoveAll(incoming)
 	var files []download
 	for i, s := range steps {
-		files = append(files, download{s.version.File, filepath.Join(incoming, fmt.Sprint(i))})
+		files = append(files, download{s.version.File, filepath.Join(incoming, fmt.Sprint(i)), false})
 	}
-	if err := get(ctx, files, j); err != nil {
+	if err := get(ctx, d, files, j); err != nil {
 		return nil, err
 	}
 
@@ -528,10 +528,22 @@ func wake(d core.Dir, id string, have, added []Item) error {
 type download struct {
 	file content.File
 	to   string
+	own  bool // not a mod or pack, so the instance may write to it
 }
 
-// get downloads files, several at a time. The first error ends it.
-func get(ctx context.Context, files []download, j *Job) error {
+// shared reports whether instances can have one copy of the file.
+func (f download) shared() bool {
+	ext := filepath.Ext(f.file.Name)
+	return !f.own && f.file.SHA1 != "" && (core.IsMod(f.file.Name) || strings.EqualFold(ext, ".zip"))
+}
+
+// get downloads files, several at a time. The first error ends it. Those that
+// another instance has are not downloaded.
+func get(ctx context.Context, d core.Dir, files []download, j *Job) error {
+	files, err := take(ctx, d, files, j)
+	if err != nil {
+		return err
+	}
 	if len(files) > 0 {
 		var total int64
 		for _, f := range files {
@@ -557,11 +569,39 @@ func get(ctx context.Context, files []download, j *Job) error {
 			defer func() { <-slots }()
 			if err := web.SaveWith(ctx, f.file.URL, f.file.Header, f.to, f.file.SHA1, func(n int64) { j.done.Add(n) }); err != nil {
 				cancel(err)
+			} else if f.shared() {
+				_, _ = d.Share(ctx, f.to, f.file.SHA1) // only saves space
 			}
 		})
 	}
 	wg.Wait()
 	return context.Cause(ctx)
+}
+
+// take gets what is in the store, and returns the other files.
+func take(ctx context.Context, d core.Dir, files []download, j *Job) (others []download, err error) {
+	got := make([]bool, len(files))
+	slots := make(chan struct{}, 4) // it is the disk that takes its time
+	var wg sync.WaitGroup
+	for i, f := range files {
+		if !f.shared() {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if got[i] = d.Take(ctx, f.file.SHA1, f.to); got[i] {
+				j.Add(f.file.Size)
+			}
+		})
+	}
+	wg.Wait()
+	for i, f := range files {
+		if !got[i] {
+			others = append(others, f)
+		}
+	}
+	return others, ctx.Err()
 }
 
 // Updates finds newer versions for what is installed, except for what belongs to

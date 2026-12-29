@@ -159,11 +159,12 @@ func (d Dir) CopyInstance(ctx context.Context, in Instance) (Instance, error) {
 	})
 }
 
-// Leftovers removes what is left of instances whose creation was interrupted, and
-// of things that were being deleted. It is for the start of the launcher, when
-// none of that can be under way.
+// Leftovers removes what is left of instances whose creation was interrupted,
+// of things that were being deleted, and shared files that nobody uses. It is for
+// the start of the launcher, when none of that can be under way.
 func (d Dir) Leftovers() {
 	d.finishPurge()
+	defer d.Collect()
 	entries, _ := os.ReadDir(d.Instances()) // then there is nothing to remove
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".new-") {
