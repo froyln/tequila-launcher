@@ -339,7 +339,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 				return t.button(gtx, &a.player.out, stone, nil, "Sign out")
 			})
 		case auth.ClientID == "":
-			setting("Not signed in", "Signing in is not possible yet: Microsoft and Mojang have to approve Tequila first. Until then Play starts the demo.",
+			setting("Not signed in", "Signing in is not possible yet: Mojang has to approve Tequila first. Until then Minecraft cannot be started.",
 				func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} })
 		default:
 			setting("Not signed in", "Minecraft needs the Microsoft account that owns it. Your password stays between you and Microsoft.", func(gtx layout.Context) layout.Dimensions {

@@ -70,7 +70,8 @@ func (s *screen) played() string {
 func TestPlay(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
-	a.player.demo = false
+	a.settings.Account, a.settings.AccountID = "", ""
+	defer func(old string) { auth.ClientID = old }(auth.ClientID)
 	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,19 +107,30 @@ func TestPlay(t *testing.T) {
 	s.click("Beans")
 	s.waitFor("the panel", func() bool { return s.has("Play Beans") })
 	s.click("Play Beans")
+	if len(a.runs) != 0 || !a.toast.bad {
+		t.Fatal("does not say that signing in is not possible")
+	}
+	a.toast, auth.ClientID = toast{}, "test"
+	s.click("Play Beans")
 	if a.modal == nil {
-		t.Fatal("nobody was asked who plays")
+		t.Fatal("nobody was asked to sign in")
 	}
 	picture("play-who")
 	s.click("Not now")
 	if a.modal != nil || len(a.runs) != 0 {
 		t.Fatal("the game started anyway")
 	}
+	a.start(it)
+	s.waitFor("the question to sign in", func() bool { return a.modal != nil && len(a.runs) == 0 })
+	if who.Name != "" || who.Demo {
+		t.Fatal("somebody without an account played")
+	}
+	s.click("Not now")
+	a.settings.Account, a.settings.AccountID = "Player", "player"
 	s.click("Play Beans")
-	s.click("Play the demo")
 	r := a.active(it.ID)
 	s.waitFor("the download", func() bool { _, part := r.status(); return part > 0.4 })
-	if text, _ := r.status(); text != "Downloading Minecraft, 45%" || !who.Demo {
+	if text, _ := r.status(); text != "Downloading Minecraft, 45%" || who.Demo || who.UUID != "player" {
 		t.Fatalf("shows %q for %+v", text, who)
 	}
 	s.press(key.NameReturn) // must not cancel
@@ -183,16 +195,10 @@ func TestPlay(t *testing.T) {
 	picture("play-crash")
 }
 
-func TestNoDemo(t *testing.T) {
-	in := core.Instance{ID: "beans", GameVersion: "1.12.2", Loader: core.Forge}
-	if _, _, err := startGame(t.Context(), core.Dir(t.TempDir()), in, launch.Player{Demo: true}, &launch.Progress{}); err == nil || !strings.Contains(err.Error(), "demo") {
-		t.Errorf("got %v", err)
-	}
-}
-
 func TestAccount(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
+	a.settings.Account, a.settings.AccountID = "", ""
 	s.click("Settings")
 	s.click("Account")
 	if s.has("Sign in") {

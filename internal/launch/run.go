@@ -28,14 +28,9 @@ type Player struct {
 	// Token proves who it is to servers. Without one only worlds on this
 	// computer can be played.
 	Token string
-	// Demo plays the trial that Mojang offers to people without the game.
+	// Demo plays the trial that Mojang offers to people without the game. Only
+	// the tests that start real games use it.
 	Demo bool
-}
-
-// HasDemo reports whether an instance can run as the demo. Forge refuses that
-// before Minecraft 1.13.
-func HasDemo(in core.Instance) bool {
-	return in.Loader != core.Forge || compare(in.GameVersion, "1.13") >= 0
 }
 
 // Game is an instance with everything in place.
@@ -109,7 +104,7 @@ func (g *Game) command(p Player, natives string) (args, game []string) {
 		args = append(args, "-cp", values["classpath"])
 		if p.Demo {
 			// First, as old versions of Forge overlook it at the end and would
-			// start the whole game. See HasDemo.
+			// start the whole game.
 			game = append(game, "--demo")
 		}
 		for _, word := range strings.Fields(old) {

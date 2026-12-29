@@ -276,7 +276,7 @@ Mojang gives only the current skin of a player. Earlier ones come from the publi
 
 ## Sign-in
 
-**Built** in `internal/auth`, but without a client ID yet, so releases cannot sign in. Until then Play offers the demo. All launchers use the same chain:
+**Built** in `internal/auth`, but without a client ID yet, so releases cannot sign in. Nothing can be played without an account; only the tests in `internal/launch` start the demo. All launchers use the same chain:
 
 | Step | Request | Gives |
 | --- | --- | --- |

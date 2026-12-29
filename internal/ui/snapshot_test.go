@@ -30,6 +30,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/launch"
@@ -165,7 +166,8 @@ func newScreen(t *testing.T, scale float32) *screen {
 		t.Fatal(err)
 	}
 	a.viewSize = image.Pt(160, 90) // painting full size would slow the tests
-	a.player.demo = true
+	a.settings.Account, a.settings.AccountID = "Player", "player"
+	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Player", UUID: "player"}, Token: "secret"}, time.Now()
 	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
 		return newFakeGame(), "1.2.3", nil
 	}

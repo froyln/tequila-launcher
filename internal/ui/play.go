@@ -37,9 +37,6 @@ type process interface {
 
 // startGame gets an instance ready and starts it. Tests replace it.
 func startGame(ctx context.Context, d core.Dir, in core.Instance, who launch.Player, p *launch.Progress) (process, string, error) {
-	if who.Demo && !launch.HasDemo(in) {
-		return nil, "", errors.New("this version of Forge does not run as the demo, only with an account that owns the game")
-	}
 	g, err := launch.Prepare(ctx, d, in, p)
 	if err != nil {
 		return nil, "", err
@@ -65,7 +62,6 @@ type run struct {
 type player struct {
 	session auth.Session
 	at      time.Time // when the session was made
-	demo    bool      // the user chose the demo since the launcher opened
 	cancel  context.CancelFunc
 
 	in, out clickable
@@ -123,26 +119,20 @@ func (a *App) end(name string, err error) {
 	}
 }
 
-// launch starts an instance, after asking who plays if that is not known.
+// launch starts an instance, after asking to sign in if nobody has.
 func (l *library) launch(a *App, it *instanceItem) {
 	if a.active(it.ID) != nil {
 		return // the button shows what is going on
 	}
-	if a.settings.AccountID != "" || a.player.demo {
+	if a.settings.AccountID != "" {
 		a.start(it)
 		return
-	}
-	demo := func() {
-		a.player.demo = true
-		a.start(it)
 	}
 	if auth.ClientID == "" {
-		a.offer("Play the demo?", "Signing in is not possible yet: Microsoft and Mojang have to approve Tequila first. "+
-			"Until then you can play the demo, a world that Mojang lets everybody try for a while.", "Not now", nil, "Play the demo", demo)
+		a.fail("Signing in is not possible yet, and Minecraft needs it: Mojang has to approve Tequila first.")
 		return
 	}
-	a.offer("Sign in to play", "Minecraft needs the Microsoft account that owns it. Without one you can play the demo, "+
-		"a world that Mojang lets everybody try for a while.", "Play the demo", demo, "Sign in", func() { a.signIn(func() { a.start(it) }) })
+	a.offer("Sign in to play", "Minecraft needs the Microsoft account that owns it.", "Not now", nil, "Sign in", func() { a.signIn(func() { a.start(it) }) })
 }
 
 // offer opens a question of which neither answer removes anything.
@@ -180,9 +170,7 @@ func (a *App) start(it *instanceItem) {
 		who := launch.Player{Name: account.Name, UUID: account.UUID, Token: session.Token}
 		note, renewed := "", false
 		switch {
-		case account.UUID == "":
-			who = launch.Player{Demo: true}
-		case !fresh || session.UUID != account.UUID:
+		case account.UUID == "" || !fresh || session.UUID != account.UUID:
 			r.progress.Begin("Signing in", 0)
 			s, err := renew(ctx, account.UUID)
 			switch {

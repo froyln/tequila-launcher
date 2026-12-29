@@ -4,7 +4,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ![The launcher showing all instances, with the selected one on the right](docs/images/play.jpg)
 
-> **Early development.** You can create and organise instances, install modpacks, mods, resource packs, shaders and data packs, and start the game. Signing in waits for approval by Microsoft and Mojang, so for now the game starts as its demo. Wearing a skin or cape in the game is not available yet.
+> **Early development.** You can create and organise instances, and install modpacks, mods, resource packs, shaders and data packs. Playing needs a Microsoft account that owns the game, and signing in still waits for approval by Mojang. Wearing a skin or cape in the game is not available yet.
 
 ## Features
 

@@ -134,18 +134,6 @@ func TestCommand(t *testing.T) {
 	}
 }
 
-func TestHasDemo(t *testing.T) {
-	for _, c := range []struct {
-		loader core.Loader
-		game   string
-		want   bool
-	}{{core.Forge, "1.12.2", false}, {core.Forge, "1.7.10", false}, {core.Forge, "1.20.1", true}, {core.Forge, "26.4.1", true}, {core.Vanilla, "1.12.2", true}} {
-		if got := HasDemo(core.Instance{Loader: c.loader, GameVersion: c.game}); got != c.want {
-			t.Errorf("%s %s: got %v", c.loader, c.game, got)
-		}
-	}
-}
-
 func TestLog(t *testing.T) {
 	r := ring{secret: "a-long-secret"}
 	r.read(strings.NewReader(`Starting with a-long-secret
