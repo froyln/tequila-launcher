@@ -1,0 +1,72 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest push matters.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: windows-x64, os: windows-2025 }
+          - { name: macos-arm64, os: macos-15 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev \
+            libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev libgl1-mesa-dri
+
+      - name: Check the format
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+
+      - run: go vet ./...
+
+      - run: go test ./...
+
+      - name: Build
+        run: |
+          mkdir dist
+          case "$RUNNER_OS" in
+          Windows)
+            go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/tequila-launcher.exe ./cmd/tequila-launcher ;;
+          *) # packed, as a plain file would lose its permission to run
+            go build -trimpath -ldflags "-s -w" -o tequila-launcher ./cmd/tequila-launcher
+            tar czf dist/tequila-launcher.tar.gz tequila-launcher README.md ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tequila-launcher-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
