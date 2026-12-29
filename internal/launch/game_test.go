@@ -22,6 +22,9 @@ func TestGame(t *testing.T) {
 		t.Skip("set TEQUILA_GAMES to versions and mod loaders to download and start them")
 	}
 	d := core.Dir(t.TempDir())
+	if keep := os.Getenv("TEQUILA_GAMES_HOME"); keep != "" { // to download only once
+		d = core.Dir(keep)
+	}
 	for game := range strings.SplitSeq(games, ",") {
 		words := strings.Fields(game)
 		in := core.Instance{Name: strings.Join(words, " "), GameVersion: words[0], Loader: core.Vanilla, MemoryMB: 2048}
@@ -36,7 +39,7 @@ func TestGame(t *testing.T) {
 }
 
 // drawn is what the game logs shortly before it shows its first screen.
-var drawn = regexp.MustCompile(`Created: \d+x\d+\S* \S*(textures|\.png)-atlas`)
+var drawn = regexp.MustCompile(`Created: \d+x\d+\S* \S*(textures|\.png)-atlas|\nOpenAL initialized`) // the last is for Beta
 
 func startGame(t *testing.T, d core.Dir, in core.Instance) {
 	in, err := d.CreateInstance(in)

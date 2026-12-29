@@ -229,7 +229,7 @@ Ornithe is Fabric's loader with names of its own for the code of versions up to 
 
 Babric is Fabric's loader for Minecraft Beta 1.7.3, with a newer LWJGL 2 that takes the place of the game's. Fabric's loader refuses to start with a second copy of ASM, so `with` leaves out the old one that the game brings.
 
-Cleanroom goes on with Forge for 1.12.2 and runs on Java 25 and LWJGL 3. Its version file lists every library, so those of the game are left out (`version.Whole`), and Java is only chosen once the loader is there. Versions before 0.7 are not offered. All its versions but one are called alpha, so the newest is the recommended one. Sites file its mods under Forge (`Loader.ModsFor`).
+Cleanroom goes on with Forge for 1.12.2 and runs on Java 25 and LWJGL 3. Its version file lists every library, so those of the game are left out (`version.Whole`), and Java is only chosen once the loader is there. Versions before 0.7 are not offered. All its versions but one are called alpha, so the newest is the recommended one. Sites file its mods under Forge (`Loader.ModsFor`). Like Forge before 1.13 it refuses to run as the demo, and it asks for a key press at the start while its companion mods Fugue and Scalar are not installed.
 
 LiteLoader ended in 2017 and its download site answers with errors, but its author's Maven repository still has the files. Files there can be replaced, and some were in 2026. So the last build of each version is fixed by its SHA-1, and only the six versions of Minecraft are offered whose file is the same in a second, independent collection: 1.10, 1.11, 1.11.2, 1.12, 1.12.1 and 1.12.2.
 
