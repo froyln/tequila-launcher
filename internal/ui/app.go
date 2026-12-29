@@ -108,6 +108,7 @@ type App struct {
 	invalidate func()
 	mu         sync.Mutex
 	queue      []func()
+	work       sync.WaitGroup // what async has started
 }
 
 func newApp(dir core.Dir, invalidate func()) (*App, error) {
@@ -200,7 +201,7 @@ func (a *App) refresh() {
 // async runs work on its own goroutine. The function it returns, if any, runs
 // on the window goroutine before the next frame and may change the state.
 func (a *App) async(work func() func()) {
-	go func() {
+	a.work.Go(func() {
 		done := work()
 		if done == nil {
 			return
@@ -209,7 +210,7 @@ func (a *App) async(work func() func()) {
 		a.queue = append(a.queue, done)
 		a.mu.Unlock()
 		a.invalidate()
-	}()
+	})
 }
 
 // say shows a message that goes away by itself. fail shows one that stays

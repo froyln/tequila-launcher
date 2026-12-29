@@ -169,6 +169,14 @@ func newScreen(t *testing.T, scale float32) *screen {
 	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
 		return newFakeGame(), "1.2.3", nil
 	}
+	t.Cleanup(func() { // or it could still write to the folder while that is removed
+		done := make(chan struct{})
+		go func() { a.work.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second): // such as for a game that runs on
+		}
+	})
 	s := &screen{t: t, app: a, scale: scale, size: image.Pt(int(1180*scale), int(740*scale))}
 	s.waitFor("the library", func() bool { return a.library.loaded })
 	return s
