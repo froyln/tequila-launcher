@@ -175,12 +175,15 @@ type job struct {
 	pack    string // name of the modpack, if it is one
 	copies  bool   // it is an import from another launcher
 	exports bool   // it makes a modpack from an instance
+	does    string // what it does with a world
 }
 
 func (j *job) verb() string {
 	switch {
 	case j.copies:
 		return "Importing"
+	case j.does != "":
+		return j.does
 	case j.exports:
 		return "Exporting"
 	}
@@ -264,7 +267,7 @@ func (a *App) changePack(it *instanceItem, src content.Source, v content.Version
 	}
 	detail := "Files that you changed, removed or turned off stay that way, and so do your worlds."
 	if !slices.Contains(v.GameVersions, it.GameVersion) && len(v.GameVersions) > 0 {
-		detail = "It is for Minecraft " + v.GameVersions[len(v.GameVersions)-1] + ". A world cannot go back to an older Minecraft, so duplicate the instance first if yours matter. " + detail
+		detail = "It is for Minecraft " + v.GameVersions[len(v.GameVersions)-1] + ". A world cannot go back to an older Minecraft, so back up yours first, under Worlds. " + detail
 	}
 	a.offer("Change to "+v.Name+"?", detail, "Not now", nil, "Change", func() {
 		key := jobKey(it.ID, src.Name(), "modpack")

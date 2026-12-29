@@ -49,7 +49,7 @@ type library struct {
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	panel, menu [9]clickable     // the same actions beside the grid and on right-click
+	panel, menu [10]clickable    // the same actions beside the grid and on right-click
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
 	lastIn      f32.Point        // where the click that opened the panel was
@@ -240,10 +240,11 @@ type action struct {
 	do         func()
 }
 
-func (l *library) actions(a *App, it *instanceItem) [9]action {
-	return [9]action{
+func (l *library) actions(a *App, it *instanceItem) [10]action {
+	return [10]action{
 		l.playAction(a, it),
 		{"Mods and packs", "Ctrl+M", &iconCube, func() { a.openContents(it) }},
+		{"Worlds", "", &iconWorld, func() { a.openSaves(it) }},
 		{"Edit", "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
 		{"Open folder", "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
 		{"Screenshots", "", &iconPicture, func() {
@@ -427,18 +428,18 @@ func (l *library) update(gtx layout.Context, a *App) {
 	case key.NameReturn, key.NameEnter:
 		act = 0
 	case key.NameF2:
-		act = 2
+		act = 3
 	case key.NameDeleteForward:
-		act = 8
+		act = 9
 	}
 	if chord(gtx, "M") {
 		act = 1
 	}
 	if chord(gtx, "O") {
-		act = 3
+		act = 4
 	}
 	if chord(gtx, "D") {
-		act = 5
+		act = 6
 	}
 	if act == 0 && it != nil {
 		l.launch(a, it) // never Stop, which is easy to hit by mistake
@@ -749,10 +750,7 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	if a.minimal() {
 		top.Y = size.X / 3
 	}
-	area := clip.Rect{Max: top}.Push(gtx.Ops)
-	a.sharp(gtx, top, false)
-	area.Pop()
-	defer op.Offset(image.Pt(0, top.Y)).Push(gtx.Ops).Pop()
+	m := op.Record(gtx.Ops)
 	d := pad(14, 14, func(gtx layout.Context) layout.Dimensions {
 		do := l.actions(a, it)
 		children := []layout.FlexChild{
@@ -791,6 +789,14 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		return column(gtx, children...)
 	})(gtx)
+	call := m.Stop()
+	// In a low window the picture makes room, so that all actions can be reached.
+	top.Y = max(min(top.Y, size.Y-d.Size.Y), 0)
+	area := clip.Rect{Max: top}.Push(gtx.Ops)
+	a.sharp(gtx, top, false)
+	area.Pop()
+	defer op.Offset(image.Pt(0, top.Y)).Push(gtx.Ops).Pop()
+	call.Add(gtx.Ops)
 	return layout.Dimensions{Size: image.Pt(size.X, top.Y+d.Size.Y)}
 }
 

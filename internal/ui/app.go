@@ -52,6 +52,7 @@ const (
 	pageImport
 	pageTrash
 	pageExport
+	pageSaves
 )
 
 // App is the state of the whole window.
@@ -111,6 +112,7 @@ type App struct {
 	imports *imports
 	trash   trash
 	exports *exports
+	saves   saves
 	picking bool
 	away    bool // another window has the focus
 	leaving bool // the user wants to close whatever is going on
@@ -276,6 +278,8 @@ func (a *App) refresh() {
 		a.shots.reload(a)
 	case pageContents:
 		a.contents.reload(a)
+	case pageSaves:
+		a.saves.reload(a)
 	case pageTrash:
 		a.trash.reload(a)
 	}
@@ -519,6 +523,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		return a.trash.layout(gtx, a)
 	case pageExport:
 		return a.exports.layout(gtx, a)
+	case pageSaves:
+		return a.saves.layout(gtx, a)
 	}
 	return a.library.layout(gtx, a)
 }
@@ -713,6 +719,8 @@ func (a *App) goTo(p page) {
 		a.skins.reload(a)
 	case pageShots:
 		a.shots.reload(a)
+	case pageSaves:
+		a.saves.reload(a)
 	case pageTrash:
 		a.prefs.measured = false
 		a.trash.reload(a)

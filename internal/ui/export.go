@@ -72,7 +72,7 @@ func (a *App) openExport(it *instanceItem) {
 // about explains the parts that are not clear from their names.
 var about = map[string]string{
 	"resourcepacks": "Resource packs", "shaderpacks": "Shaders", "config": "Settings of the mods",
-	"options.txt": "Your own settings, such as keys and sound", "saves": "Your worlds", "screenshots": "Your screenshots",
+	"options.txt": "Your own settings, such as keys and sound", "saves": "Your worlds", "backups": "Backups of your worlds", "screenshots": "Your screenshots",
 	"servers.dat": "Your list of servers", "logs": "What the game wrote down while it ran", "crash-reports": "What the game wrote down when it crashed",
 	"usercache.json": "Names of players you met",
 }

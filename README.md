@@ -23,6 +23,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Modpacks.** Install a pack from Modrinth, CurseForge or FTB and get an instance that is ready to play, or use a pack file that you already have. Update it later without losing the settings you changed.
 - **Bring your instances.** Copy them from Prism Launcher, MultiMC or the Modrinth App with their worlds, mods and settings. The originals stay as they are.
 - **Share your instances.** Export one as a modpack file that Tequila, the Modrinth App and Prism Launcher can install.
+- **Your worlds, safe.** Back up a world and restore it with a click, copy it to another instance, or add a map that you downloaded. You are warned before a world gets into an older Minecraft.
 - **Safe removal.** What you remove goes to the trash, so a misclick does not cost you a world. Put it back with a click, or delete it for good to free the space.
 - **Portable if you want it.** Keep all launcher data in any folder you choose.
 
@@ -70,9 +71,10 @@ packaging/build.sh
 6. To add mods, select an instance and choose **Mods and packs**, then **Add mods**. Pick one and choose **Install**. The same page lists what is installed and looks for updates. Mods need an instance with a mod loader.
 7. For a modpack, choose **Modpacks** in **Discover**, pick one and choose **Install**. It becomes a new instance. For a `.mrpack` or CurseForge `.zip` file on your computer, choose **New instance**, **Import** and then **A modpack file**. If its authors keep some files to their own web page, the launcher tells you which ones and opens the pages. **Mods and packs** shows when there is an update, and lets you choose any other version.
 8. To bring instances over from another launcher, choose **New instance**, **Import** and then **Prism, MultiMC or Modrinth App**. Mark the ones you want. If yours are not listed, **Another folder** lets you say where they are. If something in one of them will not work, a note says so.
-9. To share an instance, right-click it and choose **Export modpack**. Mark what goes in and choose where to save the file. Mods and packs that Modrinth has become links, and the others go into the file.
-10. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
-11. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
+9. To look after your worlds, right-click an instance and choose **Worlds**. Backups go where Minecraft puts its own, and those are listed too.
+10. To share an instance, right-click it and choose **Export modpack**. Mark what goes in and choose where to save the file. Mods and packs that Modrinth has become links, and the others go into the file.
+11. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
+12. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
 
 ### Keyboard
 

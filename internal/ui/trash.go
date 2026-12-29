@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"image"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -30,6 +32,7 @@ type trashItem struct {
 	core.Trashed
 	name, kind string
 	owner      string // ID of the instance it belongs to, if any
+	world      string // its name, if it is one
 
 	restore, purge clickable
 }
@@ -41,6 +44,13 @@ func (p *trash) reload(a *App) {
 		all, _ := a.dir.ListInstances() // the library reports damaged ones
 		for _, in := range all {
 			names[in.ID] = in.Name
+		}
+		worlds := make([]string, len(list))
+		for i, t := range list {
+			if t.World() {
+				w, _ := mods.ReadWorld(t.Path)
+				worlds[i] = cmp.Or(w.Name, t.Name())
+			}
 		}
 		return func() {
 			if err != nil {
@@ -57,7 +67,7 @@ func (p *trash) reload(a *App) {
 				if it == nil {
 					it = new(trashItem)
 				}
-				it.Trashed = t
+				it.Trashed, it.world = t, worlds[i]
 				it.describe(names)
 				items[i] = it
 			}
@@ -75,6 +85,10 @@ func (it *trashItem) describe(names map[string]string) {
 	switch {
 	case it.Instance != nil:
 		it.name, it.kind = it.Instance.Name, describe(*it.Instance)
+	case it.world != "":
+		it.name, it.kind = it.world, "World"
+	case strings.HasPrefix(inside, "backups/"):
+		it.kind = "Backup"
 	case folder == "skins":
 		it.name, it.kind = skinName(it.name), "Skin"
 	case strings.HasPrefix(inside, "screenshots/"):
@@ -304,6 +318,8 @@ func (it *trashItem) picture(gtx layout.Context, a *App) layout.Dimensions {
 		symbol, p, focus = &iconCube, a.thumb(w, false), scene.Landmark(uint64(w.seed))
 	case strings.HasPrefix(it.kind, "Screenshot"):
 		symbol, p = &iconPicture, a.shot(it.Path, tileSide)
+	case it.world != "":
+		symbol, focus, p = &iconWorld, 0.5, a.worldIcon(it.Path)
 	case it.kind == "Skin":
 		symbol = &iconPlayer
 	}

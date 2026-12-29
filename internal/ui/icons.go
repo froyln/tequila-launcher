@@ -39,6 +39,7 @@ var (
 	iconMinus   = icon{icons.ContentRemove}
 	iconCheck   = icon{icons.NavigationCheck}
 	iconClose   = icon{icons.NavigationClose}
+	iconWorld   = icon{icons.SocialPublic}
 	iconShare   = icon{icons.FileFileUpload}
 )
 
