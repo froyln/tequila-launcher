@@ -86,6 +86,7 @@ type App struct {
 	getPack     func(context.Context, core.Dir, content.Source, content.Project, content.Version, int, *mods.Job) (core.Instance, []mods.Missing, error)
 	movePack    func(context.Context, core.Dir, content.Source, string, content.Version, *mods.Job) (mods.Report, error)
 	getPackFile func(context.Context, core.Dir, []content.Source, mods.PackFile, int, *mods.Job) (core.Instance, []mods.Missing, error)
+	repairGame  func(context.Context, core.Dir, core.Instance, *launch.Progress) error
 	getMods     func(context.Context, core.Dir, content.Source, core.Instance, []mods.Want, *mods.Job) ([]mods.Item, error)
 	sites       []content.Source // instead of the real ones, for tests
 	startGame   func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
@@ -119,7 +120,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, places: migrate.Places}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}

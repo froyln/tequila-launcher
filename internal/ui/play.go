@@ -226,6 +226,45 @@ func (a *App) start(it *instanceItem) {
 	})
 }
 
+// repair looks for damaged files in the background, and reports whether it can.
+func (a *App) repair(it *instanceItem) bool {
+	for _, r := range a.runs {
+		if !r.over {
+			a.say("Close all games first, as they use the same files.")
+			return false
+		}
+	}
+	if a.occupied(&it.Instance) {
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r, last := &run{cancel: cancel}, a.runs[it.ID]
+	if a.runs == nil {
+		a.runs = map[string]*run{}
+	}
+	a.runs[it.ID] = r
+	in := it.Instance
+	a.async(func() func() {
+		defer cancel()
+		err := a.repairGame(ctx, a.dir, in, &r.progress)
+		return func() {
+			r.over = true
+			delete(a.runs, in.ID)
+			if last != nil { // its log can still be read
+				a.runs[in.ID] = last
+			}
+			switch {
+			case errors.Is(err, context.Canceled):
+			case err != nil:
+				a.fail("Could not repair " + in.Name + ". " + sentence(err))
+			default:
+				a.say("The game files of " + in.Name + " are complete and undamaged.")
+			}
+		}
+	})
+	return true
+}
+
 // renew gets a new session with the secret in the keychain.
 func renew(ctx context.Context, uuid string) (auth.Session, error) {
 	secret, err := auth.Load(uuid)
@@ -385,7 +424,7 @@ func (a *App) showLog(id, head string) {
 		return
 	}
 	list := &widget.List{}
-	var copied, files, done clickable
+	var copied, files, mend, done clickable
 	a.showModal(func(gtx layout.Context) layout.Dimensions {
 		t := a.theme
 		lines, _ := r.game.Log()
@@ -399,6 +438,11 @@ func (a *App) showLog(id, head string) {
 		}
 		if done.Clicked(gtx) {
 			a.modal = nil
+		}
+		if mend.Clicked(gtx) {
+			if it := a.library.instance(id); it != nil && a.repair(it) {
+				a.modal = nil
+			}
 		}
 		if !r.over {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(2 * pollEvery)})
@@ -427,6 +471,12 @@ func (a *App) showLog(id, head string) {
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &copied, stone, &iconCopy, "Copy") }), gap(8),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return t.button(gtx, &files, stone, &iconFolder, "Open folder")
+						}), gap(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if !r.over {
+								return layout.Dimensions{}
+							}
+							return t.button(gtx, &mend, stone, nil, "Repair game files")
 						}))
 				}))
 		})(gtx)
