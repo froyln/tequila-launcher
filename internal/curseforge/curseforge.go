@@ -66,8 +66,15 @@ func (c Client) Categories(ctx context.Context, k content.Kind) ([]content.Categ
 	return list, nil
 }
 
+// unknown reports whether the site has no files for a loader. Asked for one it
+// does not know, it would answer with those for all others.
+func unknown(loader string) bool { return loader == "ornithe" }
+
 // Search finds projects.
 func (c Client) Search(ctx context.Context, q content.Query) (content.Result, error) {
+	if unknown(q.Loader) {
+		return content.Result{}, nil
+	}
 	p := url.Values{"gameId": {minecraft}, "classId": {classes[q.Kind]}, "index": {strconv.Itoa(q.Offset)}}
 	set := func(key, value string) {
 		if value != "" {
@@ -143,6 +150,9 @@ func (c Client) Project(ctx context.Context, id string) (content.Project, error)
 
 // Versions lists the newest files of a project.
 func (c Client) Versions(ctx context.Context, project, gameVersion, loader string) ([]content.Version, error) {
+	if unknown(loader) {
+		return nil, nil
+	}
 	p := url.Values{"pageSize": {"50"}}
 	if gameVersion != "" {
 		p.Set("gameVersion", gameVersion)
