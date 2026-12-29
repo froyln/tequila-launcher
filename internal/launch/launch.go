@@ -143,6 +143,15 @@ var one = make(chan struct{}, 1)
 // ready to start. If the instance has no loader version yet, the best one is
 // chosen and given back in the game.
 func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*Game, error) {
+	if !mending.Load() {
+		// One that has everything need not wait. If it fails, the reason is found
+		// again below.
+		p.Begin(lang.T("Reading the version"), 0)
+		if g, err := prepare(web.Offline(ctx), d, in, new(Progress)); err == nil {
+			p.Begin(lang.T("Starting"), 0)
+			return g, nil
+		}
+	}
 	p.Begin(lang.T("Waiting for another download"), 0)
 	select {
 	case one <- struct{}{}:
@@ -153,6 +162,10 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	mark := unfinished(d)
 	_ = os.WriteFile(mark, nil, 0o644) // only means that nothing is cleaned up later
 	defer os.Remove(mark)
+	return prepare(ctx, d, in, p)
+}
+
+func prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*Game, error) {
 	p.Begin(lang.T("Reading the version"), 0)
 	v, err := vanilla(ctx, d, in.GameVersion)
 	if err != nil {

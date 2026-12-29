@@ -66,6 +66,16 @@ func site(u *url.URL) string {
 	return strings.Join(parts[max(len(parts)-2, 0):], ".")
 }
 
+type offline struct{}
+
+// Offline returns a context in which nothing is asked of any server. What
+// would need one fails at once.
+func Offline(ctx context.Context) context.Context { return context.WithValue(ctx, offline{}, true) }
+
+var errOffline = errors.New("not asked, as only what is here is wanted")
+
+func isOffline(ctx context.Context) bool { return ctx.Value(offline{}) != nil }
+
 // StatusError is a response other than 200 OK.
 type StatusError struct {
 	Host string
@@ -126,6 +136,9 @@ func fetch(ctx context.Context, url string, header http.Header, limit int64) ([]
 // get makes one attempt. A negative wait means retrying cannot help, and zero
 // means the server did not say how long to wait.
 func get(ctx context.Context, url string, header http.Header, limit int64) (data []byte, wait time.Duration, err error) {
+	if isOffline(ctx) {
+		return nil, -1, errOffline
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, -1, err
@@ -194,6 +207,9 @@ func Ask(ctx context.Context, url string, header http.Header, question, v any) e
 }
 
 func post(ctx context.Context, url string, header http.Header, kind string, body []byte, limit int64) (data []byte, status int, err error) {
+	if isOffline(ctx) {
+		return nil, 0, errOffline
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err

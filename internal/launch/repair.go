@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/lang"
@@ -20,10 +21,15 @@ type repairing struct{}
 
 func repairs(ctx context.Context) bool { return ctx.Value(repairing{}) != nil }
 
+// mending is set while files that look complete may be taken away.
+var mending atomic.Bool
+
 // Repair compares all files that an instance shares with others to their
 // hashes, and gets the damaged ones again. The instance's own files stay as
 // they are. No game may be running, as it could be reading them.
 func Repair(ctx context.Context, d core.Dir, in core.Instance, p *Progress) error {
+	mending.Store(true)
+	defer mending.Store(false)
 	_, err := Prepare(context.WithValue(ctx, repairing{}, true), d, in, p)
 	return err
 }

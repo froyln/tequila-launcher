@@ -1,9 +1,11 @@
 package launch
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -172,6 +174,23 @@ func TestPrepare(t *testing.T) {
 	n := s.count()
 	if _, err := Prepare(t.Context(), d, in, &Progress{}); err != nil || s.count() != n {
 		t.Errorf("the second start asks for %d files, %v", s.count()-n, err)
+	}
+
+	// Another instance is being downloaded, which only matters to one that needs
+	// something too.
+	one <- struct{}{}
+	if _, err := Prepare(t.Context(), d, in, &Progress{}); err != nil {
+		t.Errorf("did not start during another download: %v", err)
+	}
+	os.Remove(g.classpath[0])
+	soon, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	if _, err := Prepare(soon, d, in, &Progress{}); !errors.Is(err, context.DeadlineExceeded) || s.count() != n {
+		t.Errorf("did not wait: %v", err)
+	}
+	cancel()
+	<-one
+	if _, err := Prepare(t.Context(), d, in, &Progress{}); err != nil {
+		t.Error(err)
 	}
 
 	// Damage that leaves the size as it is.

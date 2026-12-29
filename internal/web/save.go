@@ -57,6 +57,9 @@ func SaveWith(ctx context.Context, url string, header map[string]string, path, s
 }
 
 func save(ctx context.Context, url string, header map[string]string, path, sum string, got func(int64)) (size int64, again bool, err error) {
+	if isOffline(ctx) {
+		return 0, false, errOffline
+	}
 	inner, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watch := time.AfterFunc(stall, cancel)

@@ -95,6 +95,9 @@ func TestRedirect(t *testing.T) {
 	if _, err := Get(t.Context(), safe.URL, 10); err == nil || seen != nil {
 		t.Errorf("went on without encryption: %v", err)
 	}
+	if _, err := Get(Offline(t.Context()), other.URL, 10); err == nil || seen != nil {
+		t.Errorf("asked although offline: %v", err)
+	}
 
 	for link, want := range map[string]string{"https://edge.forgecdn.net/a": "forgecdn.net", "https://API.CurseForge.com:443": "curseforge.com", "http://localhost:80": "localhost", "http://127.0.0.1:5": "127.0.0.1:5", "http://[::1]:5": "[::1]:5"} {
 		if u, err := url.Parse(link); err != nil || site(u) != want {
