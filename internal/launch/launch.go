@@ -165,7 +165,8 @@ func Prepare(ctx context.Context, d core.Dir, in core.Instance, p *Progress) (*G
 	if in.Loader == core.Babric {
 		// Many mods for it need Java 17, StationAPI among them. The loader and
 		// the game do with 8, so whoever chooses their own Java may use that.
-		v.Java.Component = "java-runtime-delta"
+		// Like the game's libraries, this one is never for ARM.
+		v.Java.Component = "java-runtime-beta"
 	}
 	g := &Game{dir: d, instance: in, client: client.path}
 	getJava := func() (err error) {
