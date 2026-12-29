@@ -21,6 +21,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/lang"
+	"github.com/froyln/tequila-launcher/internal/web"
 )
 
 // Player is who plays.
@@ -78,7 +79,7 @@ func (g *Game) command(p Player, natives string) (args, game []string) {
 		"version_name": g.instance.GameVersion, "version_type": g.version.Type,
 		"game_directory": g.dir.GameDir(g.instance.ID), "assets_root": assets(g.dir), "game_assets": g.assets,
 		"assets_index_name": g.version.AssetIndex.ID, "natives_directory": natives, "library_directory": libraries(g.dir),
-		"launcher_name": "tequila-launcher", "launcher_version": "0.1.0",
+		"launcher_name": "tequila-launcher", "launcher_version": web.Version,
 		"classpath": strings.Join(append(slices.Clone(g.classpath), g.client, g.starterPath()), list), "classpath_separator": list,
 		"resolution_width": strconv.Itoa(in.Width), "resolution_height": strconv.Itoa(in.Height),
 	}

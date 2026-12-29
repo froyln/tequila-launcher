@@ -799,5 +799,12 @@
 	"it leads to an address without encryption": "暗号化されていないアドレスに転送されました",
 	"it leads to another site": "別のサイトに転送されました",
 	"Find %s": "%sを探す",
-	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroomは%sを求めています。ないと一部の古いModがクラッシュします。"
+	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroomは%sを求めています。ないと一部の古いModがクラッシュします。",
+	"Tequila %s": "Tequila %s",
+	"Tequila %s is out": "Tequila %s が公開されました",
+	"Tequila %s is out. You can get it from Settings, under Files.": "Tequila %s が公開されました。設定の「ファイル」から入手できます。",
+	"Close Tequila before you install it. Your instances stay as they are.": "インストールする前にTequilaを閉じてください。インスタンスはそのまま残ります。",
+	"Open page": "ページを開く",
+	"When it starts, it can ask GitHub whether there is a newer version.": "起動時に、新しいバージョンがあるかをGitHubに問い合わせます。",
+	"Look for new versions": "新しいバージョンを確認"
 }

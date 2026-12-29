@@ -799,5 +799,12 @@
 	"it leads to an address without encryption": "它跳转到了未加密的地址",
 	"it leads to another site": "它跳转到了另一个网站",
 	"Find %s": "查找 %s",
-	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroom 需要 %s，因为没有它一些旧模组会崩溃。"
+	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroom 需要 %s，因为没有它一些旧模组会崩溃。",
+	"Tequila %s": "Tequila %s",
+	"Tequila %s is out": "Tequila %s 已发布",
+	"Tequila %s is out. You can get it from Settings, under Files.": "Tequila %s 已发布。你可以在“设置”的“文件”中获取。",
+	"Close Tequila before you install it. Your instances stay as they are.": "安装前请关闭 Tequila。你的实例会保持不变。",
+	"Open page": "打开页面",
+	"When it starts, it can ask GitHub whether there is a newer version.": "启动时可以向 GitHub 查询是否有新版本。",
+	"Look for new versions": "检查新版本"
 }

@@ -83,6 +83,11 @@ type Settings struct {
 	// CurseForgeKey is the user's own API key.
 	CurseForgeKey string `json:"curseForgeKey"`
 
+	// Quiet is for not looking for new versions of the launcher, and Told is the
+	// last one that the user heard of.
+	Quiet bool   `json:"quiet,omitempty"`
+	Told  string `json:"told,omitempty"`
+
 	// Snapshots includes snapshots when choosing a Minecraft version.
 	Snapshots bool `json:"snapshots"`
 	// MemoryMB and Loader are given to newly created instances.

@@ -799,5 +799,12 @@
 	"it leads to an address without encryption": "lleva a una dirección sin cifrado",
 	"it leads to another site": "lleva a otro sitio",
 	"Find %s": "Buscar %s",
-	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroom pide %s, ya que algunos mods antiguos fallan sin él."
+	"Cleanroom asks for %s, as some older mods crash without it.": "Cleanroom pide %s, ya que algunos mods antiguos fallan sin él.",
+	"Tequila %s": "Tequila %s",
+	"Tequila %s is out": "Ya salió Tequila %s",
+	"Tequila %s is out. You can get it from Settings, under Files.": "Ya salió Tequila %s. Puedes obtenerlo en Ajustes, en Archivos.",
+	"Close Tequila before you install it. Your instances stay as they are.": "Cierra Tequila antes de instalarla. Tus instancias se quedan como están.",
+	"Open page": "Abrir página",
+	"When it starts, it can ask GitHub whether there is a newer version.": "Al iniciarse, puede preguntar a GitHub si hay una versión más nueva.",
+	"Look for new versions": "Buscar versiones nuevas"
 }

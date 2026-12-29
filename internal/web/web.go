@@ -20,8 +20,11 @@ import (
 	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
+// Version is that of the launcher. The packages are named after it too.
+const Version = "0.1.0"
+
 // UserAgent identifies the launcher. Modrinth rejects generic ones.
-const UserAgent = "tequila-launcher/0.1.0"
+const UserAgent = "tequila-launcher/" + Version
 
 const (
 	attempts = 3

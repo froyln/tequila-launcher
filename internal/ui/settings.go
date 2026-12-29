@@ -14,6 +14,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/lang"
+	"github.com/froyln/tequila-launcher/internal/web"
 )
 
 // The sections of the settings page.
@@ -37,7 +38,7 @@ type prefs struct {
 	side, width, picture                      choice
 	source                                    choice
 	loader, language                          clickable
-	animate, gifs, snapshots                  clickable
+	animate, gifs, snapshots, look, newer     clickable
 	choose                                    clickable
 	parts                                     [13]clickable
 	memory                                    stepper
@@ -194,6 +195,13 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 			a.settings.Loader = core.Loaders[i]
 			a.saveSettings()
 		})
+	}
+	if p.look.Clicked(gtx) {
+		s.Quiet, save = !s.Quiet, true
+		a.lookForNews()
+	}
+	if p.newer.Clicked(gtx) {
+		a.open(latestPage)
 	}
 	if save {
 		a.saveSettings()
@@ -377,6 +385,12 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			})
 		}
 	case sectionFiles:
+		if a.news != "" {
+			setting(lang.T("Tequila %s is out", a.news), lang.T("Close Tequila before you install it. Your instances stay as they are."), func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &p.newer, gold, nil, lang.T("Open page"))
+			})
+		}
+		setting(lang.T("Tequila %s", web.Version), lang.T("When it starts, it can ask GitHub whether there is a newer version."), check(&p.look, !s.Quiet, lang.T("Look for new versions")))
 		setting(lang.T("Data folder"), string(a.dir), func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.folder, stone, &iconFolder, lang.T("Open folder"))
 		})

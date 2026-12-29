@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 name=tequila-launcher
-version=$(sed -n 's|.*UserAgent = "tequila-launcher/\(.*\)"|\1|p' internal/web/web.go)
+version=$(sed -n 's|^const Version = "\(.*\)"|\1|p' internal/web/web.go)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 rm -rf dist

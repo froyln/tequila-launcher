@@ -100,6 +100,8 @@ type App struct {
 	loaderVersions func(context.Context, core.Loader, string) ([]string, string, error)
 	startGame      func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
 
+	latest  func(context.Context) string // only in the real window, as it asks GitHub
+	news    string                       // a newer version of the launcher
 	toast   toast
 	enter   glide           // slides a page in
 	slide   glide           // how far the panel is open, in percent
@@ -188,6 +190,8 @@ func Run(dir core.Dir) error {
 	a.pickDir = files.ChooseFolder
 	a.saveAs = files.CreateFile
 	a.quit = func() { w.Perform(system.ActionClose) }
+	a.latest = latest
+	a.lookForNews()
 	undo := oneDriver()
 	var ops op.Ops
 	focused := true
