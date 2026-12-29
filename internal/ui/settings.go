@@ -44,9 +44,9 @@ type prefs struct {
 	keySet         bool
 	getKey, useKey clickable
 
-	folder, trash, clear clickable
-	sizes                [2]int64 // of the cache and the trash
-	measured             bool
+	folder, trash, clear, share clickable
+	sizes                       [3]int64 // of the cache, of the trash, and what shared mods save
+	measured                    bool
 }
 
 // option is a setting with a few named values.
@@ -205,6 +205,9 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	if p.trash.Clicked(gtx) {
 		a.goTo(pageTrash)
 	}
+	if p.share.Clicked(gtx) {
+		a.shareMods()
+	}
 	if p.clear.Clicked(gtx) {
 		a.async(func() func() {
 			err := a.dir.ClearCache()
@@ -219,7 +222,7 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	if p.section.index == sectionFiles && !p.measured {
 		p.measured = true
 		a.async(func() func() {
-			sizes := [2]int64{core.Size(a.dir.Cache()), core.Size(a.dir.Trash())}
+			sizes := [3]int64{core.Size(a.dir.Cache()), core.Size(a.dir.Trash()), a.dir.Collect()}
 			return func() { p.sizes = sizes }
 		})
 	}
@@ -359,6 +362,16 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		})
 		setting("Cache", megabytes(p.sizes[0])+". Pictures and lists that are made or downloaded again when needed.", func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.clear, stone, nil, "Clear")
+		})
+		shared := "New downloads are shared by themselves. This looks for the same files in instances that you already have."
+		if p.sizes[2] > 0 {
+			shared = "Saves " + gigabytes(p.sizes[2]) + ", as instances with the same mods have one copy together. " + shared
+		}
+		setting("Shared mods", shared, func(gtx layout.Context) layout.Dimensions {
+			if text, busy := a.progress(gtx, shareKey, "Stop"); busy {
+				return t.button(gtx, &p.share, stone, &iconClose, text)
+			}
+			return t.button(gtx, &p.share, stone, nil, "Share now")
 		})
 		setting("Trash", megabytes(p.sizes[1])+". What you removed can be put back or deleted for good.", func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.trash, stone, &iconTrash, "Open trash")

@@ -22,6 +22,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -285,6 +286,9 @@ func (l *library) duplicate(a *App, it *instanceItem) {
 	a.async(func() func() {
 		defer j.cancel()
 		in, err := a.dir.CopyInstance(ctx, it.Instance)
+		if err == nil {
+			_, _ = mods.Share(ctx, a.dir, in.ID, &j.Job) // only saves space
+		}
 		return func() {
 			delete(a.jobs, key)
 			if err != nil {

@@ -33,7 +33,7 @@ An idle launcher draws nothing. See [Motion](#motion).
 | Skins | `skins.go` | The user's skins as a grid. Three parts: the user's own with the recently used ones first, those a player has worn, and capes. The selected skin and cape stand in the panel and turn with the mouse. Looking at a player's skins saves nothing until one is used or kept. The choice is stored, but reaches the game only once sign-in exists |
 | Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
 | Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's icon. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions. Install takes the best one, and each version can be installed on its own. A modpack becomes an instance of its own. While it is being installed, the button cancels it, and the Instances page shows how far it is. For anything else the page asks for an instance unless it was opened from one, and marks what that instance has |
-| Settings | `settings.go` | Six parts: look, side bar, new instances, Discover, account, files. The side bar part shows it as a preview. Saved immediately |
+| Settings | `settings.go` | Six parts: look, side bar, new instances, Discover, account, files. The side bar part shows it as a preview. Files also shares mods between instances (`share.go`). Saved immediately |
 | Trash | `trash.go` | Opened from the files part of Settings. Everything that was removed, the last first, with its size and what it belonged to. Each can be put back or, after a question, deleted for good, and so can all of them at once |
 
 ### Playing

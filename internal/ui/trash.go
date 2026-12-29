@@ -201,6 +201,7 @@ func (p *trash) purge(a *App, items []*trashItem, done string) {
 				problem = err
 			}
 		}
+		a.dir.Collect() // mods that only these had
 		return func() {
 			p.busy = false
 			if problem != nil {
