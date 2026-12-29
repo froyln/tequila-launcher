@@ -80,7 +80,7 @@ func SignIn(ctx context.Context, open func(url string)) (Session, error) {
 			http.NotFound(w, r) // not from the page that was opened
 			return
 		}
-		a, text := answer{code: q.Get("code")}, "You are signed in. You can close this page and go back to Tequila."
+		a, text := answer{code: q.Get("code")}, "Microsoft is done. Go back to Tequila, which now asks Minecraft about your account. You can close this page."
 		if a.code == "" {
 			a.err = errors.New("Microsoft did not sign you in")
 			if q.Get("error") == "access_denied" {
