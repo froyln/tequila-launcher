@@ -506,7 +506,7 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 			}
 		}
 		if r.remove.Clicked(gtx) {
-			detail := "You can still get it back from the trash folder in the launcher's data folder."
+			detail := "You can put it back from the trash, which is in Settings under Files."
 			if m.World != "" {
 				detail = "What it has already done to " + m.WorldName + " stays. " + detail
 			} else if by := m.NeededBy(c.items); len(by) > 0 {

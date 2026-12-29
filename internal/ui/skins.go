@@ -397,7 +397,7 @@ func (s *skins) updateSkin(gtx layout.Context, a *App) {
 		a.open(a.dir.Skins())
 	}
 	if s.trash.Clicked(gtx) && it.file != "" {
-		a.ask("Move "+it.name+" to the trash?", "You can still get it back from the trash folder in the launcher's data folder.",
+		a.ask("Move "+it.name+" to the trash?", "You can put it back from the trash, which is in Settings under Files.",
 			"Keep it", "Move to trash", func() {
 				if err := a.dir.TrashFile(filepath.Join(a.dir.Skins(), it.file)); err != nil {
 					a.fail("Could not move the skin to the trash. " + err.Error())

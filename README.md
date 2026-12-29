@@ -22,7 +22,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs, shaders and data packs off and on, remove them, or update them all at once. Data packs go into the world you choose.
 - **Modpacks.** Install a pack from Modrinth, CurseForge or FTB and get an instance that is ready to play, or use a pack file that you already have. Update it later without losing the settings you changed.
 - **Bring your instances.** Copy them from Prism Launcher, MultiMC or the Modrinth App with their worlds, mods and settings. The originals stay as they are.
-- **Safe removal.** Deleted instances go to a trash folder, so a misclick does not cost you a world.
+- **Safe removal.** What you remove goes to the trash, so a misclick does not cost you a world. Put it back with a click, or delete it for good to free the space.
 - **Portable if you want it.** Keep all launcher data in any folder you choose.
 
 ## Planned

@@ -375,7 +375,7 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 
 func (s *shots) confirmTrash(a *App, at int) {
 	it := s.shown[at]
-	a.ask("Move this screenshot to the trash?", "You can still get it back from the trash folder in the launcher's data folder.",
+	a.ask("Move this screenshot to the trash?", "You can put it back from the trash, which is in Settings under Files.",
 		"Keep it", "Move to trash", func() {
 			if err := a.dir.TrashFile(it.Path); err != nil {
 				a.fail("Could not move the screenshot to the trash. " + err.Error())

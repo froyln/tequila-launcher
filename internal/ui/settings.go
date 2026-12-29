@@ -203,7 +203,7 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 		a.open(string(a.dir))
 	}
 	if p.trash.Clicked(gtx) {
-		a.open(a.dir.Trash())
+		a.goTo(pageTrash)
 	}
 	if p.clear.Clicked(gtx) {
 		a.async(func() func() {
@@ -360,8 +360,8 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		setting("Cache", megabytes(p.sizes[0])+". Pictures and lists that are made or downloaded again when needed.", func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.clear, stone, nil, "Clear")
 		})
-		setting("Trash", megabytes(p.sizes[1])+". Instances, skins and screenshots you removed.", func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &p.trash, stone, &iconFolder, "Open trash")
+		setting("Trash", megabytes(p.sizes[1])+". What you removed can be put back or deleted for good.", func(gtx layout.Context) layout.Dimensions {
+			return t.button(gtx, &p.trash, stone, &iconTrash, "Open trash")
 		})
 	}
 	size := gtx.Constraints.Max

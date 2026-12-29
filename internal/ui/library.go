@@ -258,7 +258,7 @@ func (l *library) actions(a *App, it *instanceItem) [8]action {
 				return
 			}
 			a.ask("Move "+it.Name+" to the trash?",
-				"Its worlds, mods and settings go with it. You can still get them back from the trash folder in the launcher's data folder.",
+				"Its worlds, mods and settings go with it. You can put it back from the trash, which is in Settings under Files.",
 				"Keep it", "Move to trash", func() { l.remove(a, it) })
 		}},
 	}
@@ -881,7 +881,7 @@ func (l *library) remove(a *App, it *instanceItem) {
 				a.fail("Could not move " + it.Name + " to the trash. " + err.Error())
 				return
 			}
-			a.say("Moved " + it.Name + " to the trash folder.")
+			a.say("Moved " + it.Name + " to the trash.")
 			l.reload(a)
 		}
 	})

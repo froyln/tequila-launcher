@@ -111,7 +111,7 @@ Rules:
 - As only one launcher runs, whatever is half done when it starts was interrupted. `Recover`, `Leftovers` and `CleanUp` remove it. The last one looks through the shared folders only if `unfinished` is there.
 - Folder names are derived from the instance name, restricted to `a-z 0-9 -`, and avoid names Windows reserves (`con`, `nul`, ...). The display name can be anything.
 - Only one launcher uses a data folder at a time. `Dir.Lock` holds a lock that the system releases however the program ends. A second one only says that Tequila is open already, as it would otherwise undo a modpack update that the first is in the middle of.
-- Deleting moves the folder to `trash/`.
+- Removing moves a file or folder to `trash/<time>/`, below the path that it had, as in `trash/20261229-101112.000001/instances/beans`. That says where to put it back, and there is no list that can get lost (`trash.go`). An instance, skin or screenshot gets another name if its own is taken; other files are refused then. What is deleted for good is renamed to `.gone-*` first, so that an interruption never leaves half an instance to put back, and `Leftovers` finishes the work.
 
 ## Instance isolation
 

@@ -49,6 +49,7 @@ const (
 	pageForm
 	pageContents
 	pageImport
+	pageTrash
 )
 
 // App is the state of the whole window.
@@ -104,6 +105,7 @@ type App struct {
 	pickDir func() (string, error)
 	places  func() []string // where other launchers may be
 	imports *imports
+	trash   trash
 	picking bool
 	away    bool // another window has the focus
 	leaving bool // the user wants to close whatever is going on
@@ -268,6 +270,8 @@ func (a *App) refresh() {
 		a.shots.reload(a)
 	case pageContents:
 		a.contents.reload(a)
+	case pageTrash:
+		a.trash.reload(a)
 	}
 }
 
@@ -505,6 +509,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		return a.contents.layout(gtx, a)
 	case pageImport:
 		return a.imports.layout(gtx, a)
+	case pageTrash:
+		return a.trash.layout(gtx, a)
 	}
 	return a.library.layout(gtx, a)
 }
@@ -699,6 +705,9 @@ func (a *App) goTo(p page) {
 		a.skins.reload(a)
 	case pageShots:
 		a.shots.reload(a)
+	case pageTrash:
+		a.prefs.measured = false
+		a.trash.reload(a)
 	}
 }
 
@@ -717,7 +726,14 @@ func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, acti
 		a.goTo(page(i))
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	active = a.page == page(i) || a.page > pageCount && page(i) == pageLibrary
+	at := a.page
+	switch {
+	case at == pageTrash:
+		at = pageSettings
+	case at > pageCount:
+		at = pageLibrary
+	}
+	active = at == page(i)
 	fg = mist
 	if active || c.Hovered() || a.page == pageForm && !a.minimal() { // there they lie on a world
 		fg = white

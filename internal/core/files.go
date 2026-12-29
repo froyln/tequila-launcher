@@ -135,17 +135,3 @@ func (d Dir) TrashFile(path string) error {
 	_, err = d.toTrash(path)
 	return err
 }
-
-// toTrash moves a file or folder to the trash, under a name of its own.
-func (d Dir) toTrash(path string) (string, error) {
-	if err := os.MkdirAll(d.Trash(), 0o755); err != nil {
-		return "", err
-	}
-	ext := filepath.Ext(path)
-	if ext != ".png" {
-		ext = "" // a folder may have a dot in its name
-	}
-	base := strings.TrimSuffix(filepath.Base(path), ext)
-	dst := filepath.Join(d.Trash(), base+"-"+time.Now().Format("20060102-150405.000000")+ext)
-	return dst, os.Rename(path, dst)
-}
