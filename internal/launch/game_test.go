@@ -6,11 +6,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/modrinth"
+	"github.com/froyln/tequila-launcher/internal/mods"
 )
 
 // TestGame installs real games and starts them as demos, each until it has
@@ -27,6 +31,14 @@ func TestGame(t *testing.T) {
 	}
 	for game := range strings.SplitSeq(games, ",") {
 		words := strings.Fields(game)
+		var wanted []string // slugs at Modrinth, such as in "1.21.1 fabric +sodium"
+		words = slices.DeleteFunc(words, func(w string) bool {
+			slug, ok := strings.CutPrefix(w, "+")
+			if ok {
+				wanted = append(wanted, slug)
+			}
+			return ok
+		})
 		in := core.Instance{Name: strings.Join(words, " "), GameVersion: words[0], Loader: core.Vanilla, MemoryMB: 2048}
 		if len(words) > 1 {
 			in.Loader = core.Loader(words[1])
@@ -34,17 +46,37 @@ func TestGame(t *testing.T) {
 		if len(words) > 2 {
 			in.LoaderVersion = words[2]
 		}
-		t.Run(in.Name, func(t *testing.T) { startGame(t, d, in) })
+		t.Run(in.Name, func(t *testing.T) { startGame(t, d, in, wanted) })
 	}
 }
 
 // drawn is what the game logs shortly before it shows its first screen.
 var drawn = regexp.MustCompile(`Created: \d+x\d+\S* \S*(textures|\.png)-atlas|\nOpenAL initialized`) // the last is for Beta
 
-func startGame(t *testing.T, d core.Dir, in core.Instance) {
+func startGame(t *testing.T, d core.Dir, in core.Instance, wanted []string) {
 	in, err := d.CreateInstance(in)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, slug := range wanted {
+		p, err := modrinth.Client{}.Project(t.Context(), slug)
+		if err != nil {
+			t.Fatal(slug, err)
+		}
+		items, err := mods.Install(t.Context(), d, modrinth.Client{}, in, []mods.Want{{Kind: content.Mod, Project: p}}, &mods.Job{})
+		if err != nil {
+			t.Fatal(slug, err)
+		}
+		for _, it := range items {
+			t.Logf("%s brings %s", slug, it.File)
+		}
+	}
+	problems, err := mods.Check(t.Context(), d, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		t.Log("warning:", p.Text)
 	}
 	began := time.Now()
 	g, err := Prepare(t.Context(), d, in, &Progress{})
