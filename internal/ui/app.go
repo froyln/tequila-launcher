@@ -135,6 +135,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	}
 	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
+	th.async = a.async
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
 	a.values = map[string]any{}

@@ -1180,11 +1180,26 @@ func TestSystemFonts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"Better MC", "Añejo, 4 GB\n", "Größe…", plain("Fire 🔥 pack")} {
-		if th.need(s); th.system {
+		if th.need(s); len(th.faces) != th.own {
 			t.Fatalf("%q does not need the fonts of the system", s)
 		}
 	}
-	if th.need("机械动力"); !th.system {
-		t.Error("Chinese needs the fonts of the system")
+	var later func()
+	th.async = func(work func() func()) { later = work() }
+	th.need("机械动力")
+	if later == nil || !th.searching {
+		t.Fatal("no search for Chinese letters")
+	}
+	later()
+	later = nil
+	if th.need("机"); later != nil || th.searching {
+		t.Error("searches again")
+	}
+	found := len(th.faces) - th.own
+	if found == 0 {
+		t.Skip("this computer has no Chinese font")
+	}
+	if found != 2 || th.faces[th.own].Face != th.faces[th.own+1].Face {
+		t.Errorf("%d faces for one font", found)
 	}
 }

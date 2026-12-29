@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"strings"
-	"unicode"
 
 	"gioui.org/f32"
 	"gioui.org/font"
@@ -18,8 +17,6 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
-
-	"github.com/froyln/tequila-launcher/internal/lang"
 )
 
 // Colours. The worlds behind the interface bring most of the colour, so the
@@ -101,25 +98,20 @@ var fontFiles embed.FS
 type theme struct {
 	shaper *text.Shaper
 	faces  []font.FontFace
-	system bool // whether the fonts of the system are in use
+	own    int // how many of the faces are embedded, before those of the system
 	scroll material.Theme
 	// covered is set while a dialog or menu is open. Controls beneath it are
 	// out of reach, but should not look switched off.
 	covered bool
+
+	// For need.
+	code      string                   // language the fonts of the system are for
+	letters   map[rune]bool            // those that need no search any more
+	searching bool                     // whether a search is going on
+	async     func(work func() func()) // nil to search at once
 }
 
-// face is the font for text. Chinese and Japanese share many characters but
-// draw them differently, so the right ones have to be asked for by name.
-func face(w font.Weight) font.Font {
-	f := font.Font{Typeface: "Barlow", Weight: w}
-	switch lang.Code() {
-	case "zh":
-		f.Typeface = "Barlow, Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC, Microsoft YaHei, PingFang SC"
-	case "ja":
-		f.Typeface = "Barlow, Noto Sans CJK JP, Noto Sans JP, Source Han Sans JP, Yu Gothic UI, Meiryo, Hiragino Sans"
-	}
-	return f
-}
+func face(w font.Weight) font.Font { return font.Font{Typeface: "Barlow", Weight: w} }
 
 func newTheme() (*theme, error) {
 	var faces []font.FontFace
@@ -137,27 +129,9 @@ func newTheme() (*theme, error) {
 	return &theme{
 		shaper: text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces)),
 		faces:  faces,
+		own:    len(faces),
 		scroll: material.Theme{Palette: material.Palette{Fg: mist, Bg: obsidian}, FingerSize: 38},
 	}, nil
-}
-
-// need turns on the fonts of the system once there is text that Barlow has no
-// letters for, such as Chinese. Finding them takes time and memory that most
-// people can do without.
-func (t *theme) need(s string) {
-	if t.system {
-		return
-	}
-	for _, r := range s {
-		if r < 0x7f || unicode.IsControl(r) || unicode.IsSpace(r) {
-			continue
-		}
-		if _, ok := t.faces[0].Face.Face().NominalGlyph(r); !ok {
-			t.system = true
-			t.shaper = text.NewShaper(text.WithCollection(t.faces))
-			return
-		}
-	}
 }
 
 // text returns a widget drawing one line, shortened with an ellipsis.
