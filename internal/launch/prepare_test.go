@@ -275,9 +275,12 @@ func TestStart(t *testing.T) {
 		t.Error("not running")
 	}
 	// A launcher that is opened later finds the game, and does not start another.
-	again := Running(d, in.ID)
+	again, _ := Running(d, in.ID)
 	if again == nil || !again.Running() {
 		t.Fatal("did not find the game that is running")
+	}
+	if off := again.Since.Sub(r.Since).Abs(); off > 5*time.Second {
+		t.Errorf("found another start, %v off", off)
 	}
 	if _, err := g.Start(Player{}); err == nil || !strings.Contains(err.Error(), "still running") {
 		t.Errorf("started twice: %v", err)
@@ -289,7 +292,7 @@ func TestStart(t *testing.T) {
 		t.Errorf("the game that was found: %v", err)
 	}
 	_ = r.Wait() // it was not asked to stop by this one
-	if Running(d, in.ID) != nil {
+	if r, missed := Running(d, in.ID); r != nil || missed != 0 {
 		t.Error("found a game that has ended")
 	}
 
@@ -352,6 +355,35 @@ func TestWords(t *testing.T) {
 	} {
 		if got := words(in); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q", in, got)
+		}
+	}
+}
+
+func TestMissed(t *testing.T) {
+	d := core.Dir(t.TempDir())
+	start := time.Now().Add(-5 * time.Hour).Truncate(time.Second)
+	for name, c := range map[string]struct {
+		log  time.Duration // after the start
+		want time.Duration
+	}{
+		"played": {90 * time.Minute, 90 * time.Minute},
+		"before": {-time.Hour, 0}, // the log is of another day
+	} {
+		log := filepath.Join(d.GameDir(name), "logs", "latest.log")
+		for path, at := range map[string]time.Time{runningFile(d, name): start, log: start.Add(c.log)} {
+			if err := core.WriteFile(path, []byte("1")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r, missed := Running(d, name); r != nil || missed != c.want {
+			t.Errorf("%s: %v, missed %v", name, r, missed)
+		}
+		// It counts once.
+		if _, missed := Running(d, name); missed != 0 {
+			t.Errorf("%s: missed %v again", name, missed)
 		}
 	}
 }

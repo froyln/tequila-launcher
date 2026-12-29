@@ -19,22 +19,34 @@ const lookEvery = time.Second
 func runningFile(d core.Dir, id string) string { return filepath.Join(d.InstanceDir(id), "running") }
 
 // Running finds the game of an instance that was started by a launcher that
-// has been closed since. It returns nil if there is none.
-func Running(d core.Dir, id string) *Process {
+// has been closed since. It returns nil if there is none. If the game has ended
+// in the meantime, missed is how long it ran.
+func Running(d core.Dir, id string) (r *Process, missed time.Duration) {
 	path := runningFile(d, id)
 	data, err := os.ReadFile(path)
-	if err != nil || ended(path) {
-		return nil
+	if err != nil {
+		return nil, 0
+	}
+	var since time.Time // the file is written when the game starts
+	if info, err := os.Stat(path); err == nil {
+		since = info.ModTime()
+	}
+	if ended(path) {
+		// The last thing a game does is to write that it stops.
+		if log, err := os.Stat(filepath.Join(d.GameDir(id), "logs", "latest.log")); err == nil && !since.IsZero() {
+			missed = max(log.ModTime().Sub(since), 0)
+		}
+		return nil, missed
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil || pid <= 0 {
-		return nil
+		return nil, 0
 	}
 	p, err := os.FindProcess(pid)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
-	r := &Process{process: p, done: make(chan struct{})}
+	r = &Process{Since: since, process: p, done: make(chan struct{})}
 	r.log.add("Tequila was closed while this game was running. What the game has written is in the folder logs of the instance.")
 	go func() {
 		for !ended(path) {
@@ -42,7 +54,7 @@ func Running(d core.Dir, id string) *Process {
 		}
 		close(r.done)
 	}()
-	return r
+	return r, 0
 }
 
 // ended reports whether no game holds the file, and removes it then.

@@ -53,7 +53,8 @@ func startGame(ctx context.Context, d core.Dir, in core.Instance, who launch.Pla
 type run struct {
 	progress launch.Progress
 	cancel   context.CancelFunc
-	game     process // nil while it is being prepared
+	game     process   // nil while it is being prepared
+	since    time.Time // when the game started
 	over     bool
 	stopping bool
 }
@@ -197,7 +198,7 @@ func (a *App) start(it *instanceItem) {
 			if note != "" {
 				a.say(note)
 			}
-			r.game = game
+			r.game, r.since = game, time.Now()
 			a.started(in, number)
 			a.follow(in, r)
 		}
@@ -210,6 +211,7 @@ func (a *App) follow(in core.Instance, r *run) {
 		err := r.game.Wait()
 		return func() {
 			r.over = true
+			a.addTime(in.ID, time.Since(r.since))
 			if err != nil {
 				a.showLog(in.ID, in.Name+" stopped because of an error")
 			}
@@ -223,8 +225,13 @@ func (a *App) findGames() func() {
 	list, _ := a.dir.ListInstances() // the library tells what is wrong with others
 	found := map[string]*run{}
 	for _, in := range list {
-		if p := launch.Running(a.dir, in.ID); p != nil {
-			found[in.ID] = &run{game: p}
+		p, missed := launch.Running(a.dir, in.ID)
+		if p != nil {
+			found[in.ID] = &run{game: p, since: p.Since}
+		}
+		if n := int64(missed / time.Second); n > 0 {
+			in.PlayedSeconds += n
+			_ = a.dir.SaveInstance(in) // the library, which is read next, tells what is wrong
 		}
 	}
 	return func() {
@@ -320,6 +327,47 @@ func (a *App) started(from core.Instance, number string) {
 			a.fail("Could not save " + it.Name + ". " + err.Error())
 		}
 	}
+}
+
+// addTime counts how long an instance was played.
+func (a *App) addTime(id string, played time.Duration) {
+	it := a.library.instance(id)
+	n := int64(played.Round(time.Second) / time.Second)
+	if it == nil || n <= 0 { // the clock may have been changed
+		return
+	}
+	it.PlayedSeconds += n
+	if err := a.dir.SaveInstance(it.Instance); err != nil {
+		a.fail("Could not save " + it.Name + ". " + err.Error())
+	}
+	a.library.reload(a) // the game has left worlds and screenshots, too
+}
+
+// playTime tells how long and when an instance was played, or nothing if it
+// was not.
+func playTime(in core.Instance, now time.Time) string {
+	last := ""
+	if !in.Played.IsZero() {
+		last = ago(in.Played, now)
+	}
+	n := int(in.PlayedSeconds / 60)
+	long := fmt.Sprintf("%d h %d min", n/60, n%60)
+	switch {
+	case in.PlayedSeconds <= 0 && last == "":
+		return ""
+	case in.PlayedSeconds <= 0:
+		return "Last played " + last
+	case n < 1:
+		long = "less than a minute"
+	case n < 60:
+		long = plural(n, "minute")
+	case n%60 == 0 || n >= 10*60:
+		long = plural(n/60, "hour")
+	}
+	if last != "" {
+		last = ", last " + last
+	}
+	return "Played for " + long + last
 }
 
 // sentence makes an error look like the rest of a message.

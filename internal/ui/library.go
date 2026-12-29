@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"slices"
@@ -502,8 +503,8 @@ func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 var (
-	orders     = []string{"name", "played", "new", "version"}
-	orderNames = []string{"Name", "Last played", "Newest", "Version"}
+	orders     = []string{"name", "played", "time", "new", "version"}
+	orderNames = []string{"Name", "Last played", "Most played", "Newest", "Version"}
 )
 
 func (l *library) order(a *App) int { return max(slices.Index(orders, a.settings.Sort), 0) }
@@ -515,6 +516,8 @@ func (l *library) sorted(a *App) []*instanceItem {
 	switch orders[l.order(a)] {
 	case "played":
 		slices.SortStableFunc(list, func(x, y *instanceItem) int { return y.Played.Compare(x.Played) })
+	case "time":
+		slices.SortStableFunc(list, func(x, y *instanceItem) int { return cmp.Compare(y.PlayedSeconds, x.PlayedSeconds) })
 	case "new":
 		slices.SortStableFunc(list, func(x, y *instanceItem) int { return y.Created.Compare(x.Created) })
 	case "version":
@@ -777,6 +780,9 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 			line := strings.Join(facts, ", ")
 			line = line[:1] + strings.ToLower(strings.ReplaceAll(line[1:], " GB", "\x00"))
 			children = append(children, layout.Rigid(t.text(small, medium, mist, strings.ReplaceAll(line, "\x00", " GB"))))
+		}
+		if line := playTime(it.Instance, gtx.Now); line != "" && shows("played") {
+			children = append(children, layout.Rigid(t.lines(0, small, medium, mist, line)))
 		}
 		children = append(children, gap(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

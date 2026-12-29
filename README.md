@@ -24,6 +24,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Bring your instances.** Copy them from Prism Launcher, MultiMC or the Modrinth App with their worlds, mods and settings. The originals stay as they are.
 - **Share your instances.** Export one as a modpack file that Tequila, the Modrinth App and Prism Launcher can install.
 - **Your worlds, safe.** Back up a world and restore it with a click, copy it to another instance, or add a map that you downloaded. You are warned before a world gets into an older Minecraft.
+- **Play time.** See how long you have played each instance and when you last did, and sort by it. The hours from Prism Launcher, MultiMC and the Modrinth App come along when you import.
 - **Shared mods.** Instances with the same mods keep one copy together, which saves space and downloads. **Settings**, **Files** does the same for instances that you already have.
 - **Safe removal.** What you remove goes to the trash, so a misclick does not cost you a world. Put it back with a click, or delete it for good to free the space.
 - **Portable if you want it.** Keep all launcher data in any folder you choose.

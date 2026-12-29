@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gioui.org/io/key"
 
@@ -182,8 +183,16 @@ func TestPlay(t *testing.T) {
 	if game.Running() == false {
 		t.Fatal("stopped without a question")
 	}
+	a.runs[it.ID].since = time.Now().Add(-200 * time.Minute)
 	s.click("Stop")
 	s.waitFor("the game to close", func() bool { return a.active(it.ID) == nil })
+	if saved, err := a.dir.ListInstances(); err != nil || saved[0].PlayedSeconds != 12000 || it.PlayedSeconds != 12000 {
+		t.Errorf("counted %d, saved %+v, %v", it.PlayedSeconds, saved, err)
+	}
+	if !s.has("Played for 3 h 20 min, last today") {
+		t.Error("does not tell how long it was played")
+	}
+	picture("play-time")
 	if a.modal != nil {
 		t.Fatal("stopping was taken for a crash")
 	}
@@ -461,5 +470,44 @@ func TestLoaderVersion(t *testing.T) {
 	openForm(a, nil)
 	if got, err := a.dir.LoadSettings(); err != nil || got.Loader != core.Quilt || a.form.loader != core.Quilt {
 		t.Errorf("new instances get %q, %v", a.form.loader, err)
+	}
+}
+
+func TestPlayTime(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.Local)
+	for want, in := range map[string]core.Instance{
+		"":                  {},
+		"Last played today": {Played: now},
+		"Played for less than a minute, last yesterday": {Played: now.AddDate(0, 0, -1), PlayedSeconds: 59},
+		"Played for 1 minute, last today":               {Played: now, PlayedSeconds: 60},
+		"Played for 1 h 1 min, last today":              {Played: now, PlayedSeconds: 3660},
+		"Played for 2 hours, last on 5 Nov 2026":        {Played: time.Date(2026, 11, 5, 9, 0, 0, 0, time.Local), PlayedSeconds: 7200},
+		"Played for 566 hours":                          {PlayedSeconds: 2039449},
+	} {
+		if got := playTime(in, now); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// A game may outlive the launcher that started it.
+func TestMissedPlayTime(t *testing.T) {
+	d := core.Dir(t.TempDir())
+	in, err := d.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096, PlayedSeconds: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Add(-3 * time.Hour)
+	for path, at := range map[string]time.Time{
+		filepath.Join(d.InstanceDir(in.ID), "running"):        start,
+		filepath.Join(d.GameDir(in.ID), "logs", "latest.log"): start.Add(time.Hour),
+	} {
+		if err := errors.Join(core.WriteFile(path, []byte("1")), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	(&App{dir: d}).findGames()()
+	if list, err := d.ListInstances(); err != nil || list[0].PlayedSeconds != 3700 {
+		t.Errorf("saved %+v, %v", list, err)
 	}
 }

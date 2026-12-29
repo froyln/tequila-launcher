@@ -131,6 +131,8 @@ func (v version) modern() bool {
 
 // Process is a game that is running, or has been.
 type Process struct {
+	Since time.Time // when it was started
+
 	process *os.Process
 
 	done  chan struct{}
@@ -191,7 +193,7 @@ func (g *Game) Start(p Player) (*Process, error) {
 		_ = hold.Truncate(0)
 		_, _ = hold.WriteAt([]byte(strconv.Itoa(cmd.Process.Pid)), 0)
 	}
-	r := &Process{process: cmd.Process, done: make(chan struct{})}
+	r := &Process{Since: time.Now(), process: cmd.Process, done: make(chan struct{})}
 	r.log.secret = p.Token
 	read := make(chan struct{})
 	go func() {

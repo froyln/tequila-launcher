@@ -37,7 +37,7 @@ type prefs struct {
 	loader                                    clickable
 	animate, gifs, snapshots                  clickable
 	choose                                    clickable
-	parts                                     [12]clickable
+	parts                                     [13]clickable
 	memory                                    stepper
 
 	key            widget.Editor
@@ -136,8 +136,8 @@ func loaderNames() []string {
 }
 
 // panelParts are what can be left out of the panel: facts, then actions.
-var panelParts = [12][2]string{
-	{"version", "Version"}, {"memory", "Memory"}, {"mods", "Mods"}, {"worlds", "Worlds"},
+var panelParts = [13][2]string{
+	{"version", "Version"}, {"memory", "Memory"}, {"mods", "Mods"}, {"worlds", "Worlds"}, {"played", "Play time"},
 	{"Mods and packs", "Mods and packs"}, {"Worlds", "Worlds page"}, {"Edit", "Edit"}, {"Open folder", "Open folder"}, {"Screenshots", "Screenshots"}, {"Duplicate", "Duplicate"}, {"Export modpack", "Export modpack"}, {"Move to trash", "Move to trash"},
 }
 

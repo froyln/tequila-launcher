@@ -82,6 +82,8 @@ type Instance struct {
 
 	Created time.Time `json:"created"`
 	Played  time.Time `json:"played,omitzero"` // when it was last started
+	// PlayedSeconds is how long it was played in total.
+	PlayedSeconds int64 `json:"playedSeconds,omitempty"`
 	// Group is a heading to list the instance under. Empty means none.
 	Group string `json:"group,omitempty"`
 
@@ -143,7 +145,7 @@ func (d Dir) CopyInstance(ctx context.Context, in Instance) (Instance, error) {
 	}
 	from := d.GameDir(in.ID)
 	in.Name += " copy"
-	in.Played = time.Time{}
+	in.Played, in.PlayedSeconds = time.Time{}, 0
 	records := []string{d.ContentFile(in.ID), d.PackFile(in.ID)}
 	return d.BuildInstance(in, func(game string) error {
 		for _, path := range records {

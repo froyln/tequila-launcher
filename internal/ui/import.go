@@ -253,8 +253,8 @@ func (p *imports) line(gtx layout.Context, a *App, it *oldInstance) layout.Dimen
 	if it.Launcher != "" {
 		detail = it.Launcher + ", " + detail
 	}
-	if !it.In.Played.IsZero() {
-		detail += ", played " + it.In.Played.Local().Format("2 Jan 2006")
+	if line := playTime(it.In, gtx.Now); line != "" {
+		detail += ", " + strings.ToLower(line[:1]) + line[1:]
 	}
 	size := ""
 	if it.size >= 0 {
