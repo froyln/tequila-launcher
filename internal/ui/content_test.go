@@ -199,6 +199,8 @@ func TestPacks(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
 	a.sites = []content.Source{packSite{}}
+	lookEvery = 20 * time.Millisecond
+	t.Cleanup(func() { lookEvery = 2 * time.Second })
 	proceed := make(chan struct{})
 	a.getPack = func(ctx context.Context, d core.Dir, _ content.Source, p content.Project, v content.Version, mb int, _ *mods.Job) (core.Instance, []mods.Missing, error) {
 		select {
@@ -213,7 +215,7 @@ func TestPacks(t *testing.T) {
 		if err != nil {
 			return in, nil, err
 		}
-		missing := []mods.Missing{{Title: "Shy Mod", Path: "mods/shy.jar", Page: "https://example.org/shy"}}
+		missing := []mods.Missing{{Title: "Shy Mod", Path: "mods/shy.jar", Page: "https://example.org/shy", SHA1: "f4d19d0b9e0eebbd1bec09ce0477820bf42d34dc", Size: 11}, {Title: "Lost Mod", Page: "https://example.org/lost"}}
 		file := filepath.Join(d.GameDir(in.ID), "mods", "own.jar")
 		return in, missing, errors.Join(os.WriteFile(file, nil, 0o644),
 			core.WriteJSON(d.ContentFile(in.ID), []mods.Item{{Kind: content.Mod, File: "own.jar", Pack: true}}),
@@ -253,7 +255,7 @@ func TestPacks(t *testing.T) {
 	picture("packs-library")
 	proceed <- struct{}{}
 	s.waitFor("the instance", func() bool { return len(a.jobs) == 0 && len(a.library.items) == 1 })
-	if a.modal == nil || !s.has("Open pages and folder") {
+	if a.modal == nil || !s.has("Open pages") {
 		t.Fatal("nobody is told about the missing file")
 	}
 	picture("packs-missing")
@@ -263,6 +265,18 @@ func TestPacks(t *testing.T) {
 	}
 	s.press("M", key.ModShortcut)
 	s.waitFor("the list", func() bool { return s.has("Use own.jar") && s.has("1 file missing") })
+	// The dialog takes the file as soon as it is there.
+	s.click("1 file missing")
+	s.waitFor("a look", func() bool { return !a.awaited.last.IsZero() })
+	picture("packs-one-missing")
+	if err := os.WriteFile(filepath.Join(a.settings.Downloads, "shy(1).jar"), []byte("shy content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.waitFor("the file", func() bool { return a.modal == nil && s.has("Use Shy Mod") && !s.has("1 file missing") })
+	if a.toast.bad || !strings.Contains(a.toast.text, "has all its files") {
+		t.Errorf("shows %q", a.toast.text)
+	}
+	a.toast = toast{}
 	if s.has("Look for updates") {
 		t.Error("offers to update what belongs to the modpack")
 	}

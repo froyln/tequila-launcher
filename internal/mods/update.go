@@ -287,7 +287,8 @@ func UpdatePack(ctx context.Context, d core.Dir, src content.Source, id string, 
 	for _, i := range items {
 		at := i.folder() + "/" + i.File
 		if _, ours := now.owned[at]; !ours && !gone[at] && !gone[at+disabled] {
-			i.Pack = false // from now on it is the player's
+			// From now on it is the player's, unless they had to fetch it.
+			i.Pack = i.Pack && slices.ContainsFunc(o.record.Missing, func(m Missing) bool { return m.Path == at })
 			list2 = append(list2, i)
 		}
 	}

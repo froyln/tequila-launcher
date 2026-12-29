@@ -138,6 +138,11 @@ func (a *App) change(it *instanceItem, do func() error) {
 // install gets projects into an instance. The key is what the interface knows
 // the job by.
 func (a *App) install(it *instanceItem, src content.Source, key string, wants []mods.Want, done func()) {
+	a.installWith(it, src, key, wants, nil, done)
+}
+
+// installWith is install with files that the user has downloaded, by SHA-1.
+func (a *App) installWith(it *instanceItem, src content.Source, key string, wants []mods.Want, local map[string]string, done func()) {
 	if a.jobs[key] != nil {
 		return
 	}
@@ -147,6 +152,7 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 	}
 	in := it.Instance
 	ctx, j := a.begin(key, "")
+	j.Local = local
 	a.async(func() func() {
 		defer j.cancel()
 		added, err := a.getMods(ctx, a.dir, src, in, wants, &j.Job)
@@ -158,8 +164,8 @@ func (a *App) install(it *instanceItem, src content.Source, key string, wants []
 			var page *mods.WebOnly
 			switch {
 			case errors.Is(err, context.Canceled):
-			case errors.As(err, &page) && page.Page != "":
-				a.offer("Get "+page.Title+" from its page", sentence(err)+".", "Not now", nil, "Open the page", func() { a.open(page.Page) })
+			case errors.As(err, &page):
+				a.fetch(page, local, func(local map[string]string) { a.installWith(it, src, key, wants, local, done) })
 			case err != nil:
 				a.fail(sentence(err))
 			default:
@@ -217,17 +223,19 @@ func packKey(site, project string) string { return " pack " + site + " " + proje
 // installPack makes an instance from a modpack.
 func (a *App) installPack(src content.Source, p content.Project, v content.Version) {
 	mb := a.settings.MemoryMB
-	a.makePack(packKey(src.Name(), p.ID), p.Title, func(ctx context.Context, j *mods.Job) (core.Instance, []mods.Missing, error) {
+	a.makePack(packKey(src.Name(), p.ID), p.Title, nil, func(ctx context.Context, j *mods.Job) (core.Instance, []mods.Missing, error) {
 		return a.getPack(ctx, a.dir, src, p, v, mb, j)
 	})
 }
 
-// makePack runs the installation of a modpack and tells how it ended.
-func (a *App) makePack(key, title string, do func(context.Context, *mods.Job) (core.Instance, []mods.Missing, error)) {
+// makePack runs the installation of a modpack and tells how it ended. The map
+// has files that the user has downloaded, by SHA-1.
+func (a *App) makePack(key, title string, local map[string]string, do func(context.Context, *mods.Job) (core.Instance, []mods.Missing, error)) {
 	if a.jobs[key] != nil {
 		return
 	}
 	ctx, j := a.begin(key, title)
+	j.Local = local
 	a.async(func() func() {
 		defer j.cancel()
 		in, missing, err := do(ctx, &j.Job)
@@ -237,8 +245,8 @@ func (a *App) makePack(key, title string, do func(context.Context, *mods.Job) (c
 			switch {
 			case errors.Is(err, context.Canceled):
 				return
-			case errors.As(err, &page) && page.Page != "":
-				a.offer("Get "+page.Title+" from its page", "Its author only allows downloads from there, so the launcher cannot install it.", "Not now", nil, "Open the page", func() { a.open(page.Page) })
+			case errors.As(err, &page):
+				a.fetch(page, local, func(local map[string]string) { a.makePack(key, title, local, do) })
 				return
 			case err != nil:
 				a.fail(sentence(err))
@@ -281,54 +289,47 @@ func (a *App) changePack(it *instanceItem, src content.Source, v content.Version
 	if !slices.Contains(v.GameVersions, it.GameVersion) && len(v.GameVersions) > 0 {
 		detail = "It is for Minecraft " + v.GameVersions[len(v.GameVersions)-1] + ". A world cannot go back to an older Minecraft, so back up yours first, under Worlds. " + detail
 	}
-	a.offer("Change to "+v.Name+"?", detail, "Not now", nil, "Change", func() {
-		key := jobKey(it.ID, src.Name(), "modpack")
-		if a.jobs[key] != nil || a.active(it.ID) != nil {
-			return
-		}
-		id, name := it.ID, it.Name
-		ctx, j := a.begin(key, name)
-		a.async(func() func() {
-			defer j.cancel()
-			report, err := a.movePack(ctx, a.dir, src, id, v, &j.Job)
-			return func() {
-				delete(a.jobs, key)
-				a.library.reload(a)
-				if a.contents.id == id {
-					a.contents.updates = nil
-					a.contents.reload(a)
-				}
-				a.discover.recall(a)
-				switch {
-				case errors.Is(err, context.Canceled):
-				case err != nil:
-					a.fail(sentence(err))
-				case len(report.Beside) > 0:
-					a.offer(name+" now has "+v.Name, "You and the modpack both changed "+plural(len(report.Beside), "file")+". Yours stay in use. Those of the modpack are beside them, and their names end in .pack-new.",
-						"Done", nil, "Open folder", func() { a.open(a.dir.GameDir(id)) })
-				default:
-					a.say(name + " now has " + v.Name + ".")
-				}
-			}
-		})
-	})
+	a.offer("Change to "+v.Name+"?", detail, "Not now", nil, "Change", func() { a.movePackWith(it, src, v, nil) })
 }
 
-// showMissing tells which files the user has to get, and helps with that.
-func (a *App) showMissing(in core.Instance, list []mods.Missing) {
-	var names []string
-	for _, m := range list {
-		names = append(names, m.Title)
+// movePackWith changes the version with files that the user has downloaded, by
+// SHA-1.
+func (a *App) movePackWith(it *instanceItem, src content.Source, v content.Version, local map[string]string) {
+	key := jobKey(it.ID, src.Name(), "modpack")
+	if a.jobs[key] != nil || a.active(it.ID) != nil {
+		return
 	}
-	a.offer(in.Name+" lacks "+plural(len(list), "file"), "The launcher may not download "+listed(names)+" itself. Get it from its web page and put it into the instance's folder, mods into the one called mods.",
-		"Later", nil, "Open pages and folder", func() {
-			a.open(a.dir.GameDir(in.ID))
-			for i, m := range list {
-				if m.Page != "" && i < 10 { // more tabs at once would be a nuisance
-					a.open(m.Page)
-				}
+	id, name := it.ID, it.Name
+	ctx, j := a.begin(key, name)
+	j.Local = local
+	a.async(func() func() {
+		defer j.cancel()
+		report, err := a.movePack(ctx, a.dir, src, id, v, &j.Job)
+		return func() {
+			delete(a.jobs, key)
+			a.library.reload(a)
+			if a.contents.id == id {
+				a.contents.updates = nil
+				a.contents.reload(a)
 			}
-		})
+			a.discover.recall(a)
+			var page *mods.WebOnly
+			switch {
+			case errors.Is(err, context.Canceled):
+			case errors.As(err, &page):
+				a.fetch(page, local, func(local map[string]string) { a.movePackWith(it, src, v, local) })
+			case err != nil:
+				a.fail(sentence(err))
+			case len(report.Beside) > 0:
+				a.offer(name+" now has "+v.Name, "You and the modpack both changed "+plural(len(report.Beside), "file")+". Yours stay in use. Those of the modpack are beside them, and their names end in .pack-new.",
+					"Done", nil, "Open folder", func() { a.open(a.dir.GameDir(id)) })
+			case len(report.Missing) > 0:
+				a.showMissing(it.Instance, report.Missing)
+			default:
+				a.say(name + " now has " + v.Name + ".")
+			}
+		}
+	})
 }
 
 // stopPack asks before the work of minutes is thrown away.

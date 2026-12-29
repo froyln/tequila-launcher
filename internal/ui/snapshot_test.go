@@ -168,6 +168,7 @@ func newScreen(t *testing.T, scale float32) *screen {
 	a.viewSize = image.Pt(160, 90) // painting full size would slow the tests
 	a.settings.Account, a.settings.AccountID = "Player", "player"
 	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Player", UUID: "player"}, Token: "secret"}, time.Now()
+	a.settings.Downloads = t.TempDir() // not the real one
 	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
 		return newFakeGame(), "1.2.3", nil
 	}

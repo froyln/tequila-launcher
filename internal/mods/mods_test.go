@@ -158,7 +158,7 @@ func TestInstall(t *testing.T) {
 
 func TestRefuse(t *testing.T) {
 	d, in, s := setup(t)
-	for id, text := range map[string]string{"forge": "FORGE has no version for Quilt 1.21.1", "asks": "from its page", "evil": "not allowed", "none": "no version"} {
+	for id, text := range map[string]string{"forge": "FORGE has no version for Quilt 1.21.1", "asks": "only place to download SHY", "evil": "not allowed", "none": "no version"} {
 		if _, err := Install(t.Context(), d, s, in, want(id), &Job{}); err == nil || !strings.Contains(err.Error(), text) {
 			t.Errorf("%s: %v", id, err)
 		}
@@ -226,7 +226,7 @@ func TestLive(t *testing.T) {
 		t.Fatalf("got %+v, %v", steps, err)
 	}
 	for _, s := range steps {
-		if err := s.check("Modrinth"); err != nil {
+		if err := s.check(); err != nil {
 			t.Error(err)
 		}
 		t.Log(s.project.Title, s.version.Name, s.version.File.Size)

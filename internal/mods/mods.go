@@ -366,7 +366,19 @@ func describe(in core.Instance, kind content.Kind) string {
 }
 
 // Job tells how far an installation is.
-type Job struct{ done, total atomic.Int64 }
+type Job struct {
+	// Local tells where files are that the player has downloaded, by SHA-1.
+	Local map[string]string
+
+	done, total atomic.Int64
+}
+
+func (j *Job) local(f content.File) string {
+	if f.SHA1 == "" {
+		return ""
+	}
+	return j.Local[strings.ToLower(f.SHA1)]
+}
 
 // Expect sets how many bytes there are to do, for work of other packages.
 func (j *Job) Expect(total int64) { j.total.Store(total) }
@@ -386,14 +398,12 @@ func (j *Job) Part() float32 {
 // scheme is how all files have to be sent.
 var scheme = "https://"
 
-// check makes sure that a file can be downloaded, and that its name does not
-// lead out of the folder.
-func (s step) check(site string) error {
+// check makes sure that a file comes from a safe address, if it has one, and
+// that its name does not lead out of the folder.
+func (s step) check() error {
 	f, end := s.version.File, folders[s.kind][1]
 	switch {
-	case f.URL == "":
-		return &WebOnly{Title: s.project.Title, Site: site, Page: s.project.Page}
-	case !strings.HasPrefix(f.URL, scheme):
+	case f.URL != "" && !strings.HasPrefix(f.URL, scheme):
 		return fmt.Errorf("the address of %s is not safe", s.project.Title)
 	case !filepath.IsLocal(f.Name) || filepath.Base(f.Name) != f.Name || strings.ContainsAny(f.Name, `/\:`) || strings.HasPrefix(f.Name, "."):
 		return fmt.Errorf("the file of %s has a name that is not allowed", s.project.Title)
@@ -401,13 +411,6 @@ func (s step) check(site string) error {
 		return fmt.Errorf("%s is not a %s file, so the game could not use it", f.Name, end)
 	}
 	return nil
-}
-
-// WebOnly means that the author only allows downloads from the web page.
-type WebOnly struct{ Title, Site, Page string }
-
-func (e *WebOnly) Error() string {
-	return fmt.Sprintf("%s can only be downloaded from its page on %s. Put the file into the instance's folder yourself", e.Title, e.Site)
 }
 
 // Install gets what is wanted and everything it needs, and returns what is new.
@@ -446,11 +449,18 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 		})
 	})
 	var total int64
+	var blocked []Missing
 	for _, s := range steps {
-		if err := s.check(src.Name()); err != nil {
+		if err := s.check(); err != nil {
 			return nil, err
 		}
+		if f := s.version.File; f.URL == "" && j.local(f) == "" {
+			blocked = append(blocked, webOnly(src.Name(), s.project, s.version))
+		}
 		total += s.version.File.Size
+	}
+	if len(blocked) > 0 {
+		return nil, &WebOnly{src.Name(), blocked}
 	}
 	j.total.Store(total)
 
@@ -538,9 +548,22 @@ func (f download) shared() bool {
 }
 
 // get downloads files, several at a time. The first error ends it. Those that
-// another instance has are not downloaded.
+// another instance or the player has are not downloaded.
 func get(ctx context.Context, d core.Dir, files []download, j *Job) error {
 	files, err := take(ctx, d, files, j)
+	if err != nil {
+		return err
+	}
+	files = slices.DeleteFunc(files, func(f download) bool {
+		from := j.local(f.file)
+		if err != nil || from == "" {
+			return false
+		}
+		if err = copyIn(ctx, d, from, f.to, f.file.SHA1, f.shared()); err == nil {
+			j.Add(f.file.Size)
+		}
+		return err == nil
+	})
 	if err != nil {
 		return err
 	}

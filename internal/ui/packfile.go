@@ -60,7 +60,7 @@ func (a *App) offerPack(p mods.PackFile) {
 		"Not now", nil, "Install", func() {
 			mb := a.settings.MemoryMB
 			a.goTo(pageLibrary)
-			a.makePack(packKey("file", p.Title), p.Title, func(ctx context.Context, j *mods.Job) (core.Instance, []mods.Missing, error) {
+			a.makePack(packKey("file", p.Title), p.Title, nil, func(ctx context.Context, j *mods.Job) (core.Instance, []mods.Missing, error) {
 				return a.getPackFile(ctx, a.dir, sources, p, mb, j)
 			})
 		})

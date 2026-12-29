@@ -71,6 +71,9 @@ type Settings struct {
 	Account   string `json:"account,omitempty"`
 	AccountID string `json:"accountID,omitempty"`
 
+	// Downloads is where the browser puts files, or empty for the usual place.
+	Downloads string `json:"downloads,omitempty"`
+
 	// Source is the site that Discover opens with.
 	Source string `json:"source"`
 	// CurseForgeKey is the user's own API key.

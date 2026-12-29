@@ -164,7 +164,7 @@ REST API at `https://api.curseforge.com/v1`, Minecraft is game `432`. Difference
 
 - Every request needs an `x-api-key`, issued to an application after review. It must not be shared, so it cannot be committed here. For now each user enters a key of their own, which is kept in `settings.json`, a file only they can read. Search, categories and versions are built.
 - Since June 2026 CurseForge has been rolling out the same key for downloads from its CDN, with 401 for requests without one once enforced. The key is sent along, but only to `forgecdn.net`.
-- Authors can opt out of third-party distribution. The API then gives no download URL. The launcher offers to open the page instead. Picking the file up from the user's download folder, as Prism does, is still to come.
+- Authors can opt out of third-party distribution. The API then gives no download URL. The launcher then opens the page and takes the file from the user's folder for downloads (`mods/blocked.go`). It reads that folder every two seconds, only while the dialog that asks for the files is open. A file is known by its size and SHA-1, not by its name, as browsers change names. It is copied, and the original stays. Files that another instance has already are taken from the shared copies.
 - Files are identified by a MurmurHash2 fingerprint computed with whitespace bytes removed.
 
 ### Installing

@@ -79,7 +79,8 @@ type App struct {
 
 	// modal, when set, is drawn above everything and takes all input.
 	modal     layout.Widget
-	pop       glide // makes a new dialog grow into place
+	awaited   *awaited // the dialog that waits for downloads, if it is that one
+	pop       glide    // makes a new dialog grow into place
 	no, yes   clickable
 	modalArea struct{ outside, inside int }
 	modalAt   *image.Point // set for a menu, which opens at the mouse
@@ -902,14 +903,14 @@ var dialogFace = rgb(0x241e2d)
 
 // showModal opens a dialog in the middle of the window.
 func (a *App) showModal(w layout.Widget) {
-	a.modal, a.modalAt = w, nil
+	a.modal, a.modalAt, a.awaited = w, nil, nil
 	a.pop.from(100)
 }
 
 // showMenu opens a menu where the mouse is.
 func (a *App) showMenu(w layout.Widget) {
 	at := a.backdrop.mouse.Round()
-	a.modal, a.modalAt = w, &at
+	a.modal, a.modalAt, a.awaited = w, &at, nil
 	a.pop.from(60)
 }
 

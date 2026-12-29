@@ -27,6 +27,9 @@ type Missing struct {
 	Title string `json:"title"`
 	Path  string `json:"path"` // in the game folder, or empty if unknown
 	Page  string `json:"page"`
+	SHA1  string `json:"sha1,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	Off   bool   `json:"off,omitempty"` // the player has to turn it on
 }
 
 // packRecord is what pack.json holds. The hashes tell later which files the
@@ -107,10 +110,10 @@ func openPack(ctx context.Context, d core.Dir, src content.Source, p content.Pro
 			return nil, err
 		}
 	} else {
-		if v.File.URL == "" {
-			return nil, &WebOnly{Title: p.Title, Site: src.Name(), Page: p.Page}
+		if v.File.URL == "" && j.local(v.File) == "" {
+			return nil, &WebOnly{src.Name(), []Missing{webOnly(src.Name(), p, v)}}
 		}
-		if !strings.HasPrefix(v.File.URL, scheme) {
+		if v.File.URL != "" && !strings.HasPrefix(v.File.URL, scheme) {
 			return nil, errPack
 		}
 		if err := os.MkdirAll(d.Instances(), 0o755); err != nil {
@@ -160,7 +163,11 @@ func (o *openedPack) check(site string, p content.Project, v content.Version, j 
 			if f.From != nil {
 				title = f.From.Project.Title
 			}
-			o.record.Missing = append(o.record.Missing, Missing{Title: title, Path: f.Path, Page: f.Page})
+			if f.Path == "" { // nobody knows where it belongs
+				o.record.Missing = append(o.record.Missing, Missing{Title: title, Page: f.Page})
+				continue
+			}
+			o.record.Missing = append(o.record.Missing, Missing{title, f.Path, f.Page, strings.ToLower(f.File.SHA1), f.File.Size, f.Off})
 			continue
 		}
 		if !strings.HasPrefix(f.File.URL, scheme) {

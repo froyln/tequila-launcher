@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -233,11 +234,41 @@ func TestCurseForgePack(t *testing.T) {
 	if left := StillMissing(d, in.ID); len(left) != 1 || left[0].Path != "mods/shy.jar" {
 		t.Errorf("still missing %+v", left)
 	}
-	if err := os.WriteFile(filepath.Join(d.GameDir(in.ID), "mods", "shy.jar"), nil, 0o644); err != nil {
+	// The browser gives it another name, after others of the same size.
+	f := Finder{Folder: t.TempDir()}
+	for name, text := range map[string]string{"shy.jar": "bad.jar", "a.txt": "x"} {
+		if err := os.WriteFile(filepath.Join(f.Folder, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, err := FillIn(t.Context(), d, in.ID, &f); err != nil || len(left) != 1 {
+		t.Errorf("took another file: %+v, %v", left, err)
+	}
+	right := filepath.Join(f.Folder, "shy (1).jar")
+	if err := os.WriteFile(right, []byte("shy.jar"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if left := StillMissing(d, in.ID); len(left) > 0 {
-		t.Errorf("still missing %+v", left)
+	if left, err := FillIn(t.Context(), d, in.ID, &f); err != nil || len(left) > 0 {
+		t.Errorf("still missing %+v, %v", left, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(d.GameDir(in.ID), "mods", "shy.jar")); string(data) != "shy.jar" {
+		t.Errorf("the instance has %q", data)
+	}
+	if data, _ := os.ReadFile(right); string(data) != "shy.jar" {
+		t.Error("the download is gone")
+	}
+	list, err := List(d, in.ID)
+	if i := slices.IndexFunc(list, func(i Item) bool { return i.File == "shy.jar" }); err != nil || i < 0 || !list[i].Pack || list[i].Title != "T3" {
+		t.Errorf("list %+v, %v", list, err)
+	}
+
+	// A second instance gets it from the first one.
+	again, _, err := InstallPack(t.Context(), d, s, content.Project{ID: "P", Title: "Pack"}, v, 2048, &Job{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := FillIn(t.Context(), d, again.ID, &Finder{Folder: t.TempDir()}); err != nil || len(left) > 0 {
+		t.Errorf("still missing %+v, %v", left, err)
 	}
 }
 
