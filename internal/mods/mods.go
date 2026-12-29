@@ -528,6 +528,15 @@ type download struct {
 
 // get downloads files, several at a time. The first error ends it.
 func get(ctx context.Context, files []download, j *Job) error {
+	if len(files) > 0 {
+		var total int64
+		for _, f := range files {
+			total += f.file.Size
+		}
+		if err := core.Room(filepath.Dir(files[0].to), total); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	slots := make(chan struct{}, web.Parallel)

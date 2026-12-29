@@ -252,6 +252,16 @@ func TestLeftovers(t *testing.T) {
 	}
 }
 
+func TestRoom(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "not", "there")
+	if err := Room(folder, 1); err != nil {
+		t.Error(err)
+	}
+	if err := Room(folder, 1<<60); err == nil || !strings.Contains(err.Error(), "too full") {
+		t.Errorf("got %v", err)
+	}
+}
+
 // TestLock starts this test once more as the second copy of the launcher.
 func TestLock(t *testing.T) {
 	if dir := os.Getenv("TEQUILA_TEST_LOCK"); dir != "" {

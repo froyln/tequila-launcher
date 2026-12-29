@@ -99,6 +99,9 @@ func fetch(ctx context.Context, p *Progress, step string, files []file) error {
 	if len(missing) == 0 {
 		return ctx.Err()
 	}
+	if err := core.Room(filepath.Dir(missing[0].path), total); err != nil {
+		return err
+	}
 	p.Begin(step, total)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
