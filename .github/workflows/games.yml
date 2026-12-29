@@ -1,0 +1,71 @@
+name: Games
+
+# Downloads Minecraft and starts it, so only when asked.
+on:
+  workflow_dispatch:
+    inputs:
+      games:
+        description: Versions, with mod loaders if any
+        default: 26.4.1, 1.21.1 neoforge, 1.18.2 fabric, 1.12.2 ornithe
+      systems:
+        description: Systems to try, as a JSON list
+        default: '["ubuntu-24.04", "windows-2025", "macos-15"]'
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Prepare a screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb imagemagick libgl1 libgl1-mesa-dri libglx-mesa0 \
+            libopenal1 libxcursor1 libxrandr2 libxxf86vm1 libxi6 libxtst6 x11-xserver-utils
+          Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 &
+          echo "DISPLAY=:9" >>"$GITHUB_ENV"
+
+      - name: Get OpenGL without a graphics card
+        if: runner.os == 'Windows'
+        env:
+          FILE: https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+          SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
+        run: |
+          curl -sSfLo mesa.7z "$FILE"
+          echo "$SHA256  mesa.7z" | sha256sum -c
+          7z e mesa.7z -omesa x64/opengl32.dll x64/libgallium_wgl.dll >/dev/null
+          ls -l mesa
+          echo "TEQUILA_OPENGL=$(cygpath -w "$PWD/mesa")" >>"$GITHUB_ENV"
+          echo "GALLIUM_DRIVER=llvmpipe" >>"$GITHUB_ENV"
+
+      - name: Start the games
+        env:
+          TEQUILA_GAMES: ${{ inputs.games }}
+          TEQUILA_SHOTS: ${{ github.workspace }}/seen
+        run: |
+          mkdir seen
+          go test ./internal/launch -run TestGame -v -count=1 -timeout 19m
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: games-${{ matrix.os }}
+          path: seen
+          if-no-files-found: ignore
+          retention-days: 7
