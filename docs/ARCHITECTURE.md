@@ -204,7 +204,9 @@ It is not a constraint solver. Neither API publishes version ranges, so there is
 
 A wrong warning is worse than none, so only what is certain counts. A range or a version that cannot be read is no problem (`mods/ranges.go`), snapshots are not compared, and `config/fabric_loader_dependencies.json`, with which players overrule Fabric, turns off all but the last two. If a second mod stands in for one, as Sodium 0.6 does for Indium, Fabric leaves one of them out, so its needs are not looked at. Forge up to 1.12 has the needs of mods in their code, so only the same mod twice and other loaders are found there, mods of Rift say nothing about needs either, and mods of LiteLoader are not read.
 
-If the player starts the game anyway, a hash of the warnings goes to `accepted` in `instance.json`, and the question comes back only when they change. What was read is kept in memory by path, size and time, as the first look at a hundred mods takes up to a second.
+If the player starts the game anyway, a hash of what is wrong, not of its text, as that depends on the language, goes to `accepted` in `instance.json`, and the question comes back only when they change. What was read is kept in memory by path, size and time, as the first look at a hundred mods takes up to a second.
+
+A mod that is missing has a button that looks for it in Discover, by the name in `titles` or else by its ID. Cleanroom shows a warning of its own without Fugue and Scalar, so it is told about these two before.
 
 `TestRealCheck` reads real instances, given in `TEQUILA_CHECK`. One that starts must give no warnings.
 
@@ -353,13 +355,15 @@ If the services cannot be reached or have problems of their own (`auth.Down`), a
 
 **The player's key.** The game only takes the access token as an argument, and everybody on a computer can read the command lines of programs. So Java starts `tequila.Starter`, a few lines of Java that read the class to start and its arguments from standard input and pass them on. Its source is in `internal/launch/starter`, with `build.sh` to make the jar again after a change. The jar is in the repository so that building the launcher needs no Java. It is made for Java 8, the oldest the game uses. Options of the user come last on Java's own command line, where they win over the launcher's.
 
-**Downloads.** Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. If a list gives no hash, `file.sum` asks the server for the `.sha1` that Maven repositories keep beside each file; without one the file is accepted, as a secure connection is then all there is. A file that is in place is only checked for its size. Assets are thousands of small files, so connections are reused. Instances prepare one after another, because they share most files.
+**Downloads.** Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. If a list gives no hash, `file.sum` asks the server for the `.sha1` that Maven repositories keep beside each file; without one the file is accepted, as a secure connection is then all there is. A file that is in place is only checked for its size. It is flushed to the disk before it gets its name, as a power cut could otherwise leave the right size with nothing in it. Assets are thousands of small files, so connections are reused. Instances that need a download prepare one after another, because they share most files. `Prepare` first tries without any server (`web.Offline`), so an instance that has everything starts at once, unless a repair is under way.
 
 **Repair.** `Repair` is `Prepare` with a mark in its context. `fetch` then hashes every file first and removes those that are wrong, so that they are downloaded like missing ones, and mod loaders are installed again. It is refused while a game runs. The instance's own files are not looked at.
 
 ## Network
 
-**Built.** `internal/web` is the only package that makes requests. It sets the `User-Agent`, limits response size, and retries twice on 429 and 5xx, waiting as long as `Retry-After` or `X-Ratelimit-Reset` asks. If that is more than ten seconds it reports the error instead of appearing stuck. Every call takes a context, so leaving a view or typing another search cancels work in flight.
+**Built.** `internal/web` is the only package that makes requests. It sets the `User-Agent`, limits response size, and retries twice on 429 and 5xx, waiting as long as `Retry-After` or `X-Ratelimit-Reset` asks. If that is more than ten seconds it reports the error instead of appearing stuck. Every call takes a context, so leaving a view or typing another search cancels work in flight. A server may send the launcher elsewhere, but an API key only goes along to servers of the same site, what was posted only goes to that site too, and nothing goes from HTTPS to HTTP.
+
+The window asks GitHub at its start whether there is a newer release (`ui/news.go`), which Settings can turn off. `web.Version` is the only place with the launcher's own number.
 
 The Minecraft version list is cached on disk. It is shown at once from the cache and refreshed in the background, so creating an instance works offline.
 
