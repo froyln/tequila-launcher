@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Tequila
+GenericName=Minecraft Launcher
+Comment=Play Minecraft with your own instances, mods and modpacks
+Exec=tequila-launcher
+Icon=tequila-launcher
+Categories=Game;
+Keywords=minecraft;mods;modpacks;
+StartupWMClass=tequila-launcher

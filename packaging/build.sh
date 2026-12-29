@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Builds the launcher for the system it runs on and puts packages in dist/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+name=tequila-launcher
+version=$(sed -n 's|.*UserAgent = "tequila-launcher/\(.*\)"|\1|p' internal/web/web.go)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rm -rf dist
+mkdir dist
+
+build() { go build -trimpath -ldflags "-s -w $1" -o "$2" ./cmd/$name; }
+
+case "$(uname -s)" in
+Linux)
+	arch=$(go env GOARCH)
+	root=$work/$name
+	mkdir -p "$root"/{bin,share/applications,share/icons/hicolor/scalable/apps}
+	build "" "$root/bin/$name"
+	cp packaging/$name.desktop "$root/share/applications/"
+	cp packaging/icon.svg "$root/share/icons/hicolor/scalable/apps/$name.svg"
+	tar czf "dist/$name-$version-linux-$arch.tar.gz" --owner=0 --group=0 -C "$work" $name
+
+	if command -v dpkg-deb >/dev/null; then
+		mkdir -p "$work/deb/DEBIAN"
+		cp -r "$root" "$work/deb/usr"
+		cat >"$work/deb/DEBIAN/control" <<-END
+			Package: $name
+			Version: $version
+			Architecture: $arch
+			Section: games
+			Priority: optional
+			Maintainer: froyln <froyln@users.noreply.github.com>
+			Homepage: https://github.com/froyln/tequila-launcher
+			Installed-Size: $(du -sk "$root" | cut -f1)
+			Depends: libc6 (>= 2.34), libegl1, libgles2, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxfixes3, libxkbcommon0, libxkbcommon-x11-0
+			Description: Fast, lightweight Minecraft launcher
+			 Keeps instances of Minecraft: Java Edition apart, each with its own mods,
+			 modpacks, worlds and settings.
+		END
+		dpkg-deb --root-owner-group --build "$work/deb" "dist/${name}_${version}_$arch.deb"
+	fi
+	;;
+Darwin)
+	app=$work/Tequila.app
+	mkdir -p "$app/Contents/"{MacOS,Resources} "$work/icon.iconset"
+	build "" "$app/Contents/MacOS/$name"
+	sed "s/VERSION/$version/" packaging/Info.plist >"$app/Contents/Info.plist"
+	for size in 16 32 128 256 512; do
+		sips -z $size $size packaging/icon-macos.png --out "$work/icon.iconset/icon_${size}x$size.png" >/dev/null
+		sips -z $((size * 2)) $((size * 2)) packaging/icon-macos.png --out "$work/icon.iconset/icon_${size}x$size@2x.png" >/dev/null
+	done
+	iconutil -c icns "$work/icon.iconset" -o "$app/Contents/Resources/icon.icns"
+	codesign --force --sign - "$app" # without an account, but Apple chips refuse programs without any
+	codesign --verify --strict "$app"
+	ditto -c -k --keepParent "$app" "dist/Tequila-$version-macos-$(go env GOARCH).zip"
+	;;
+*) # Windows, in Git Bash
+	resource=cmd/$name/resource_windows_amd64.syso
+	sed "s/VERSION_COMMAS/${version//./,},0/; s/VERSION_TEXT/\"$version\"/" packaging/windows.rc >packaging/resource.rc
+	(cd packaging && windres -O coff -i resource.rc -o "../$resource")
+	build "-H windowsgui" "dist/Tequila-$version-windows-$(go env GOARCH).exe"
+	rm "$resource" packaging/resource.rc
+	;;
+esac
+ls -l dist
