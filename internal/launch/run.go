@@ -3,7 +3,9 @@ package launch
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"cmp"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -55,6 +57,16 @@ type Game struct {
 // placeholder is what versions put where a value belongs.
 var placeholder = regexp.MustCompile(`\$\{\w+\}`)
 
+// starter is a small Java program that gets the game's arguments from a pipe
+// and passes them on. See starter/Starter.java.
+//
+//go:embed starter/starter.jar
+var starter []byte
+
+func (g *Game) starterPath() string {
+	return filepath.Join(libraries(g.dir), "tequila", "starter", "starter.jar")
+}
+
 // command returns the arguments for Java, and those for the game. The first of
 // the game's is the class to start. They have the player's key in them.
 func (g *Game) command(p Player, natives string) (args, game []string) {
@@ -71,7 +83,7 @@ func (g *Game) command(p Player, natives string) (args, game []string) {
 		"game_directory": g.dir.GameDir(g.instance.ID), "assets_root": assets(g.dir), "game_assets": g.assets,
 		"assets_index_name": g.version.AssetIndex.ID, "natives_directory": natives, "library_directory": libraries(g.dir),
 		"launcher_name": "tequila-launcher", "launcher_version": "0.1.0",
-		"classpath": strings.Join(append(slices.Clone(g.classpath), g.client), list), "classpath_separator": list,
+		"classpath": strings.Join(append(slices.Clone(g.classpath), g.client, g.starterPath()), list), "classpath_separator": list,
 		"resolution_width": strconv.Itoa(in.Width), "resolution_height": strconv.Itoa(in.Height),
 	}
 	fill := func(s string) string {
@@ -151,8 +163,14 @@ func (g *Game) Start(p Player) (*Process, error) {
 	if err := os.MkdirAll(g.dir.GameDir(g.instance.ID), 0o755); err != nil {
 		return nil, err
 	}
+	if have, err := os.ReadFile(g.starterPath()); err != nil || !bytes.Equal(have, starter) {
+		if err := core.WriteFile(g.starterPath(), starter); err != nil {
+			return nil, err
+		}
+	}
 	args, game := g.command(p, natives)
-	cmd := exec.Command(g.java, append(args, game...)...)
+	cmd := exec.Command(g.java, append(args, "tequila.Starter")...)
+	cmd.Stdin = strings.NewReader(strings.Join(game, "\n"))
 	cmd.Dir = g.dir.GameDir(g.instance.ID)
 	detach(cmd)
 	out, in, err := os.Pipe()
