@@ -225,6 +225,9 @@ func (d *discover) open(a *App) {
 		}
 	}
 	a.gameVersions(func(m mojang.Manifest, err error) {
+		if err != nil {
+			return // the ones known from before will do
+		}
 		d.games = d.games[:0]
 		for _, v := range m.Versions {
 			if v.Type == mojang.Release {
@@ -322,15 +325,16 @@ func (d *discover) update(gtx layout.Context, a *App) {
 
 func (d *discover) updateFilters(gtx layout.Context, a *App) {
 	if d.fits.Clicked(gtx) {
-		names := make([]string, len(a.library.items))
-		for i, it := range a.library.items {
+		items := slices.Clone(a.library.items) // it can change while the menu is open
+		names := make([]string, len(items))
+		for i, it := range items {
 			names[i] = it.Name
 		}
 		if len(names) == 0 {
 			a.say(lang.T("You have no instances yet."))
 		} else {
 			a.pickFrom(names, -1, func(i int) {
-				d.fit(a, a.library.items[i])
+				d.fit(a, items[i])
 				d.restart(a)
 			})
 		}

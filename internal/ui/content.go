@@ -516,14 +516,15 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 			}
 		}
 		if c.packPick.Clicked(gtx) && src != nil {
-			names := make([]string, len(c.versions))
-			for i, v := range c.versions {
+			list := c.versions // it can change while the menu is open
+			names := make([]string, len(list))
+			for i, v := range list {
 				names[i] = v.Name
 			}
-			now := slices.IndexFunc(c.versions, func(v content.Version) bool { return v.ID == c.pack.Version.ID })
+			now := slices.IndexFunc(list, func(v content.Version) bool { return v.ID == c.pack.Version.ID })
 			a.pickFrom(names, now, func(i int) {
 				if i != now {
-					a.changePack(it, src, c.versions[i])
+					a.changePack(it, src, list[i])
 				}
 			})
 		}
