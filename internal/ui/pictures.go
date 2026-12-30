@@ -129,10 +129,12 @@ func (c *pictures) trim() {
 const largePicture = 1 << 20
 
 // forget drops the large pictures that are not on screen, or with all also the
-// small ones.
+// small ones. Those that could not be loaded get another chance, with all even
+// the ones on screen.
 func (c *pictures) forget(all bool) {
 	for name, p := range c.items {
-		if p.ready && p.used < c.frame-1 && (all || p.bytes >= largePicture) {
+		hidden := p.used < c.frame-1
+		if p.ready && hidden && (all || p.bytes >= largePicture) || p.bad && (all || hidden) {
 			c.bytes -= p.bytes
 			delete(c.items, name)
 		}
