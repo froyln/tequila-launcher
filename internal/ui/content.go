@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -411,9 +412,9 @@ func (c *contents) updated(instance, site string, it *mods.Item) {
 	c.updates[site] = slices.DeleteFunc(c.updates[site], func(w mods.Want) bool { return it == nil || w.For(*it) })
 }
 
-// updatable reports whether anything came from a site.
+// updatable reports whether anything came from a site, or may be known to one.
 func (c *contents) updatable() bool {
-	return slices.ContainsFunc(c.items, func(i mods.Item) bool { return i.Project != "" && !i.Pack })
+	return slices.ContainsFunc(c.items, func(i mods.Item) bool { return i.Project != "" && !i.Pack || i.ByHand() })
 }
 
 func concerns(p mods.Problem, it mods.Item) bool {
@@ -469,14 +470,17 @@ func (c *contents) row(it mods.Item) *contentRow {
 
 func (c *contents) lookForUpdates(a *App, it *instanceItem) {
 	c.checking = true
-	id, items, in, sources := c.id, c.items, it.Instance, a.sources()
+	id, in, sources := c.id, it.Instance, a.sources()
 	a.async(func() func() {
+		items, unknown := mods.Recognize(context.Background(), a.dir, sources, in)
 		found, err := mods.Updates(context.Background(), a.dir, sources, in, items)
+		err = cmp.Or(unknown, err)
 		return func() {
 			if c.id != id {
 				return
 			}
 			c.checking, c.updates = false, found
+			c.reload(a) // files added by hand may have a name now
 			n := 0
 			for _, list := range found {
 				n += len(list)

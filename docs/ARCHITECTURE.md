@@ -156,7 +156,7 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 | Versions of a project | `GET /project/{id}/version` filtered by `loaders` and `game_versions` | Built |
 | One project | `GET /project/{id}`, for the names of dependencies | Built |
 | Titles for the files of a modpack | `POST /version_files` with SHA-1 hashes, then `GET /projects` with many IDs | Built |
-| Identify files on disk | `POST /version_files` with SHA-512 hashes | Designed |
+| Identify files on disk | `POST /version_files` with SHA-1 hashes | Built |
 | Find updates in bulk | `POST /version_files/update` | Built |
 
 ### CurseForge
@@ -178,7 +178,7 @@ A data pack belongs to one world, so its entry also has the folder of that world
 
 A mod that is off has `.disabled` after its name, as in other launchers, and stays off when it is updated. Installing something that needs it turns it on again. Nothing changes in an instance while its game runs, and the game does not start while something is being installed.
 
-An update is a newer finished version for the same game version and loader. Modrinth is first asked about all files at once, by hash (`mods.Bulk`), as it allows 300 requests a minute. Only projects with something newer, or that this does not settle, are then asked for on their own, six at a time. Quilt instances also take mods made for Fabric, and NeoForge 1.20.1 those for Forge.
+An update is a newer finished version for the same game version and loader. Before looking, `Recognize` asks Modrinth, by hash, what the mods, resource packs and shaders are that the user added by hand. Those it knows get an entry in `content.json`, and from then on they are updated like the others. Files of a modpack are left out, also those that the user had to fetch for it. Modrinth is first asked about all files at once, by hash (`mods.Bulk`), as it allows 300 requests a minute. Only projects with something newer, or that this does not settle, are then asked for on their own, six at a time. Quilt instances also take mods made for Fabric, and NeoForge 1.20.1 those for Forge.
 
 ### Dependencies
 

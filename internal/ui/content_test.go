@@ -190,6 +190,36 @@ func TestMods(t *testing.T) {
 	picture("mods-plain")
 }
 
+// hashSite knows every file as the first version of Sodium.
+type hashSite struct{ fakeSite }
+
+func (hashSite) Newest(context.Context, []string, string, []string) (map[string]content.Found, error) {
+	return nil, nil
+}
+func (s hashSite) Lookup(ctx context.Context, hashes []string) (map[string]content.Found, error) {
+	versions, err := s.Versions(ctx, "sodium", "", "")
+	found := map[string]content.Found{}
+	for _, h := range hashes {
+		found[h] = content.Found{Kind: content.Mod, Project: fakeMods[0], Version: versions[1]}
+	}
+	return found, err
+}
+
+// TestAddedByHand looks for updates of a mod that Tequila did not install.
+func TestAddedByHand(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.sites = []content.Source{hashSite{}}
+	id := makeInstances(t, s, "Beans")[0]
+	if err := core.WriteFile(filepath.Join(a.dir.GameDir(id), "mods", "mine.jar"), []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	a.openContents(a.library.items[0])
+	s.waitFor("the list", func() bool { return s.has("Use mine.jar") })
+	s.click("Look for updates")
+	s.waitFor("its name and update", func() bool { return s.has("Use Sodium") && s.has("Update all (1)") && s.has("Update") })
+}
+
 type packSite struct{ fakeSite }
 
 func (packSite) Kinds() []content.Kind { return []content.Kind{content.Modpack} }

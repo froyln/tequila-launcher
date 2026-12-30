@@ -69,6 +69,10 @@ func usable(kind content.Kind, name string) bool {
 	return kind == content.Mod && core.IsMod(name) || strings.EqualFold(filepath.Ext(name), folders[kind][1])
 }
 
+// ByHand reports whether the user put it there and nobody has looked yet what it
+// is, or no site knows it. Data packs are not looked up, as they are rarely many.
+func (i Item) ByHand() bool { return i.Project == "" && !i.Pack && i.Kind != content.DataPack }
+
 // Same reports whether both are the same project.
 func (i Item) Same(site, project string) bool {
 	return project != "" && i.Site == site && i.Project == project
