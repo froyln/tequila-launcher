@@ -57,10 +57,10 @@ func (d Dir) toTrash(name string) (string, error) {
 	}
 	dst := filepath.Join(top, rel)
 	if err = os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
-		err = os.Rename(name, dst)
+		err = Move(name, dst)
 	}
 	if err != nil {
-		os.RemoveAll(top) // only has empty folders
+		os.RemoveAll(top) // only has empty folders, or a copy
 		return "", err
 	}
 	return dst, nil
@@ -211,7 +211,7 @@ func (d Dir) Restore(t Trashed) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(t.Path, to); err != nil {
+	if err := Move(t.Path, to); err != nil {
 		return err
 	}
 	// What is left are empty folders, and nobody misses them.

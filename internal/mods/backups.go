@@ -282,7 +282,7 @@ func addWorld(d core.Dir, id, folder string, replace bool, fill func(to string) 
 	}
 	to := filepath.Join(saves, folder)
 	if !replace {
-		return os.Rename(made, free(to, ""))
+		return core.Move(made, free(to, ""))
 	}
 	old := ""
 	if _, err := os.Lstat(to); err == nil {
@@ -290,9 +290,9 @@ func addWorld(d core.Dir, id, folder string, replace bool, fill func(to string) 
 			return err
 		}
 	}
-	if err := os.Rename(made, to); err != nil {
+	if err := core.Move(made, to); err != nil {
 		if old != "" {
-			err = errors.Join(err, os.Rename(old, to))
+			err = errors.Join(err, core.Move(old, to))
 		}
 		return err
 	}

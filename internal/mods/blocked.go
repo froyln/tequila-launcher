@@ -99,7 +99,7 @@ func FillIn(ctx context.Context, d core.Dir, id string, f *Finder) ([]Missing, e
 		if err := get(filepath.Join(tmp, "file")); err != nil {
 			return err
 		}
-		return os.Rename(filepath.Join(tmp, "file"), to)
+		return core.Move(filepath.Join(tmp, "file"), to)
 	}
 	var added []Missing
 	take := func(get func(m Missing, to string) error) (err error) {

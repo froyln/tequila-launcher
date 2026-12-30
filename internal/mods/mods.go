@@ -486,27 +486,51 @@ func Install(ctx context.Context, d core.Dir, src content.Source, in core.Instan
 			Icon: s.project.Icon, Color: s.project.Color, Page: s.project.Page,
 			Version: s.version.ID, VersionName: s.version.Name, Published: s.version.Published}
 		it.Needs = needs(s.version)
-		// The old version goes, wherever it came from.
-		have = slices.DeleteFunc(have, func(old Item) bool {
-			if old.Kind != it.Kind || old.World != it.World || !old.Same(it.Site, it.Project) && old.File != it.File {
-				return false
-			}
-			it.Off = it.Off || old.Off && slices.ContainsFunc(wants, func(w Want) bool { return w.For(it) })
-			drop := os.Remove
-			if old.Project == "" && !old.Pack { // it is the user's own
-				drop = d.TrashFile
-			}
-			if err2 := drop(old.path(d, in.ID)); err2 != nil && !errors.Is(err2, os.ErrNotExist) {
-				err = err2
-			}
-			return true
-		})
-		if err != nil {
+		// The folder may be on another disk, so the file is brought there while the
+		// old version is still in place.
+		next := filepath.Join(filepath.Dir(it.path(d, in.ID)), fmt.Sprint(incomingName, i))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(next), 0o755), core.Move(filepath.Join(incoming, fmt.Sprint(i)), next)); err != nil {
 			return nil, err
 		}
+		defer os.Remove(next) // no effect once renamed
+		// The old version goes, wherever it came from.
+		var old []Item
+		have = slices.DeleteFunc(have, func(o Item) bool {
+			if o.Kind != it.Kind || o.World != it.World || !o.Same(it.Site, it.Project) && o.File != it.File {
+				return false
+			}
+			it.Off = it.Off || o.Off && slices.ContainsFunc(wants, func(w Want) bool { return w.For(it) })
+			old = append(old, o)
+			return true
+		})
 		to := it.path(d, in.ID)
-		if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), os.Rename(filepath.Join(incoming, fmt.Sprint(i)), to)); err != nil {
+		drop := func(o Item) error {
+			gone := os.Remove
+			if o.Project == "" && !o.Pack { // it is the user's own
+				gone = d.TrashFile
+			}
+			if err := gone(o.path(d, in.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		}
+		// One with the same name has to make room first, and others go last. To
+		// Windows and macOS, names in capitals are the same.
+		inPlace := func(o Item) bool { return strings.EqualFold(o.path(d, in.ID), to) }
+		if at := slices.IndexFunc(old, inPlace); at >= 0 {
+			if err := drop(old[at]); err != nil {
+				return nil, err
+			}
+		}
+		if err := os.Rename(next, to); err != nil {
 			return nil, err
+		}
+		for _, o := range old {
+			if !inPlace(o) {
+				if err := drop(o); err != nil {
+					return nil, err
+				}
+			}
 		}
 		have, added = append(have, it), append(added, it)
 		if err := save(d, in.ID, have); err != nil {
