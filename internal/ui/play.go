@@ -189,11 +189,14 @@ func (a *App) start(it *instanceItem) {
 		switch {
 		case account.UUID == "" || !fresh || session.UUID != account.UUID:
 			r.progress.Begin(lang.T("Signing in"), 0)
-			s, err := renew(ctx, account.UUID)
+			s, kept, err := renew(ctx, account.UUID)
 			switch {
 			case err == nil:
 				session, renewed = s, true
 				who.Name, who.Token = s.Name, s.Token
+				if kept != nil {
+					note = lang.T("You are signed in, but only until Tequila closes. %s", sentence(kept))
+				}
 			case auth.Down(err):
 				// The account was checked when it signed in, so its own worlds stay open.
 				who.Token = ""
@@ -324,17 +327,20 @@ func (a *App) repair(it *instanceItem) bool {
 	return true
 }
 
-// renew gets a new session with the secret in the keychain.
-func renew(ctx context.Context, uuid string) (auth.Session, error) {
+// renew gets a new session with the secret in the keychain. If only the new
+// secret cannot be kept there, the session is still good, and kept says why.
+func renew(ctx context.Context, uuid string) (s auth.Session, kept, err error) {
 	secret, err := auth.Load(uuid)
-	if err != nil {
-		return auth.Session{}, auth.ErrExpired
+	if errors.Is(err, auth.ErrNoKeychain) {
+		return s, nil, err // it may only be locked, and signing in again would not help
 	}
-	s, err := auth.Renew(ctx, secret)
 	if err != nil {
-		return s, err
+		return s, nil, auth.ErrExpired
 	}
-	return s, auth.Save(uuid, s.Refresh)
+	if s, err = auth.Renew(ctx, secret); err != nil {
+		return s, nil, err
+	}
+	return s, auth.Save(uuid, s.Refresh), nil
 }
 
 func (a *App) notStarted(it *instanceItem, r *run, err error) {

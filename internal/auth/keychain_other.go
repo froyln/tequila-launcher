@@ -4,6 +4,7 @@ package auth
 
 import (
 	"encoding/base64"
+	"errors"
 	"os/exec"
 	"strings"
 )
@@ -27,12 +28,11 @@ func keep(uuid, secret string) error {
 
 func look(uuid string) (string, error) {
 	out, err := security("find-generic-password -w -s " + service + " -a " + uuid)
-	if err != nil {
-		return "", err
-	}
-	data, err := base64.StdEncoding.DecodeString(out)
-	if err != nil || len(data) == 0 {
-		return "", ErrNoKeychain
+	data, wrong := base64.StdEncoding.DecodeString(out)
+	if err != nil || wrong != nil || len(data) == 0 {
+		// The program fails in the same way without a keychain, so this must not
+		// say that there is none: signing in again helps if only the secret is gone.
+		return "", errors.New("the keychain has nothing for this account")
 	}
 	return string(data), nil
 }
