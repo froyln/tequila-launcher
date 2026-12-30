@@ -24,6 +24,7 @@ type contents struct {
 	items  []mods.Item
 	loaded bool
 	err    error
+	turn   int    // of the last reload
 	kind   choice // index into mods.Kinds
 	search widget.Editor
 	list   widget.List
@@ -62,13 +63,13 @@ func (a *App) openContents(it *instanceItem) {
 }
 
 func (c *contents) reload(a *App) {
-	id := c.id
+	id, last := c.id, a.turn(&c.turn)
 	if it := a.library.instance(id); it != nil {
 		in := it.Instance
 		a.async(func() func() { // apart from the list, as it reads all files the first time
 			problems, _ := mods.Check(context.Background(), a.dir, in) // the list tells what cannot be read
 			return func() {
-				if c.id == id {
+				if last() {
 					c.problems = problems
 				}
 			}
@@ -78,7 +79,7 @@ func (c *contents) reload(a *App) {
 		list, err := mods.List(a.dir, id)
 		missing, pack := mods.StillMissing(a.dir, id), mods.PackOf(a.dir, id)
 		return func() {
-			if c.id == id {
+			if last() {
 				first := c.pack == nil && pack != nil
 				c.items, c.err, c.loaded, c.missing, c.pack = list, err, true, missing, pack
 				if first {

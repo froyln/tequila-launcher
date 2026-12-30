@@ -120,6 +120,7 @@ type App struct {
 	saves   saves
 	picking bool
 	away    bool // another window has the focus
+	turns   int  // see turn
 	leaving bool // the user wants to close whatever is going on
 	quit    func()
 	movie   *movie
@@ -319,6 +320,16 @@ func (a *App) async(work func() func()) {
 		a.mu.Unlock()
 		a.invalidate()
 	})
+}
+
+// turn starts a new reading for a page. What it returns tells whether that is
+// still the last one: an older one can take longer, and would bring back what
+// has changed since.
+func (a *App) turn(of *int) (last func() bool) {
+	a.turns++
+	n := a.turns
+	*of = n
+	return func() bool { return *of == n }
 }
 
 // say shows a message that goes away by itself. fail shows one that stays

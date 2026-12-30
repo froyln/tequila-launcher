@@ -27,6 +27,7 @@ import (
 type shots struct {
 	items  []*shotItem // grouped by instance, the one played last first
 	loaded bool
+	turn   int // of the last reload
 	search widget.Editor
 	list   widget.List
 	shown  []*shotItem // those matching the search, in the chosen order
@@ -44,6 +45,7 @@ type shotItem struct {
 }
 
 func (s *shots) reload(a *App) {
+	last := a.turn(&s.turn)
 	a.async(func() func() {
 		list, _ := a.dir.ListInstances() // the library reports damaged ones
 		var groups [][]*shotItem
@@ -59,6 +61,9 @@ func (s *shots) reload(a *App) {
 		slices.SortStableFunc(groups, func(x, y []*shotItem) int { return y[0].Taken.Compare(x[0].Taken) })
 		items := slices.Concat(groups...)
 		return func() {
+			if !last() {
+				return
+			}
 			old := map[string]*shotItem{}
 			for _, it := range s.items {
 				old[it.Path] = it
@@ -382,6 +387,7 @@ func (s *shots) confirmTrash(a *App, at int) {
 				a.fail(lang.T("Could not move the screenshot to the trash. %s", err.Error()))
 				return
 			}
+			a.turn(&s.turn) // what is being read may still have it
 			s.items = slices.DeleteFunc(s.items, func(o *shotItem) bool { return o == it })
 			// Carry on with the neighbour that takes its place.
 			if s.match(a); len(s.shown) > 0 {

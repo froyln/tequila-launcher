@@ -29,6 +29,7 @@ type saves struct {
 	worlds  []*save
 	backups []*save
 	loaded  bool
+	turn    int // of the last reload
 	err     error
 	tab     choice
 	list    widget.List
@@ -57,12 +58,12 @@ func (a *App) openSaves(it *instanceItem) {
 }
 
 func (p *saves) reload(a *App) {
-	id := p.id
+	id, last := p.id, a.turn(&p.turn)
 	a.async(func() func() {
 		worlds, err := mods.Worlds(a.dir, id)
 		backups, err2 := mods.Backups(a.dir, id)
 		return func() {
-			if p.id != id {
+			if !last() {
 				return
 			}
 			keep := func(old []*save, path string) *save { // or a click under way would be lost

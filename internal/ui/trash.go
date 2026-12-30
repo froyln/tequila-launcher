@@ -22,6 +22,7 @@ import (
 type trash struct {
 	items  []*trashItem
 	loaded bool
+	turn   int  // of the last reload
 	busy   bool // something is being put back or deleted
 	list   widget.List
 	search widget.Editor
@@ -39,6 +40,7 @@ type trashItem struct {
 }
 
 func (p *trash) reload(a *App) {
+	last := a.turn(&p.turn)
 	a.async(func() func() {
 		list, err := a.dir.ListTrash()
 		names := map[string]string{}
@@ -54,6 +56,9 @@ func (p *trash) reload(a *App) {
 			}
 		}
 		return func() {
+			if !last() {
+				return
+			}
 			if err != nil {
 				a.fail(lang.T("The trash could not be read. %s", err.Error()))
 				return

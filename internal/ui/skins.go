@@ -43,6 +43,7 @@ type skins struct {
 	list   widget.List
 	items  []*lookItem // the user's own skins
 	loaded bool
+	turn   int // of the last reload
 
 	add, first clickable
 	busy       bool
@@ -114,9 +115,13 @@ func skinName(file string) string {
 func (s *skins) shows() bool { return s.selected != nil || s.tab.index == tabCapes }
 
 func (s *skins) reload(a *App) {
+	last := a.turn(&s.turn)
 	a.async(func() func() {
 		files, err := a.dir.ListSkins()
 		return func() {
+			if !last() {
+				return
+			}
 			if err != nil {
 				a.fail(lang.T("Your skins could not be listed. %s", err.Error()))
 				return
