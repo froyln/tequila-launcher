@@ -41,6 +41,7 @@ type library struct {
 	items    []*instanceItem
 	selected string // instance ID
 	loaded   bool
+	reloads  int // started so far
 
 	search widget.Editor
 	create clickable
@@ -82,8 +83,11 @@ type line struct {
 	heads   []line // headings of groups that share the line
 }
 
-// reload reads the instances from disk again.
+// reload reads the instances from disk again. It has to follow every change to
+// them, as that also drops what an earlier reload has read before the change.
 func (l *library) reload(a *App) {
+	l.reloads++
+	turn := l.reloads
 	a.async(func() func() {
 		list, err := a.dir.ListInstances()
 		items := make([]*instanceItem, len(list))
@@ -96,6 +100,9 @@ func (l *library) reload(a *App) {
 			items[i] = it
 		}
 		return func() {
+			if turn != l.reloads {
+				return // a later one knows more
+			}
 			// Keep what is on screen, or a click under way would be lost.
 			for i, it := range items {
 				if j := slices.IndexFunc(l.items, func(old *instanceItem) bool { return old.ID == it.ID }); j >= 0 {

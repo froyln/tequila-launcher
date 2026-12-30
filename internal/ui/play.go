@@ -238,6 +238,7 @@ func (a *App) warn(it *instanceItem, list []mods.Problem) {
 		if err := a.dir.SaveInstance(it.Instance); err != nil {
 			a.fail(lang.T("Could not save %s. %s", it.Name, err.Error()))
 		}
+		a.library.reload(a)
 		a.start(it)
 	}, lang.T("Show mods"), func() { a.openContents(it) })
 }
@@ -363,6 +364,7 @@ func (a *App) started(from core.Instance, number string) {
 		if err := a.dir.SaveInstance(it.Instance); err != nil {
 			a.fail(lang.T("Could not save %s. %s", it.Name, err.Error()))
 		}
+		a.library.reload(a)
 	}
 }
 
