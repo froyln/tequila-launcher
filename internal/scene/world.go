@@ -21,7 +21,8 @@ type light struct {
 // world is the block grid that a scene is drawn from.
 type world struct {
 	cells  []block
-	top    int // everything from this height on is air
+	top    int                  // everything from this height on is air
+	tops   [sizeX * sizeZ]uint8 // the same for each column
 	lights []light
 	seed   uint64
 }
@@ -42,20 +43,14 @@ func (w *world) free() { spare.Put(&w.cells) }
 // measure finds the top, once all blocks are in place.
 func (w *world) measure() {
 	w.top = 1
-	for i := 0; i < len(w.cells); i += sizeY {
-		for w.top < sizeY && !empty(w.cells[i+w.top:i+sizeY]) {
-			w.top++
+	for i := range w.tops {
+		top := sizeY
+		for top > 0 && w.cells[i*sizeY+top-1] == air {
+			top--
 		}
+		w.tops[i] = uint8(top)
+		w.top = max(w.top, top)
 	}
-}
-
-func empty(cells []block) bool {
-	for _, b := range cells {
-		if b != air {
-			return false
-		}
-	}
-	return true
 }
 
 func inside(x, y, z int) bool {

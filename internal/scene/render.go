@@ -52,7 +52,9 @@ func (w *world) trace(o, d vec, limit float64) (hit, bool) {
 	sz, tz, dz := axisStep(o.z, d.z, z)
 	t, axis := t0, 1
 	for t < t1 && inside(x, y, z) {
-		if b := w.cells[(z*sizeX+x)*sizeY+y]; b != air {
+		// Most steps go through air, and the heights are quicker to reach than the blocks.
+		if at := z*sizeX + x; y >= int(w.tops[at]) {
+		} else if b := w.cells[at*sizeY+y]; b != air {
 			h := hit{t: t, x: x, y: y, z: z, b: b, axis: axis}
 			if b.model() {
 				if w.small(&h, o, d, t, min(tx, ty, tz)) {
