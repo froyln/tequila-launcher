@@ -330,6 +330,9 @@ func (a *App) repair(it *instanceItem) bool {
 // renew gets a new session with the secret in the keychain. If only the new
 // secret cannot be kept there, the session is still good, and kept says why.
 func renew(ctx context.Context, uuid string) (s auth.Session, kept, err error) {
+	if uuid == "" {
+		return s, nil, auth.ErrExpired
+	}
 	secret, err := auth.Load(uuid)
 	if errors.Is(err, auth.ErrNoKeychain) {
 		return s, nil, err // it may only be locked, and signing in again would not help

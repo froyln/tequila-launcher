@@ -8,6 +8,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -205,6 +206,20 @@ func TestPlay(t *testing.T) {
 	game.end(errors.New("exit status 1"))
 	s.waitFor("the log of the crash", func() bool { return a.modal != nil })
 	picture("play-crash")
+}
+
+// TestLocked must not ask to sign in again when only the keychain is closed.
+func TestLocked(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux can tell")
+	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+	if _, _, err := renew(t.Context(), "player"); !errors.Is(err, auth.ErrNoKeychain) {
+		t.Errorf("with an account: %v", err)
+	}
+	if _, _, err := renew(t.Context(), ""); !errors.Is(err, auth.ErrExpired) {
+		t.Errorf("without an account: %v", err)
+	}
 }
 
 func TestAccount(t *testing.T) {
