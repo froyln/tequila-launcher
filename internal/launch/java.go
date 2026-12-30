@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/lang"
@@ -71,7 +72,8 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 	}
 	home, list := filepath.Join(javas(d), component), filepath.Join(javas(d), component+".json")
 	var r runtimeFiles
-	if err := core.ReadJSON(list, &r); err != nil || len(r.Files) == 0 {
+	err := core.ReadJSON(list, &r)
+	if whole := err == nil && len(r.Files) > 0; !whole || repairs(ctx) { // a repair also brings a newer release
 		var all map[string]map[string][]struct {
 			Manifest remote `json:"manifest"`
 		}
@@ -85,19 +87,23 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 				break
 			}
 		}
-		if from.URL == "" {
+		if from.URL == "" && !whole {
 			return "", fmt.Errorf(lang.T("Mojang has no Java for this version of Minecraft on %s %s"), runtime.GOOS, runtime.GOARCH)
 		}
-		// Files of another release can have the same size and would be kept. Java
-		// does not start with a mixture.
-		if err := os.RemoveAll(home); err != nil {
-			return "", err
-		}
-		if err := web.Save(ctx, from.URL, list, from.SHA1, func(int64) {}); err != nil {
-			return "", err
-		}
-		if err := core.ReadJSON(list, &r); err != nil {
-			return "", err
+		have, err := hashFile(list)
+		if !whole || from.URL != "" && (err != nil || !strings.EqualFold(have, from.SHA1)) {
+			// Files of another release can have the same size and would be kept. Java
+			// does not start with a mixture.
+			if err := errors.Join(os.RemoveAll(list), os.RemoveAll(home)); err != nil {
+				return "", err
+			}
+			if err := web.Save(ctx, from.URL, list, from.SHA1, func(int64) {}); err != nil {
+				return "", err
+			}
+			r = runtimeFiles{}
+			if err := core.ReadJSON(list, &r); err != nil {
+				return "", err
+			}
 		}
 	}
 	var files []file

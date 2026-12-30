@@ -357,7 +357,7 @@ If the services cannot be reached or have problems of their own (`auth.Down`), a
 
 **Downloads.** Each file streams through a hash into a temporary file and is renamed when the hash matches, which makes interrupted downloads safe to repeat. If a list gives no hash, `file.sum` asks the server for the `.sha1` that Maven repositories keep beside each file; without one the file is accepted, as a secure connection is then all there is. A file that is in place is only checked for its size. It is flushed to the disk before it gets its name, as a power cut could otherwise leave the right size with nothing in it. Assets are thousands of small files, so connections are reused. Instances that need a download prepare one after another, because they share most files. `Prepare` first tries without any server (`web.Offline`), so an instance that has everything starts at once, unless a repair is under way.
 
-**Repair.** `Repair` is `Prepare` with a mark in its context. `fetch` then hashes every file first and removes those that are wrong, so that they are downloaded like missing ones, and mod loaders are installed again. It is refused while a game runs. The instance's own files are not looked at.
+**Repair.** `Repair` is `Prepare` with a mark in its context. `fetch` then hashes every file first and removes those that are wrong, so that they are downloaded like missing ones, and mod loaders are installed again. If Mojang has a newer release of the Java that is used, it takes the place of the old one. It is refused while a game runs. The instance's own files are not looked at.
 
 ## Network
 
