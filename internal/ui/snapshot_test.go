@@ -29,6 +29,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
+	typeface "github.com/go-text/typesetting/font"
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/content"
@@ -1200,7 +1201,24 @@ func TestSystemFonts(t *testing.T) {
 		t.Skip("this computer has no Chinese font")
 	}
 	if found != 2 || th.faces[th.own].Face != th.faces[th.own+1].Face {
+		for _, f := range th.faces[th.own:] {
+			t.Logf("%+v", f.Face.Face().Describe())
+		}
 		t.Errorf("%d faces for one font", found)
+	}
+}
+
+func TestFewest(t *testing.T) {
+	th, err := newTheme()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, two := th.faces[0].Face.Face(), th.faces[1].Face.Face()
+	if got := fewest([]*typeface.Face{one, two}, []rune("añ")); len(got) != 1 || got[0] != two {
+		t.Errorf("kept %d fonts with the same letters", len(got))
+	}
+	if got := fewest([]*typeface.Face{one}, []rune("añ")); len(got) != 1 {
+		t.Error("left out the only font")
 	}
 }
 

@@ -105,7 +105,27 @@ func search(code string, letters []rune) (found []*typeface.Face) {
 			found = append(found, f)
 		}
 	}
+	if families[code] == nil {
+		return fewest(found, letters)
+	}
 	return found
+}
+
+// fewest leaves out fonts whose letters the others have too. Japanese fonts have
+// only some of the Chinese letters, so one of them can be found before the font
+// that has all, and both would be mixed in one word.
+func fewest(fonts []*typeface.Face, letters []rune) []*typeface.Face {
+	for i := 0; i < len(fonts); {
+		rest := slices.Delete(slices.Clone(fonts), i, i+1)
+		if slices.ContainsFunc(letters, func(r rune) bool {
+			return has(fonts[i], r) && !slices.ContainsFunc(rest, func(f *typeface.Face) bool { return has(f, r) })
+		}) {
+			i++
+		} else {
+			fonts = rest
+		}
+	}
+	return fonts
 }
 
 func has(f *typeface.Face, r rune) bool {
