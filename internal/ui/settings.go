@@ -234,10 +234,14 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	}
 	if p.section.index == sectionFiles && !p.measured {
 		p.measured = true
-		a.async(func() func() {
-			sizes := [3]int64{core.Size(a.dir.Cache()), core.Size(a.dir.Trash()), a.dir.Collect()}
-			return func() { p.sizes = sizes }
-		})
+		for i, size := range []func() int64{
+			func() int64 { return core.Size(a.dir.Cache()) }, func() int64 { return core.Size(a.dir.Trash()) }, a.dir.Collect,
+		} {
+			a.async(func() func() {
+				n := size()
+				return func() { p.sizes[i] = n }
+			})
+		}
 	}
 }
 

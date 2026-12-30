@@ -24,10 +24,25 @@ import (
 type clickable struct {
 	widget.Clickable
 	byPointer bool
+	live      bool  // it was shown since the last look for clicks
 	sink      glide // 100 while pressed, then back to 0
 }
 
+// Clicked reports whether there was a click. Lists can be much longer than what
+// is on screen, so it costs nothing for what cannot have been clicked.
+func (c *clickable) Clicked(gtx layout.Context) bool {
+	if !c.live {
+		return false
+	}
+	if c.Clickable.Clicked(gtx) {
+		return true
+	}
+	c.live = c.Hovered() || c.Pressed() // until it knows that the mouse has left
+	return false
+}
+
 func (c *clickable) layout(gtx layout.Context, name string, w layout.Widget) layout.Dimensions {
+	c.live = true
 	focused := gtx.Focused(&c.Clickable)
 	c.byPointer = focused && (c.byPointer || c.Pressed())
 	return c.Clickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

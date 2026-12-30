@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gioui.org/layout"
+
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/mojang"
@@ -99,5 +101,21 @@ func TestVersionsOffline(t *testing.T) {
 	s.frame()
 	if len(a.discover.games) != 1 {
 		t.Errorf("knows %v", a.discover.games)
+	}
+}
+
+// TestHiddenClicks looks for clicks only where there can be some.
+func TestHiddenClicks(t *testing.T) {
+	var c clickable
+	c.Click()
+	if c.Clicked(layout.Context{}) {
+		t.Error("clicked before it was shown")
+	}
+	c.live = true
+	if !c.Clicked(layout.Context{}) {
+		t.Error("missed a click")
+	}
+	if c.Clicked(layout.Context{}); c.live {
+		t.Error("goes on looking for something that is not shown")
 	}
 }

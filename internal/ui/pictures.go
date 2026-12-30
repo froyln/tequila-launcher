@@ -195,9 +195,28 @@ func shrink(src image.Image, size image.Point, crop bool) image.Image {
 	} else {
 		size = b.Size()
 	}
+	// Averaging most of a large picture first is many times faster.
+	if p, ok := src.(*image.RGBA); ok && w >= 4*size.X && h >= 4*size.Y {
+		return shrink(halve(p), size, crop)
+	}
 	from := image.Rect(0, 0, w, h).Add(b.Min).Add(image.Pt((b.Dx()-w)/2, (b.Dy()-h)/2))
 	dst := image.NewRGBA(image.Rectangle{Max: size})
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, from, draw.Src, nil)
+	return dst
+}
+
+// halve makes one pixel of every four.
+func halve(src *image.RGBA) *image.RGBA {
+	b := src.Bounds()
+	dst := image.NewRGBA(image.Rect(0, 0, b.Dx()/2, b.Dy()/2))
+	for y := range b.Dy() / 2 {
+		one, two := src.Pix[2*y*src.Stride:], src.Pix[(2*y+1)*src.Stride:]
+		out := dst.Pix[y*dst.Stride:][:dst.Stride]
+		for i := range out {
+			j := i/4*8 + i%4
+			out[i] = uint8((int(one[j]) + int(one[j+4]) + int(two[j]) + int(two[j+4]) + 2) / 4)
+		}
+	}
 	return dst
 }
 

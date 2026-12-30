@@ -183,7 +183,6 @@ func (s *shots) layout(gtx layout.Context, a *App) layout.Dimensions {
 	})
 }
 
-// grid shows a heading per instance with its screenshots below.
 // grid shows the screenshots below headings, which are instances or months.
 // Small groups stand side by side, as on the page with the instances.
 func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
@@ -192,11 +191,11 @@ func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
 	cols := max(gtx.Constraints.Max.X/(gtx.Dp(200)+space), 1)
 	w := gtx.Constraints.Max.X/cols - space
 	grouped := !slices.Contains(shotOrders[1:], a.settings.ShotSort)
-	head := func(it *shotItem) string {
+	together := func(x, y *shotItem) bool {
 		if grouped {
-			return it.Instance
+			return x.Instance == y.Instance
 		}
-		return lang.Date(it.Taken, "January 2006")
+		return x.Taken.Year() == y.Taken.Year() && x.Taken.Month() == y.Taken.Month()
 	}
 	type part struct {
 		at    int // the column it starts in
@@ -207,13 +206,13 @@ func (s *shots) grid(gtx layout.Context, a *App) layout.Dimensions {
 	var lines [][]part // a part without a name goes on from the line above
 	used := cols
 	for rest := s.shown; len(rest) > 0; {
-		n := slices.IndexFunc(rest, func(it *shotItem) bool { return head(it) != head(rest[0]) })
+		n := slices.IndexFunc(rest, func(it *shotItem) bool { return !together(it, rest[0]) })
 		if n < 0 {
 			n = len(rest)
 		}
 		p := part{name: rest[0].name, count: n}
 		if !grouped {
-			p.name = head(rest[0])
+			p.name = lang.Date(rest[0].Taken, "January 2006")
 		}
 		if used+n <= cols {
 			p.at, p.items = used, rest[:n]

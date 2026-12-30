@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/f32"
@@ -90,14 +91,21 @@ func (l *library) reload(a *App) {
 	a.async(func() func() {
 		list, err := a.dir.ListInstances()
 		items := make([]*instanceItem, len(list))
+		slots := make(chan struct{}, 4) // it is the disk that takes its time
+		var wg sync.WaitGroup
 		for i, in := range list {
-			it := &instanceItem{Instance: in, world: worldOf(in)}
-			it.mods, it.saves = a.dir.Contents(in.ID)
-			if shots := a.dir.Shots(in.ID); len(shots) > 0 {
-				it.shot = shots[0].Path
-			}
-			items[i] = it
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				it := &instanceItem{Instance: in, world: worldOf(in)}
+				it.mods, it.saves = a.dir.Contents(in.ID)
+				if shots := a.dir.Shots(in.ID); len(shots) > 0 {
+					it.shot = shots[0].Path
+				}
+				items[i] = it
+			})
 		}
+		wg.Wait()
 		return func() {
 			if !last() {
 				return
