@@ -357,13 +357,19 @@ func carryOut(dir string, moves []move) error {
 	err := func() error {
 		for i, m := range moves {
 			to := filepath.Join(dir, filepath.FromSlash(m.To))
-			if err := os.Rename(to, oldFile(stage, i)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := core.Move(to, oldFile(stage, i)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 			if m.From == "" {
 				continue
 			}
-			if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), os.Rename(filepath.Join(stage, filepath.FromSlash(m.From)), to)); err != nil {
+			// The new file leaves its place first. That tells recoverUpdate that a file
+			// at the target is the new one, even if it was only copied to another disk.
+			next := oldFile(stage, i) + ".new"
+			if err := errors.Join(os.MkdirAll(filepath.Dir(to), 0o755), os.Rename(filepath.Join(stage, filepath.FromSlash(m.From)), next)); err != nil {
+				return err
+			}
+			if err := core.Move(next, to); err != nil {
 				return err
 			}
 		}
@@ -379,7 +385,8 @@ func carryOut(dir string, moves []move) error {
 
 func oldFile(stage string, i int) string { return filepath.Join(stage, "old", fmt.Sprint(i)) }
 
-// recoverUpdate undoes an update that did not come to its end.
+// recoverUpdate undoes an update that did not come to its end. It may be
+// interrupted as well, and starts over then.
 func recoverUpdate(dir string) error {
 	stage := filepath.Join(dir, stageName)
 	var moves []move
@@ -393,18 +400,37 @@ func recoverUpdate(dir string) error {
 			return errors.New(lang.T("the plan of an interrupted update is damaged"))
 		}
 		to := filepath.Join(dir, filepath.FromSlash(m.To))
-		if from := filepath.Join(stage, filepath.FromSlash(m.From)); m.From != "" && !fileThere(from) && fileThere(to) {
-			if err := os.Rename(to, from); err != nil {
+		sweep(filepath.Dir(to))
+		if from := filepath.Join(stage, filepath.FromSlash(m.From)); m.From != "" && !fileThere(from) {
+			if fileThere(to) {
+				if err := os.Remove(to); err != nil {
+					return err
+				}
+			}
+			// The new file is not needed any more, only the mark that it is gone.
+			if err := core.WriteFile(from, nil); err != nil {
 				return err
 			}
 		}
 		if old := oldFile(stage, i); fileThere(old) {
-			if err := os.Rename(old, to); err != nil {
+			if err := core.Move(old, to); err != nil {
 				return err
 			}
 		}
 	}
 	return errors.Join(os.Remove(filepath.Join(stage, planName)), os.RemoveAll(stage))
+}
+
+// sweep removes what core.Move leaves in a folder when it is interrupted. By then
+// the file is whole in one of its places.
+func sweep(folder string) {
+	entries, _ := os.ReadDir(folder) // then there is nothing to remove
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), ".new-") {
+			os.Remove(filepath.Join(folder, e.Name(), "x"))
+			os.Remove(filepath.Join(folder, e.Name())) // only if nothing else is in it
+		}
+	}
 }
 
 // Recover undoes updates and installations that were interrupted when the

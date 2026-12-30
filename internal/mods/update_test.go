@@ -175,8 +175,8 @@ func TestUpdatePack(t *testing.T) {
 // TestInterrupted stops an update after every single step, as a power cut would.
 func TestInterrupted(t *testing.T) {
 	moves := []move{{To: "minecraft/drop"}, {From: "files/a", To: "minecraft/a"}, {From: "files/b", To: "minecraft/new/b"}, {From: "pack.json", To: "pack.json"}}
-	for steps := range 8 {
-		for undone := range 3 { // and the way back may be interrupted as well
+	for most, steps := [2]int{}, 0; steps <= most[0]; steps++ {
+		for undone := 0; undone <= most[1]; undone++ { // and the way back may be interrupted as well
 			d := core.Dir(t.TempDir())
 			dir := d.InstanceDir("x")
 			stage := filepath.Join(dir, stageName)
@@ -195,35 +195,56 @@ func TestInterrupted(t *testing.T) {
 			if err := errors.Join(os.MkdirAll(filepath.Join(stage, "old"), 0o755), core.WriteJSON(filepath.Join(stage, planName), moves)); err != nil {
 				t.Fatal(err)
 			}
-			n := 0
+			// To another disk, a file is copied first and then removed.
+			copied := func(from, to string) (steps []func()) {
+				return []func(){func() {
+					if data, err := os.ReadFile(from); err == nil {
+						if err := core.WriteFile(to, data); err != nil {
+							t.Fatal(err)
+						}
+						write(filepath.Join(filepath.Dir(strings.TrimPrefix(to, dir)), ".new-1", "x"), "half")
+					}
+				}, func() { os.Remove(from) }}
+			}
+			var all, back []func()
 			for i, m := range moves {
-				to := filepath.Join(dir, m.To)
-				if n++; n <= steps {
-					os.Rename(to, oldFile(stage, i))
-				}
-				if n++; n <= steps && m.From != "" {
-					os.MkdirAll(filepath.Dir(to), 0o755)
-					os.Rename(filepath.Join(stage, m.From), to)
+				to, from, next := filepath.Join(dir, m.To), filepath.Join(stage, m.From), oldFile(stage, i)+".new"
+				all = append(all, copied(to, oldFile(stage, i))...)
+				if m.From != "" {
+					all = append(append(all, func() { os.Rename(from, next) }), copied(next, to)...)
 				}
 			}
 			for i, m := range slices.Backward(moves) {
-				if len(moves)-i > undone {
-					break
-				}
-				if from := filepath.Join(stage, m.From); m.From != "" && !fileThere(from) {
-					os.Rename(filepath.Join(dir, m.To), from)
-				}
-				os.Rename(oldFile(stage, i), filepath.Join(dir, m.To))
+				to, from := filepath.Join(dir, m.To), filepath.Join(stage, m.From)
+				back = append(back, func() {
+					if m.From != "" && !fileThere(from) {
+						os.Remove(to)
+					}
+				}, func() {
+					if m.From != "" && !fileThere(from) {
+						core.WriteFile(from, nil)
+					}
+				})
+				back = append(back, copied(oldFile(stage, i), to)...)
+			}
+			if steps == 0 && undone == 0 {
+				most = [2]int{len(all), len(back)}
+			}
+			for _, do := range all[:steps] {
+				do()
+			}
+			for _, do := range back[:undone] {
+				do()
 			}
 			if err := Recover(d); err != nil {
 				t.Fatal(err)
 			}
 			same(t, tree(t, d, "x"), before)
 			if data, _ := os.ReadFile(filepath.Join(dir, "pack.json")); string(data) != "old" {
-				t.Errorf("after %d steps the record is %q", steps, data)
+				t.Errorf("after %d steps, %d back, the record is %q", steps, undone, data)
 			}
 			if _, err := os.Lstat(stage); err == nil {
-				t.Errorf("after %d steps something is left", steps)
+				t.Errorf("after %d steps, %d back, something is left", steps, undone)
 			}
 		}
 	}
@@ -240,6 +261,41 @@ func TestInterrupted(t *testing.T) {
 		t.Error("a file became a folder")
 	}
 	same(t, tree(t, d, "x"), before)
+}
+
+// TestUpdateLinked updates a modpack whose mods are on another disk.
+func TestUpdateLinked(t *testing.T) {
+	d, s := core.Dir(t.TempDir()), newPackSite(t)
+	v1 := s.packOf("v1", "1.21.1", [][3]string{{"a", "a-1.jar", "a1"}, {"gone", "gone.jar", "gone"}, {"", "plain.jar", "p1"}})
+	in, _, err := InstallPack(t.Context(), d, s, content.Project{ID: "P", Title: "Pack"}, v1, 2048, &Job{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere(t, d, in.ID, "mods")
+	has := func(want map[string]string) {
+		t.Helper()
+		got := map[string]string{}
+		for _, n := range names(t, d, in.ID) {
+			data, _ := os.ReadFile(filepath.Join(d.GameDir(in.ID), "mods", n))
+			got[n] = string(data)
+		}
+		same(t, got, want)
+	}
+	// One that fails is undone.
+	stage := filepath.Join(d.InstanceDir(in.ID), stageName)
+	if err := core.WriteFile(filepath.Join(stage, "files", "plain"), []byte("p2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := carryOut(d.InstanceDir(in.ID), []move{{To: "minecraft/mods/gone.jar"}, {From: "files/plain", To: "minecraft/mods/plain.jar"}, {From: "files/none", To: "minecraft/mods/none.jar"}}); err == nil {
+		t.Error("moved a file that is not there")
+	}
+	has(map[string]string{"a-1.jar": "a1", "gone.jar": "gone", "plain.jar": "p1"})
+
+	v2 := s.packOf("v2", "1.21.1", [][3]string{{"a", "a-2.jar", "a2"}, {"", "plain.jar", "p2"}})
+	if _, err := UpdatePack(t.Context(), d, s, in.ID, v2, &Job{}); err != nil {
+		t.Fatal(err)
+	}
+	has(map[string]string{"a-2.jar": "a2", "plain.jar": "p2"})
 }
 
 func TestBetter(t *testing.T) {

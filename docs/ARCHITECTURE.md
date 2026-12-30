@@ -294,6 +294,8 @@ A mod disabled by the player (`.jar.disabled`) counts as the same path, so its u
 
 All downloads finish and verify in the hidden folder `.update` before the first file changes. Then `plan.json` lists every move, including those of `instance.json`, `content.json` and `pack.json`. Files that are replaced move into the hidden folder. Removing the plan completes the update. If a move fails, or a plan is found at the next start, everything moves back.
 
+A folder such as `mods` may be a link to another disk, where a move is a copy and a removal (`core.Move`), and both files can exist after a crash. So a new file first gets another name inside the hidden folder. If it is not at its first place any more, then what is at the target is the new file and can go.
+
 `decide` runs once to know what to download and again right before the moves, as the player may have changed something in between.
 
 Mods rewrite their own settings files when the game runs. Such a file counts as edited, so the pack's new one is only put beside it.
