@@ -471,7 +471,7 @@ func (c *contents) lookForUpdates(a *App, it *instanceItem) {
 	c.checking = true
 	id, items, in, sources := c.id, c.items, it.Instance, a.sources()
 	a.async(func() func() {
-		found, err := mods.Updates(context.Background(), sources, in, items)
+		found, err := mods.Updates(context.Background(), a.dir, sources, in, items)
 		return func() {
 			if c.id != id {
 				return

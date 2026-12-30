@@ -64,6 +64,21 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+func TestNewest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/version_files/update" || string(body) != `{"hashes":["aa","bb"],"algorithm":"sha1","game_versions":["1.21.1"],"loaders":["fabric"]}` {
+			t.Errorf("asked for %v %s", r.URL, body)
+		}
+		w.Write([]byte(`{"aa":{"id":"v1","project_id":"P"}}`))
+	}))
+	defer srv.Close()
+	got, err := Client{BaseURL: srv.URL}.Newest(t.Context(), []string{"aa", "bb"}, "1.21.1", []string{"fabric"})
+	if err != nil || len(got) != 1 || got["aa"].Version.ID != "v1" || got["aa"].Project.ID != "P" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
 func TestLive(t *testing.T) {
 	if os.Getenv("TEQUILA_LIVE") == "" {
 		t.Skip("set TEQUILA_LIVE=1 to use the network")

@@ -60,7 +60,7 @@ Three things keep memory low beyond that:
 | `internal/web` | Built | Shared HTTP client: JSON APIs, and downloads with a hash check (`save.go`) |
 | `internal/mojang` | Built | Version manifest, skin of a named player |
 | `internal/content` | Built | Types for projects, versions and searches, and the `Source` interface every site implements |
-| `internal/modrinth` | Built | Modrinth as a source. Later: hash lookups, updates |
+| `internal/modrinth` | Built | Modrinth as a source, with files and updates looked up by hash |
 | `internal/curseforge` | Built | CurseForge as a source, with the user's key. Later: fingerprints, downloads |
 | `internal/ftb` | Built | Feed The Beast modpacks as a source |
 | `internal/crafty` | Built | Skins and capes a player has worn, from crafty.gg |
@@ -157,7 +157,7 @@ Public REST API at `https://api.modrinth.com/v2`. No key. The limit is 300 reque
 | One project | `GET /project/{id}`, for the names of dependencies | Built |
 | Titles for the files of a modpack | `POST /version_files` with SHA-1 hashes, then `GET /projects` with many IDs | Built |
 | Identify files on disk | `POST /version_files` with SHA-512 hashes | Designed |
-| Find updates in bulk | `POST /version_files/update` | Designed |
+| Find updates in bulk | `POST /version_files/update` | Built |
 
 ### CurseForge
 
@@ -178,7 +178,7 @@ A data pack belongs to one world, so its entry also has the folder of that world
 
 A mod that is off has `.disabled` after its name, as in other launchers, and stays off when it is updated. Installing something that needs it turns it on again. Nothing changes in an instance while its game runs, and the game does not start while something is being installed.
 
-An update is a newer finished version for the same game version and loader. Each project is asked for on its own, six at a time. Quilt instances also take mods made for Fabric, and NeoForge 1.20.1 those for Forge.
+An update is a newer finished version for the same game version and loader. Modrinth is first asked about all files at once, by hash (`mods.Bulk`), as it allows 300 requests a minute. Only projects with something newer, or that this does not settle, are then asked for on their own, six at a time. Quilt instances also take mods made for Fabric, and NeoForge 1.20.1 those for Forge.
 
 ### Dependencies
 

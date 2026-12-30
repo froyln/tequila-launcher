@@ -258,6 +258,29 @@ func (c Client) Lookup(ctx context.Context, hashes []string) (map[string]content
 	return found, nil
 }
 
+// Newest tells for many files at once, by their SHA-1, which version of the same
+// project is the newest that fits. Files that the site does not know are left
+// out. Of the project only the ID is there.
+func (c Client) Newest(ctx context.Context, hashes []string, gameVersion string, loaders []string) (map[string]content.Found, error) {
+	found := map[string]content.Found{}
+	question := struct {
+		Hashes    []string `json:"hashes"`
+		Algorithm string   `json:"algorithm"`
+		Games     []string `json:"game_versions"`
+		Loaders   []string `json:"loaders,omitempty"`
+	}{Algorithm: "sha1", Games: []string{gameVersion}, Loaders: loaders}
+	for question.Hashes = range slices.Chunk(hashes, 100) {
+		var versions map[string]version
+		if err := web.Ask(ctx, cmp.Or(c.BaseURL, root)+"/version_files/update", nil, question, &versions); err != nil {
+			return nil, err
+		}
+		for hash, v := range versions {
+			found[hash] = content.Found{Project: content.Project{ID: v.Project}, Version: v.content()}
+		}
+	}
+	return found, nil
+}
+
 // primary returns the file to install. Older versions mark none as primary,
 // in which case Modrinth says to use the first.
 func primary(files []file) file {

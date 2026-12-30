@@ -104,7 +104,7 @@ func TestDataPacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ = List(d, in.ID)
-	found, err := Updates(t.Context(), []content.Source{s}, in, list)
+	found, err := Updates(t.Context(), d, []content.Source{s}, in, list)
 	if err != nil || len(found["Test"]) != 1 || !found["Test"][0].For(list[at]) {
 		t.Fatalf("updates %+v, %v", found, err)
 	}

@@ -142,7 +142,7 @@ func TestModrinthPack(t *testing.T) {
 	if list, _ = List(d, in.ID); len(list) != 2 || !list[0].Pack {
 		t.Errorf("list %+v", list)
 	}
-	if found, err := Updates(t.Context(), []content.Source{s}, in, list); err != nil || len(found) > 0 {
+	if found, err := Updates(t.Context(), d, []content.Source{s}, in, list); err != nil || len(found) > 0 {
 		t.Errorf("updates %v, %v", found, err)
 	}
 	var r packRecord

@@ -130,7 +130,7 @@ func TestInstall(t *testing.T) {
 	}
 	expect("turned off", "api-1.jar", "iris-1.jar", "sodium-1.jar.disabled")
 
-	found, err := Updates(t.Context(), []content.Source{s}, in, list)
+	found, err := Updates(t.Context(), d, []content.Source{s}, in, list)
 	if err != nil || len(found["Test"]) != 1 || found["Test"][0].Version.ID != "sodium-2" {
 		t.Fatalf("updates %+v, %v", found, err)
 	}

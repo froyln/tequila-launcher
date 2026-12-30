@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -121,6 +122,14 @@ func List(d core.Dir, id string) ([]Item, error) {
 	if err := core.ReadJSON(d.ContentFile(id), &known); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf(lang.T("the list of installed mods cannot be read: %w"), err)
 	}
+	type key struct {
+		kind        content.Kind
+		world, file string
+	}
+	entries := make(map[key]Item, len(known))
+	for _, k := range slices.Backward(known) { // the first counts
+		entries[key{k.Kind, k.World, k.File}] = k
+	}
 	var list []Item
 	var places []Item // one for each folder
 	for _, kind := range Kinds {
@@ -152,8 +161,8 @@ func List(d core.Dir, id string) ([]Item, error) {
 			name = path.Join(place.File, name)
 			it := place
 			it.File = name
-			if i := slices.IndexFunc(known, func(k Item) bool { return k.Kind == kind && k.World == place.World && k.File == name }); i >= 0 {
-				it = known[i]
+			if k, ok := entries[key{kind, place.World, name}]; ok {
+				it = k
 			}
 			it.Off, it.WorldName = off, place.WorldName
 			list = append(list, it)
@@ -658,7 +667,8 @@ func take(ctx context.Context, d core.Dir, files []download, j *Job) (others []d
 // a modpack, as its author chose versions that go together. The result has a Want for
 // each, by site. What the sites do not answer for is told in the error, next to
 // what was found.
-func Updates(ctx context.Context, sources []content.Source, in core.Instance, items []Item) (map[string][]Want, error) {
+func Updates(ctx context.Context, d core.Dir, sources []content.Source, in core.Instance, items []Item) (map[string][]Want, error) {
+	items = outdated(ctx, d, sources, in, items)
 	found := map[string][]Want{}
 	var errs []error
 	var mu sync.Mutex
@@ -692,4 +702,68 @@ func Updates(ctx context.Context, sources []content.Source, in core.Instance, it
 		return found, errs[0]
 	}
 	return found, nil
+}
+
+// Bulk is a site that can tell for many files at once, by their SHA-1, which
+// version of the same project is the newest for a version of the game.
+type Bulk interface {
+	Newest(ctx context.Context, hashes []string, gameVersion string, loaders []string) (map[string]content.Found, error)
+}
+
+// outdated leaves out what is the newest version of any kind, where a site can
+// tell for many at once. The others need a request each, and Modrinth only
+// allows 300 a minute. What is not certain stays.
+func outdated(ctx context.Context, d core.Dir, sources []content.Source, in core.Instance, items []Item) []Item {
+	type group struct {
+		site int
+		kind content.Kind
+	}
+	hashes := make([]string, len(items))
+	groups := map[group][]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4) // it is the disk that takes its time
+	for i, it := range items {
+		at := slices.IndexFunc(sources, func(s content.Source) bool { return s.Name() == it.Site })
+		if at < 0 || it.Project == "" || it.Pack {
+			continue
+		}
+		if _, ok := sources[at].(Bulk); !ok {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			sum, err := core.HashFile(ctx, it.path(d, in.ID))
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			hashes[i] = sum
+			groups[group{at, it.Kind}] = append(groups[group{at, it.Kind}], sum)
+		})
+	}
+	wg.Wait()
+	newest := map[content.Kind]map[string]content.Found{}
+	for g, sums := range groups {
+		loaders := slices.DeleteFunc(loadersFor(in, g.kind), func(l string) bool { return l == "" })
+		found, err := sources[g.site].(Bulk).Newest(ctx, sums, in.GameVersion, loaders)
+		if err != nil {
+			continue
+		}
+		if newest[g.kind] == nil {
+			newest[g.kind] = found
+		} else {
+			maps.Copy(newest[g.kind], found)
+		}
+	}
+	var rest []Item
+	for i, it := range items {
+		f, ok := newest[it.Kind][hashes[i]]
+		if !ok || f.Project.ID != it.Project || f.Version.ID != it.Version && f.Version.Published.After(it.Published) {
+			rest = append(rest, it)
+		}
+	}
+	return rest
 }
