@@ -146,6 +146,13 @@ side="SERVER"
 				"META-INF/jarjar/lib.jar", jar(t, old, "[[mods]]\nmodId=\"lib\"")),
 			"b.jar": jar(t, old, "[[mods]]\nmodId=\"b\"\ndisplayName=\"Bean\"\n[[dependencies.b]]\nmodId=\"minecraft\"\nmandatory=true\nversionRange=\"[1.19,1.20)\""),
 		}, []string{"Bean is not made for Minecraft 1.20.1."}},
+		"full forge": {with(core.Forge, "1.20.1", "1.20.1-47.2.0"), map[string]string{
+			"a.jar": forge(old, "[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"forge\"\nmandatory=true\nversionRange=\"[47,)\""),
+			"b.jar": forge(old, "[[mods]]\nmodId=\"b\"\ndisplayName=\"Bean\"\n[[dependencies.b]]\nmodId=\"forge\"\nmandatory=true\nversionRange=\"[47.3,)\""),
+		}, []string{"Bean needs Forge 47.3 or newer, and this instance has 47.2.0."}},
+		"first neoforge": {with(core.NeoForge, "1.20.1", "1.20.1-47.1.106"), map[string]string{
+			"a.jar": forge(old, "[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"forge\"\nmandatory=true\nversionRange=\"[47,)\""),
+		}, nil},
 		"connector": {with(core.Forge, "1.20.1", "47.2.0"), map[string]string{"c.jar": forge(old, "[[mods]]\nmodId=\"connectormod\""), "f.jar": fabric(`"id":"f"`)}, nil},
 		"old forge": {with(core.Forge, "1.12.2", "14.23.5.2859"), map[string]string{
 			"a.jar": jar(t, "mcmod.info", `[{"modid":"a","name":"Apple"}]`), "b.jar": jar(t, "mcmod.info", `{"modList":[{"modid":"a","name":"Apple"}]}`),

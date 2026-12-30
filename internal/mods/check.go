@@ -129,6 +129,8 @@ func platform(in core.Instance) map[string]string {
 	if strings.Trim(game, "0123456789.") != "" {
 		game = "" // each loader has its own names for snapshots
 	}
+	// The full version of Forge begins with that of the game, which mods leave out.
+	in.LoaderVersion = strings.TrimPrefix(in.LoaderVersion, in.GameVersion+"-")
 	p := map[string]string{"minecraft": game, "java": ""}
 	switch in.Loader {
 	case core.Fabric, core.LegacyFabric, core.Ornithe, core.Babric:
