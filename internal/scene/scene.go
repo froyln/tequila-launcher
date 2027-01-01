@@ -118,7 +118,7 @@ func buildAgave(w *world) camera {
 		}
 	}
 	w.hacienda(midX+20, 46)
-	w.scatter(func(x, z int) float64 {
+	w.scatter(0.62, func(x, z int) float64 {
 		if z < 110 && x%3 == 0 {
 			return 0.62
 		}
@@ -128,7 +128,7 @@ func buildAgave(w *world) camera {
 			w.set(x, y, z, agave)
 		}
 	})
-	w.scatter(func(x, z int) float64 { return 0.0009 }, func(x, z int) {
+	w.scatter(0.0009, func(x, z int) float64 { return 0.0009 }, func(x, z int) {
 		if z > 28 && w.ground(x, z) < 21 && (x < midX || x > midX+44) {
 			w.tree(x, z, leaves)
 		}
@@ -141,8 +141,14 @@ func buildValley(w *world, foliage block) camera {
 	river := func(z float64) float64 { return midX + 6 + 17*math.Sin(z/27+2.2) + z*0.1 }
 	height := func(x, z float64) float64 {
 		d := math.Abs(x - river(z))
-		h := 9 + smooth(4, 13, d)*5 + smooth(12, 70, d)*17*fbm(x/42, z/42, s)
-		return h + smooth(105, 190, z)*52*math.Pow(fbm(x/52, z/60, s+9), 1.35)
+		h := 9 + smooth(4, 13, d)*5
+		if d > 12 { // noise is slow, so only where it shows
+			h += smooth(12, 70, d) * 17 * fbm(x/42, z/42, s)
+		}
+		if z > 105 {
+			h += smooth(105, 190, z) * 52 * math.Pow(fbm(x/52, z/60, s+9), 1.35)
+		}
+		return h
 	}
 	w.terrain(height, grass, dirt, stone)
 	for z := range sizeZ {
@@ -171,7 +177,7 @@ func buildValley(w *world, foliage block) camera {
 	if foliage == petals {
 		density = 0.014
 	}
-	w.scatter(func(x, z int) float64 {
+	w.scatter(density*1.9, func(x, z int) float64 {
 		open := math.Abs(float64(x-midX)-float64(z)*0.13) < 15+float64(z)*0.38
 		if z < 70 && open || z > 170 || math.Abs(float64(x-hx)) < 14 && z < 66 {
 			return 0
@@ -182,7 +188,7 @@ func buildValley(w *world, foliage block) camera {
 			w.tree(x, z, foliage)
 		}
 	})
-	w.scatter(func(x, z int) float64 { return 0.2 }, func(x, z int) {
+	w.scatter(0.2, func(x, z int) float64 { return 0.2 }, func(x, z int) {
 		if y := w.ground(x, z); z < 100 && w.at(x, y-1, z) == grass && w.at(x, y, z) == air {
 			b := tuft
 			if hash(x, 5, z, s) < 0.22 {
@@ -199,7 +205,10 @@ func buildFrost(w *world) camera {
 	height := func(x, z float64) float64 {
 		lake := math.Hypot((x-midX-4)/34, (z-44)/26)
 		h := 11 + smooth(0.8, 1.6, lake)*6 + smooth(1.2, 3, lake)*14*fbm(x/36, z/36, s)
-		return h + smooth(95, 180, z)*62*math.Pow(fbm(x/44, z/52, s+9), 1.3)
+		if z > 95 {
+			h += smooth(95, 180, z) * 62 * math.Pow(fbm(x/44, z/52, s+9), 1.3)
+		}
+		return h
 	}
 	w.terrain(height, snow, dirt, stone)
 	for z := range sizeZ {
@@ -219,7 +228,7 @@ func buildFrost(w *world) camera {
 		w.box(x, y, z, x, y+1, z, log)
 		w.lamp(x, y+2, z, lamp, warm, 9)
 	}
-	w.scatter(func(x, z int) float64 {
+	w.scatter(0.03, func(x, z int) float64 {
 		if z < 40 && math.Abs(float64(x-midX)) < 10+float64(z)*0.5 || z > 160 || x > midX+20 && x < midX+43 && z < 80 {
 			return 0
 		}
@@ -270,8 +279,9 @@ func buildIslands(w *world) camera {
 	isles := []isle{{midX + 27, 56, 26, 13}, {midX - 40, 88, 24, 12}, {midX - 8, 6, 13, 6}, {midX + 88, 120, 36, 24}, {midX - 100, 150, 44, 32}, {midX + 8, 175, 40, 26}}
 	w.terrain(func(x, z float64) float64 {
 		h := 4 + fbm(x/20, z/20, s)*5
+		ragged := (fbm(x/13, z/13, s+2) - 0.5) * 0.7
 		for _, i := range isles {
-			d := math.Hypot(x-i.x, z-i.z)/i.r + (fbm(x/13, z/13, s+2)-0.5)*0.7
+			d := math.Hypot(x-i.x, z-i.z)/i.r + ragged
 			h += i.h * smooth(1.15, 0.1, d)
 		}
 		return h
@@ -286,13 +296,13 @@ func buildIslands(w *world) camera {
 	w.flood(10, water)
 	w.pier(midX+14, 26, 44, 12)
 	w.house(midX+25, 50, planks, fronds)
-	w.scatter(func(x, z int) float64 { return 0.016 }, func(x, z int) {
+	w.scatter(0.016, func(x, z int) float64 { return 0.016 }, func(x, z int) {
 		y := w.ground(x, z)
 		if near := x > midX+2 && x < midX+40 && z < 64; y > 11 && z > 14 && !near && w.at(x, y, z) == air {
 			w.tree(x, z, fronds)
 		}
 	})
-	w.scatter(func(x, z int) float64 { return 0.25 }, func(x, z int) {
+	w.scatter(0.25, func(x, z int) float64 { return 0.25 }, func(x, z int) {
 		if y := w.ground(x, z); w.at(x, y-1, z) == grass && w.at(x, y, z) == air {
 			w.set(x, y, z, tuft)
 		}
@@ -334,7 +344,7 @@ func buildIsles(w *world) camera {
 		isle(x, 24+int(hash(i, 2, 0, s)*36), z, r)
 	}
 	w.spire(midX+25, 52)
-	w.scatter(func(x, z int) float64 { return 0.011 }, func(x, z int) {
+	w.scatter(0.011, func(x, z int) float64 { return 0.011 }, func(x, z int) {
 		y := w.ground(x, z)
 		if y < 5 || z < 30 || w.at(x, y-1, z) != violet || x > midX+17 && x < midX+35 && z > 40 && z < 64 {
 			return

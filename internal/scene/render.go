@@ -3,9 +3,6 @@ package scene
 import (
 	"image"
 	"math"
-	"runtime"
-	"sync"
-	"sync/atomic"
 )
 
 type hit struct {
@@ -19,10 +16,10 @@ type hit struct {
 }
 
 // trace walks a ray through the grid until it meets something visible.
-func (w *world) trace(o, d vec, limit float64) (hit, bool) {
+func (w *world) trace(o, d vec, from, limit float64) (hit, bool) {
 	const huge = 1e30
 	// Skip to the grid when starting outside it.
-	t0, t1 := 0.0, limit
+	t0, t1 := from, limit
 	for _, a := range [3][3]float64{{o.x, d.x, sizeX}, {o.y, d.y, float64(w.top)}, {o.z, d.z, sizeZ}} {
 		if a[1] == 0 {
 			if a[0] < 0 || a[0] >= a[2] {
@@ -51,9 +48,13 @@ func (w *world) trace(o, d vec, limit float64) (hit, bool) {
 	sy, ty, dy := axisStep(o.y, d.y, y)
 	sz, tz, dz := axisStep(o.z, d.z, z)
 	t, axis := t0, 1
-	for t < t1 && inside(x, y, z) {
+	if !inside(x, y, z) {
+		return hit{}, false
+	}
+	at, row, tops, top := z*sizeX+x, sz*sizeX, &w.tops, w.top
+	for t < t1 {
 		// Most steps go through air, and the heights are quicker to reach than the blocks.
-		if at := z*sizeX + x; y >= int(w.tops[at]) {
+		if y >= int(tops[at]) {
 		} else if b := w.cells[at*sizeY+y]; b != air {
 			h := hit{t: t, x: x, y: y, z: z, b: b, axis: axis}
 			if b.model() {
@@ -81,13 +82,22 @@ func (w *world) trace(o, d vec, limit float64) (hit, bool) {
 		switch {
 		case tx <= ty && tx <= tz:
 			t, axis = tx, 0
-			x, tx = x+sx, tx+dx
+			x, tx, at = x+sx, tx+dx, at+sx
+			if uint(x) >= sizeX {
+				return hit{}, false
+			}
 		case ty <= tz:
 			t, axis = ty, 1
 			y, ty = y+sy, ty+dy
+			if uint(y) >= uint(top) {
+				return hit{}, false
+			}
 		default:
 			t, axis = tz, 2
-			z, tz = z+sz, tz+dz
+			z, tz, at = z+sz, tz+dz, at+row
+			if uint(z) >= sizeZ {
+				return hit{}, false
+			}
 		}
 	}
 	return hit{}, false
@@ -150,18 +160,30 @@ type painter struct {
 	right, up vec // axes of the square sun
 }
 
+func newPainter(w *world, s *Scene) *painter {
+	right := s.sun.cross(vec{0, 1, 0}).unit()
+	return &painter{world: w, Scene: s, right: right, up: right.cross(s.sun)}
+}
+
+// star tells whether there is a star that way, and how bright.
+func (p *painter) star(d vec) (float64, bool) {
+	if p.stars <= 0 || d.y <= -0.3 {
+		return 0, false
+	}
+	const n = 260
+	m := max(math.Abs(d.x), math.Abs(d.y), math.Abs(d.z))
+	x, y, z := int(math.Floor(d.x/m*n)), int(math.Floor(d.y/m*n)), int(math.Floor(d.z/m*n))
+	r := hash(x, y, z, 11)
+	return r, r < 0.0022
+}
+
 func (p *painter) sky(o, d vec) vec {
 	c := mix(p.horizon, p.zenith, math.Pow(clamp(d.y), 0.55))
 	if d.y < 0 {
 		c = mix(p.horizon, p.below, clamp(-d.y*4))
 	}
-	if p.stars > 0 && d.y > -0.3 {
-		const n = 260
-		m := max(math.Abs(d.x), math.Abs(d.y), math.Abs(d.z))
-		x, y, z := int(math.Floor(d.x/m*n)), int(math.Floor(d.y/m*n)), int(math.Floor(d.z/m*n))
-		if r := hash(x, y, z, 11); r < 0.0022 {
-			c = c.add(vec{1, 0.95, 0.9}.scale(p.stars * (0.3 + r*500) * clamp(d.y*3+0.5)))
-		}
+	if r, ok := p.star(d); ok {
+		c = c.add(vec{1, 0.95, 0.9}.scale(p.stars * (0.3 + r*500) * clamp(d.y*3+0.5)))
 	}
 	if p.aurora > 0 && d.y > 0.04 {
 		const steps = 24
@@ -196,13 +218,20 @@ func (p *painter) sky(o, d vec) vec {
 	return c
 }
 
-func (p *painter) shade(o, d vec, h hit, mirror bool) vec {
-	at := o.add(d.scale(h.t))
+// dyed applies the mood's colour to a block.
+func (p *painter) dyed(b block, c vec) vec {
 	// The sides of grass are partly earth, which keeps its colour.
-	if dye, ok := p.dye[h.b]; ok && (h.b != grass || h.colour.y > h.colour.x) {
-		h.colour = h.colour.mul(dye)
+	if dye, ok := p.dye[b]; ok && (b != grass || c.y > c.x) {
+		return c.mul(dye)
 	}
-	var c vec
+	return c
+}
+
+// shade lights a hit. The result is also given as colour*by+plus, so that
+// another texel of the same face can be lit without new rays.
+func (p *painter) shade(o, d vec, h hit, mirror bool) (c, by, plus vec) {
+	at := o.add(d.scale(h.t))
+	h.colour = p.dyed(h.b, h.colour)
 	if h.b == water && h.normal.y > 0 {
 		c = p.water(at, d, h, mirror)
 	} else if g := h.b.glow(); g > 0 {
@@ -214,7 +243,7 @@ func (p *painter) shade(o, d vec, h hit, mirror bool) vec {
 		}
 		light := mix(p.bounce, p.skyLight, h.normal.y*0.5+0.5).scale(ao)
 		if n := h.normal.dot(p.sun); n > 0 || h.b.cutout() || h.b.model() {
-			if _, blocked := p.trace(at.add(h.normal.scale(0.01)), p.sun, 90); !blocked {
+			if _, blocked := p.trace(at.add(h.normal.scale(0.01)), p.sun, 0, 90); !blocked {
 				if h.b.cutout() || h.b.model() {
 					n = 0.35 + 0.65*max(n, 0) // light passes through leaves
 				}
@@ -228,10 +257,10 @@ func (p *painter) shade(o, d vec, h hit, mirror bool) vec {
 				light = light.add(l.colour.scale(fall * fall * (0.35 + 0.65*max(v.unit().dot(h.normal), 0))))
 			}
 		}
-		c = h.colour.mul(light)
+		by, c = light, h.colour.mul(light)
 	}
 	far := h.t / p.fog
-	haze := 1 - math.Exp(-far*far*2.2)
+	haze := 1 - decay(far*far*2.2)
 	if h.b.glow() > 0 {
 		haze *= 0.6
 	}
@@ -240,22 +269,22 @@ func (p *painter) shade(o, d vec, h hit, mirror bool) vec {
 	if s := level.dot(p.sun); s > 0 {
 		horizon = horizon.add(p.sunColour.scale(power(s, 6) * 0.1 * clamp(p.sunSize*20)))
 	}
-	return mix(c, horizon, haze)
+	return mix(c, horizon, haze), by.scale(1 - haze), horizon.scale(haze)
 }
 
 func (p *painter) water(at, d vec, h hit, mirror bool) vec {
 	tx, tz := math.Floor(at.x*8), math.Floor(at.z*4)
-	n := vec{(noise(tx/6, tz/3, 8) - 0.5) * 0.09, 1, (noise(tx/6, tz/3, 9) - 0.5) * 0.09}.unit()
 	deep := p.deep.scale(0.75 + 0.35*noise(tx/9, tz/5, 12)).mul(p.skyLight.add(p.sunColour.scale(0.4)))
 	if mirror {
 		return deep
 	}
+	n := vec{(noise(tx/6, tz/3, 8) - 0.5) * 0.09, 1, (noise(tx/6, tz/3, 9) - 0.5) * 0.09}.unit()
 	r := d.add(n.scale(-2 * d.dot(n)))
 	r.y = math.Abs(r.y)
 	o := at.add(vec{0, 0.01, 0})
 	var back vec
-	if hh, ok := p.trace(o, r, 150); ok {
-		back = p.shade(o, r, hh, true)
+	if hh, ok := p.trace(o, r, 0, 150); ok {
+		back, _, _ = p.shade(o, r, hh, true)
 	} else {
 		back = p.sky(o, r)
 	}
@@ -265,7 +294,7 @@ func (p *painter) water(at, d vec, h hit, mirror bool) vec {
 
 // Render draws a scene. The seed varies the terrain, the mood and the side the
 // building is on, and samples is the number
-// of rays per pixel.
+// of rays per pixel where the picture needs them.
 func Render(s *Scene, seed uint64, width, height, samples int) *image.RGBA {
 	look, mirror := s.variant(seed)
 	s = &look
@@ -273,49 +302,9 @@ func Render(s *Scene, seed uint64, width, height, samples int) *image.RGBA {
 	cam := s.build(w)
 	w.measure()
 	defer w.free()
-	p := &painter{world: w, Scene: s}
-	p.right = p.sun.cross(vec{0, 1, 0}).unit()
-	p.up = p.right.cross(p.sun)
+	p := newPainter(w, s)
 
-	sinY, cosY := math.Sincos(cam.yaw)
-	sinP, cosP := math.Sincos(cam.pitch)
-	forward := vec{sinY * cosP, sinP, cosY * cosP}
-	right := vec{cosY, 0, -sinY}
-	up := forward.cross(right)
-
-	buf := make([]vec, width*height)
-	var next atomic.Int64
-	var wg sync.WaitGroup
-	for range max(runtime.NumCPU()-1, 1) { // leave a core for the window
-		wg.Go(func() {
-			for {
-				y := int(next.Add(1)) - 1
-				if y >= height {
-					return
-				}
-				for x := range width {
-					var sum vec
-					for i := range samples {
-						jx := (float64(i) + 0.5) / float64(samples)
-						jy := math.Mod(float64(i)*0.618034+0.5, 1)
-						a := ((float64(x)+jx)/float64(width)*2 - 1) * cam.fov * float64(width) / float64(height)
-						b := (1 - (float64(y)+jy)/float64(height)*2) * cam.fov
-						d := forward.add(right.scale(a)).add(up.scale(b)).unit()
-						var c vec
-						if h, ok := p.trace(cam.at, d, 400); ok {
-							c = p.shade(cam.at, d, h, false)
-						} else {
-							c = p.sky(cam.at, d)
-						}
-						// Limit single samples, so tiny bright spots stay smooth.
-						sum = sum.add(vec{min(c.x, 5), min(c.y, 5), min(c.z, 5)})
-					}
-					buf[y*width+x] = sum.scale(1 / float64(samples))
-				}
-			}
-		})
-	}
-	wg.Wait()
+	buf := p.paint(cam, width, height, samples)
 	bloom(buf, width, height)
 
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -340,10 +329,21 @@ func Render(s *Scene, seed uint64, width, height, samples int) *image.RGBA {
 
 // tone maps light to a display value with a soft shoulder.
 func tone(x float64) uint8 {
-	x *= 0.8
-	x = x * (2.51*x + 0.03) / (x*(2.43*x+0.59) + 0.14)
-	return uint8(math.Pow(clamp(x), 1/2.2)*255 + 0.5)
+	// A table by the leading bits of the number is within one step of the curve.
+	i := int(math.Float32bits(float32(x))>>16) - toneFrom
+	return tones[min(max(i, 0), len(tones)-1)]
 }
+
+const toneFrom = 0x3900 // 2^-13, which is still black; the table ends at 2^7
+
+var tones = func() (t [20 << 7]uint8) {
+	for i := range t {
+		x := 0.8 * float64(math.Float32frombits(uint32(i+toneFrom)<<16|0x8000))
+		x = x * (2.51*x + 0.03) / (x*(2.43*x+0.59) + 0.14)
+		t[i] = uint8(math.Pow(clamp(x), 1/2.2)*255 + 0.5)
+	}
+	return
+}()
 
 // bloom lets bright areas spill light around them.
 func bloom(buf []vec, width, height int) {

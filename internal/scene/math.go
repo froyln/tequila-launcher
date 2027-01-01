@@ -22,6 +22,15 @@ func smooth(lo, hi, x float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
+// decay is close to math.Exp(-x) for x of zero or more, and much quicker.
+func decay(x float64) float64 {
+	r := max(1-x/256, 0)
+	for range 8 {
+		r *= r
+	}
+	return r
+}
+
 // power is math.Pow for whole numbers, which it is much slower at.
 func power(x float64, n int) float64 {
 	r := 1.0

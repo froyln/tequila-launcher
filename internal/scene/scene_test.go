@@ -72,6 +72,66 @@ func TestMoods(t *testing.T) {
 	}
 }
 
+// Most pixels get fewer rays than asked for. The picture must stay close to
+// the one that takes all of them.
+func TestFewerRaysLookTheSame(t *testing.T) {
+	const width, height, samples = 160, 90, 3
+	for _, id := range []string{"agave", "frost"} { // thin plants, and night with stars
+		s, _ := Get(id).variant(3)
+		w := newWorld(3)
+		cam := s.build(w)
+		w.measure()
+		p := newPainter(w, &s)
+		ray := cam.rays(width, height, samples)
+		sum, far := 0, 0
+		for i, got := range p.paint(cam, width, height, samples) {
+			var all vec
+			for k := range samples {
+				d := ray(i%width, i/width, k)
+				var c vec
+				if h, ok := p.trace(cam.at, d, 0, 400); ok {
+					c, _, _ = p.shade(cam.at, d, h, false)
+				} else {
+					c = p.sky(cam.at, d)
+				}
+				all = all.add(limit(c))
+			}
+			all = all.scale(s.exposure / samples)
+			got = got.scale(s.exposure)
+			worst := 0
+			for _, v := range [3][2]float64{{all.x, got.x}, {all.y, got.y}, {all.z, got.z}} {
+				d := int(tone(v[0])) - int(tone(v[1]))
+				sum += max(d, -d)
+				worst = max(worst, d, -d)
+			}
+			if worst > 24 {
+				far++
+			}
+		}
+		w.free()
+		mean, share := float64(sum)/(width*height*3), float64(far)/(width*height)
+		t.Logf("%s: mean error %.2f, %.2f%% of pixels far off", id, mean, share*100)
+		if mean > 1.2 || share > 0.008 {
+			t.Errorf("%s: mean error %.2f, %.2f%% of pixels far off", id, mean, share*100)
+		}
+	}
+}
+
+func BenchmarkRender(b *testing.B) {
+	run := func(s *Scene, width, height int) {
+		b.Run(fmt.Sprintf("%s-%d", s.ID, width), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				Render(s, 1, width, height, 3)
+			}
+		})
+	}
+	for i := range All {
+		run(&All[i], 320, 180)
+	}
+	run(&All[0], 800, 450)
+}
+
 // TestSnapshot saves a picture of every scene.
 func TestSnapshot(t *testing.T) {
 	out := os.Getenv("TEQUILA_SNAPSHOT")

@@ -28,9 +28,13 @@ type world struct {
 }
 
 func newWorld(seed uint64) *world {
-	if cells, ok := spare.Get().(*[]block); ok {
-		clear(*cells)
-		return &world{cells: *cells, seed: seed}
+	if w, ok := spare.Get().(*world); ok {
+		// Only the filled part of each column needs clearing.
+		for i, top := range w.tops {
+			clear(w.cells[i*sizeY:][:top])
+		}
+		*w = world{cells: w.cells, seed: seed}
+		return w
 	}
 	return &world{cells: make([]block, sizeX*sizeY*sizeZ), seed: seed}
 }
@@ -38,13 +42,13 @@ func newWorld(seed uint64) *world {
 // spare keeps the memory of finished worlds for the next one.
 var spare sync.Pool
 
-func (w *world) free() { spare.Put(&w.cells) }
+func (w *world) free() { spare.Put(w) }
 
 // measure finds the top, once all blocks are in place.
 func (w *world) measure() {
 	w.top = 1
 	for i := range w.tops {
-		top := sizeY
+		top := int(w.tops[i])
 		for top > 0 && w.cells[i*sizeY+top-1] == air {
 			top--
 		}
@@ -66,25 +70,42 @@ func (w *world) at(x, y, z int) block {
 
 func (w *world) set(x, y, z int, b block) {
 	if inside(x, y, z) {
-		w.cells[(z*sizeX+x)*sizeY+y] = b
+		i := z*sizeX + x
+		w.cells[i*sizeY+y] = b
+		if b != air && y >= int(w.tops[i]) {
+			w.tops[i] = uint8(y + 1)
+		}
 	}
 }
 
 // ground returns the height of the first free space above the terrain.
 func (w *world) ground(x, z int) int {
-	for y := sizeY - 1; y >= 0; y-- {
-		if w.at(x, y, z).solid() {
-			return y + 1
-		}
+	if uint(x) >= sizeX || uint(z) >= sizeZ {
+		return 0
 	}
-	return 0
+	i := z*sizeX + x
+	col := w.cells[i*sizeY:][:w.tops[i]] // nothing is above the top
+	y := len(col)
+	for y > 0 && !col[y-1].solid() {
+		y--
+	}
+	return y
 }
 
 func (w *world) box(x0, y0, z0, x1, y1, z1 int, b block) {
-	for z := z0; z <= z1; z++ {
-		for x := x0; x <= x1; x++ {
-			for y := y0; y <= y1; y++ {
-				w.set(x, y, z, b)
+	y0, y1 = max(y0, 0), min(y1, sizeY-1)
+	if y0 > y1 {
+		return
+	}
+	for z := max(z0, 0); z <= min(z1, sizeZ-1); z++ {
+		for x := max(x0, 0); x <= min(x1, sizeX-1); x++ {
+			i := z*sizeX + x
+			col := w.cells[i*sizeY+y0 : i*sizeY+y1+1]
+			for y := range col {
+				col[y] = b
+			}
+			if b != air {
+				w.tops[i] = max(w.tops[i], uint8(y1+1))
 			}
 		}
 	}
@@ -95,16 +116,20 @@ func (w *world) terrain(height func(x, z float64) float64, top, under, deep bloc
 	for z := range sizeZ {
 		for x := range sizeX {
 			h := min(int(height(float64(x), float64(z))), sizeY-12)
-			for y := range h + 1 {
-				b := deep
-				switch {
-				case y == h:
-					b = top
-				case y > h-4:
-					b = under
-				}
-				w.set(x, y, z, b)
+			if h < 0 {
+				continue
 			}
+			// Written straight into the column, as this is most of the world.
+			i := z*sizeX + x
+			col := w.cells[i*sizeY:][:h+1]
+			for y := range col {
+				col[y] = deep
+				if y > h-4 {
+					col[y] = under
+				}
+			}
+			col[h] = top
+			w.tops[i] = uint8(h + 1)
 		}
 	}
 }
@@ -185,11 +210,12 @@ func (w *world) tree(x, z int, b block) {
 	}
 }
 
-// scatter calls place at random spots that satisfy the density function.
-func (w *world) scatter(density func(x, z int) float64, place func(x, z int)) {
+// scatter calls place at random spots that satisfy the density function, which
+// never exceeds most. Noise is slow, so it is read only where that could matter.
+func (w *world) scatter(most float64, density func(x, z int) float64, place func(x, z int)) {
 	for z := 3; z < sizeZ-6; z++ {
 		for x := 6; x < sizeX-6; x++ {
-			if hash(x, 99, z, w.seed) < density(x, z) {
+			if r := hash(x, 99, z, w.seed); r < most && r < density(x, z) {
 				place(x, z)
 			}
 		}
