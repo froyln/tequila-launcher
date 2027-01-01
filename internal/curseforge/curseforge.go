@@ -18,6 +18,12 @@ import (
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
+// BuildKey is a key that CurseForge issued to Tequila, for the releases to
+// carry. It is set with
+// -ldflags "-X github.com/froyln/tequila-launcher/internal/curseforge.BuildKey=...".
+// A user's own key goes first.
+var BuildKey string
+
 // Client talks to CurseForge.
 type Client struct {
 	Key string

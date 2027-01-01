@@ -10,7 +10,10 @@ trap 'rm -rf "$work"' EXIT
 rm -rf dist
 mkdir dist
 
-build() { go build -trimpath -ldflags "-s -w $1" -o "$2" ./cmd/$name; }
+# A CurseForge key that was issued to Tequila may be built in. It is never printed.
+key=${CURSEFORGE_KEY:+-X github.com/froyln/tequila-launcher/internal/curseforge.BuildKey=$CURSEFORGE_KEY}
+
+build() { go build -trimpath -ldflags "-s -w $1 $key" -o "$2" ./cmd/$name; }
 
 case "$(uname -s)" in
 Linux)

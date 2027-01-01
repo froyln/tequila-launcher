@@ -16,6 +16,7 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/curseforge"
 	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
 )
@@ -401,7 +402,11 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		})
 		setting(lang.T("Snapshots"), lang.T("Test versions of Minecraft. They can damage worlds, so keep backups."), check(&p.snapshots, s.Snapshots, lang.T("Show snapshots")))
 	case sectionDiscover:
-		setting(lang.T("CurseForge key"), lang.T("CurseForge only answers programs with a key. Yours is free, and it stays on this computer."),
+		detail := lang.T("CurseForge only answers programs with a key. Yours is free, and it stays on this computer.")
+		if curseforge.BuildKey != "" {
+			detail = lang.T("Tequila has a key for CurseForge. One of your own is optional, and it stays on this computer.")
+		}
+		setting(lang.T("CurseForge key"), detail,
 			width(300, func(gtx layout.Context) layout.Dimensions { return p.keyField(gtx, t) }))
 	case sectionAccount:
 		if a.player.rows == nil {

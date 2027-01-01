@@ -494,6 +494,7 @@
 	"CurseForge key": "CurseForge キー",
 	"CurseForge key saved.": "CurseForge キーを保存しました。",
 	"CurseForge only answers programs with a key. Yours is free, and it stays on this computer.": "CurseForge はキーのあるプログラムにのみ応答します。キーは無料で、このコンピューターにのみ保存されます。",
+	"Tequila has a key for CurseForge. One of your own is optional, and it stays on this computer.": "TequilaにはCurseForgeのキーがあります。自分のキーは任意で、このコンピューターに保存されます。",
 	"Data folder": "データフォルダー",
 	"Design": "デザイン",
 	"Details beside the instances. When off, Play is on each instance and the rest on a right-click.": "インスタンスの横に表示する詳細です。オフにすると、プレイは各インスタンスに、他の操作は右クリックに表示されます。",

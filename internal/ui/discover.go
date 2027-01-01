@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"image"
@@ -86,7 +87,7 @@ func (a *App) sources() []content.Source {
 	if a.sites != nil {
 		return a.sites
 	}
-	return []content.Source{modrinth.Client{}, curseforge.Client{Key: a.settings.CurseForgeKey}, ftb.Client{}}
+	return []content.Source{modrinth.Client{}, curseforge.Client{Key: cmp.Or(a.settings.CurseForgeKey, curseforge.BuildKey)}, ftb.Client{}}
 }
 
 func (d *discover) source(a *App) content.Source { return a.sources()[d.site] }

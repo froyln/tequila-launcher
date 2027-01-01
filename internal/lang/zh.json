@@ -494,6 +494,7 @@
 	"CurseForge key": "CurseForge 密钥",
 	"CurseForge key saved.": "CurseForge 密钥已保存。",
 	"CurseForge only answers programs with a key. Yours is free, and it stays on this computer.": "CurseForge 只响应带有密钥的程序。密钥免费，只保存在这台电脑上。",
+	"Tequila has a key for CurseForge. One of your own is optional, and it stays on this computer.": "Tequila 自带 CurseForge 密钥。您自己的密钥为可选项，只保存在这台电脑上。",
 	"Data folder": "数据文件夹",
 	"Design": "设计",
 	"Details beside the instances. When off, Play is on each instance and the rest on a right-click.": "实例旁边的详细信息。关闭后，启动按钮在每个实例上，其余操作在右键菜单中。",
