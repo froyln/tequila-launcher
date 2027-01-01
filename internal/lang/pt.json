@@ -821,7 +821,15 @@
 	"Use": "Usar",
 	"Signed in with Microsoft.": "Conectado com a Microsoft.",
 	"Active. Signed in with Microsoft, and the secret for it lies in your system's keychain.": "Ativa. Conectado com a Microsoft, e o segredo dela fica no chaveiro do seu sistema.",
-	"Classic arms": "Braços clássicos",
-	"Slim arms": "Braços finos",
-	"The game will show it once you can sign in here.": "O jogo vai mostrá-la quando for possível entrar aqui."
+	"Body": "Corpo",
+	"Slim": "Fino",
+	"Sign in to wear it in the game.": "Entre na conta para usá-la no jogo.",
+	"Everybody sees it in the game.": "Todos a veem no jogo.",
+	"The skin could not be worn. %s": "Não foi possível usar a skin. %s",
+	"The cape could not be worn. %s": "Não foi possível usar a capa. %s",
+	"You do not own this cape": "Você não tem esta capa",
+	"Your capes": "Suas capas",
+	"Your capes could not be fetched. %s": "Não foi possível obter suas capas. %s",
+	"Asking Mojang for your capes.": "Pedindo suas capas à Mojang.",
+	"This account has no capes.": "Esta conta não tem capas."
 }

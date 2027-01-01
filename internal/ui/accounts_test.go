@@ -3,17 +3,21 @@ package ui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/crafty"
 	"github.com/froyln/tequila-launcher/internal/launch"
+	"github.com/froyln/tequila-launcher/internal/mojang"
 )
 
 // pngOf is a PNG of one colour.
@@ -142,4 +146,118 @@ func TestSwitchWhileRenewing(t *testing.T) {
 	if a.settings.Account != "Rice" || a.player.sessions["4567"].Token != "secret of Rice" || a.settings.Accounts[2].Name != "Beanz" {
 		t.Fatalf("mixed: %q %+v %+v", a.settings.Account, a.player.sessions, a.settings.Accounts)
 	}
+}
+
+func TestOwnCapes(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	signedIn(a, "Rice", "4567")
+	signedIn(a, "Beans", "0123")
+	late := make(chan struct{})
+	red, blue := pngOf(t, 64, 32, brick), pngOf(t, 64, 32, gold)
+	var worn []string
+	a.fetchWardrobe = func(_ context.Context, token string) (mojang.Wardrobe, error) {
+		if token == "secret of Beans" {
+			<-late
+			return mojang.Wardrobe{Capes: []mojang.Cape{{ID: "a", Name: "Migrator", PNG: red}}}, nil
+		}
+		return mojang.Wardrobe{Capes: []mojang.Cape{{ID: "b", Name: "Vanilla cape", PNG: blue, Worn: true}}}, nil
+	}
+	a.wearCape = func(_ context.Context, token, id string) error { worn = append(worn, token+" "+id); return nil }
+	a.fetchWorn = func(context.Context, string) (mojang.Worn, error) {
+		return mojang.Worn{Skin: pngOf(t, 64, 64, brick), Cape: red}, nil
+	}
+	a.fetchPast = func(context.Context, string) (crafty.History, error) { return crafty.History{}, nil }
+
+	s.click("Skins")
+	s.click("Capes")
+	a.useAccount("4567") // before Mojang has answered about Beans
+	s.waitFor("the capes of Rice", func() bool { return len(a.skins.own) == 1 })
+	close(late)
+	a.work.Wait()
+	s.frame()
+	if len(a.skins.own) != 1 || a.skins.own[0].name != "Vanilla cape" {
+		t.Fatalf("shows %q", a.skins.own[0].name)
+	}
+
+	// Somebody else's cape can be looked at but not worn.
+	a.skins.player.SetText("Notch")
+	s.click("Look up")
+	s.waitFor("their cape", func() bool { return len(a.skins.capes) == 1 })
+	if a.skins.capes[0].name != "Worn now" {
+		t.Fatalf("cape %q", a.skins.capes[0].name)
+	}
+	a.skins.capes[0].click.Click()
+	s.waitFor("the refusal", func() bool { return s.has("You do not own this cape") })
+	s.snap("capes")
+	a.skins.own[0].click.Click()
+	s.waitFor("it", func() bool { return s.has("In use") && a.skins.worn != nil && a.skins.cape == a.skins.own[0] })
+	s.click("No cape")
+	s.click("Wear no cape")
+	s.waitFor("no cape", func() bool { return !a.skins.wearing && len(worn) == 1 })
+	if worn[0] != "secret of Rice " {
+		t.Fatalf("sent %q", worn)
+	}
+
+	a.fetchWardrobe = func(context.Context, string) (mojang.Wardrobe, error) {
+		return mojang.Wardrobe{}, errors.New("no answer")
+	}
+	s.click("Instances")
+	s.click("Skins")
+	s.waitFor("the failure", func() bool { return s.has("Try again") })
+	s.snap("capes-failed")
+}
+
+func TestSkinBody(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	var sent []bool
+	var refuse error = errors.New("no")
+	a.wearSkin = func(_ context.Context, token string, data []byte, slim bool) error {
+		sent = append(sent, slim)
+		return refuse
+	}
+	file := pngOf(t, 64, 64, brick)
+	a.pick = func(...string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(file)), nil }
+	s.click("Skins")
+	s.waitFor("the folder of skins", func() bool { return a.skins.loaded })
+	s.click("Choose a file")
+	s.waitFor("the skin", func() bool { return a.skins.base != nil })
+	if a.skins.model.Slim {
+		t.Fatal("slim from the start")
+	}
+	s.click("Slim")
+	s.frame()
+	if !a.skins.model.Slim || !a.settings.SlimSkins["skin.png"] {
+		t.Fatalf("the model is slim: %v, remembered %v", a.skins.model.Slim, a.settings.SlimSkins)
+	}
+	s.click("Use this skin")
+	s.waitFor("the failure", func() bool { return a.toast.bad && !a.skins.wearing })
+	if a.settings.Skin != "" || len(a.settings.RecentSkins) != 0 || len(sent) != 1 || !sent[0] {
+		t.Fatalf("used %q, sent %v", a.settings.Skin, sent)
+	}
+	refuse, a.toast = nil, toast{}
+	a.fetchWardrobe = func(context.Context, string) (mojang.Wardrobe, error) {
+		return mojang.Wardrobe{Skin: file, Slim: true}, nil
+	}
+	s.click("Use this skin")
+	s.waitFor("it to be worn", func() bool { return s.has("In use") })
+	if a.settings.Skin != "skin.png" {
+		t.Fatalf("used %q", a.settings.Skin)
+	}
+	s.snap("skins-body")
+	s.click("Normal")
+	s.frame()
+	if !s.has("Use this skin") || a.skins.model.Slim {
+		t.Fatal("cannot put it on with the other body")
+	}
+
+	// Signed out it is only saved.
+	a.settings.Account, a.settings.AccountID, a.settings.Accounts = "", "", nil
+	s.click("Use this skin")
+	s.frame()
+	if len(sent) != 2 || a.settings.SkinSlim == nil || *a.settings.SkinSlim {
+		t.Fatalf("sent %v", sent)
+	}
+	s.snap("skins-signed-out")
 }

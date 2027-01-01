@@ -23,6 +23,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
+	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/skin"
@@ -57,7 +58,23 @@ type skins struct {
 	pastNote string
 	lastID   int
 
+	// What Mojang says about the active account, and the look of wardOf.
+	owner    string // the account that was last asked about
+	wardOf   string // the one that the following belong to
+	wardTurn int
+	wardBusy bool
+	wardErr  error
+	own      []*lookItem // its capes
+	wornSkin *skin.Skin  // nil if not known
+	wornFile string      // the user's skin that looks like wornSkin
+	again    clickable
+
 	lookTurn int
+	wearing  bool // a skin or cape is being sent
+	slim     bool // the body of the player in the panel
+	bodySet  bool // the user has chosen it
+	body     choice
+
 	selected *lookItem // a skin
 	cape     *lookItem // nil for none
 	noCape   clickable
@@ -88,6 +105,11 @@ type lookItem struct {
 	click clickable
 
 	slim *bool // the body it was worn with, if known
+
+	// For a cape of the account.
+	cape string // its ID
+	worn bool
+	pix  *skin.Cape
 }
 
 // key names the item's picture in the cache. File names would not do, as a new
@@ -153,6 +175,167 @@ func (s *skins) reload(a *App) {
 	})
 }
 
+// visit shows the page anew, and asks again what may have changed since.
+func (s *skins) visit(a *App) {
+	s.owner, s.asked = "", false
+	s.reload(a)
+}
+
+// fetchOwn asks Mojang what the active account wears and owns.
+func (s *skins) fetchOwn(a *App) {
+	id := a.settings.AccountID
+	last := a.turn(&s.wardTurn)
+	if s.wardOf != id {
+		s.wardOf, s.own, s.wornSkin, s.wornFile = id, nil, nil, ""
+	}
+	s.wardBusy, s.wardErr = id != "", nil
+	if id == "" {
+		return
+	}
+	session, fetch := a.sessionFor(), a.fetchWardrobe
+	a.async(func() func() {
+		ctx := context.Background()
+		got, keep, _, err := session(ctx, nil)
+		var w mojang.Wardrobe
+		if err == nil {
+			w, err = fetch(ctx, got.Token)
+		}
+		var worn *skin.Skin
+		file := ""
+		var capes []*lookItem
+		if err == nil {
+			if m, e := skin.Decode(w.Skin); e == nil {
+				m.Slim, worn = w.Slim, m
+				files, _ := a.dir.ListSkins() // the page tells what is wrong with it
+				for _, f := range files {
+					data, e := os.ReadFile(filepath.Join(a.dir.Skins(), f))
+					if e != nil {
+						continue
+					}
+					if mine, e := skin.Decode(data); e == nil && mine.SamePicture(m) {
+						file = f
+						break
+					}
+				}
+			}
+			for _, c := range w.Capes {
+				if pix, e := skin.DecodeCape(c.PNG); e == nil {
+					capes = append(capes, &lookItem{name: c.Name, data: c.PNG, cape: c.ID, worn: c.Worn, pix: pix})
+				}
+			}
+		}
+		return func() {
+			keep()
+			if !last() || a.settings.AccountID != id {
+				return
+			}
+			s.wardBusy, s.wardErr = false, err
+			if err != nil {
+				return
+			}
+			for i, c := range capes { // the old ones have their pictures already
+				for _, old := range s.own {
+					if old.cape == c.cape && bytes.Equal(old.data, c.data) {
+						old.name, old.worn = c.name, c.worn
+						capes[i] = old
+					}
+				}
+			}
+			s.own, s.wornSkin, s.wornFile = capes, worn, file
+			if worn != nil {
+				a.setHead(id, worn)
+			}
+			if it := s.selected; it != nil && s.base != nil && !s.bodySet {
+				s.slim = s.bodyFor(a, it, s.base)
+				s.dress()
+			}
+		}
+	})
+}
+
+// bodyFor finds which body to show a skin on: the one the user chose for it,
+// the one it was seen on, or else the one its picture is drawn for.
+func (s *skins) bodyFor(a *App, it *lookItem, m *skin.Skin) bool {
+	if slim, ok := a.settings.SlimSkins[it.file]; ok && it.file != "" {
+		return slim
+	}
+	if it.slim != nil {
+		return *it.slim
+	}
+	if s.wornSkin != nil && m.SamePicture(s.wornSkin) {
+		return s.wornSkin.Slim
+	}
+	return m.Slim
+}
+
+// rememberBody keeps the body chosen for one of the user's skins.
+func rememberBody(a *App, file string, slim bool) {
+	if a.settings.SlimSkins == nil {
+		a.settings.SlimSkins = map[string]bool{}
+	}
+	a.settings.SlimSkins[file] = slim
+}
+
+// skinInUse reports whether the selected skin is worn as it is shown.
+func (s *skins) skinInUse(a *App) bool {
+	if s.base == nil {
+		return false
+	}
+	if a.settings.AccountID != "" {
+		return s.wornSkin != nil && s.base.SamePicture(s.wornSkin) && s.slim == s.wornSkin.Slim
+	}
+	used := s.base.Slim
+	if a.settings.SkinSlim != nil {
+		used = *a.settings.SkinSlim
+	}
+	return s.selected.file != "" && s.selected.file == a.settings.Skin && s.slim == used
+}
+
+// ownCape finds the cape of the account that looks like the one shown.
+func (s *skins) ownCape() *lookItem {
+	if s.worn == nil || s.cape == nil {
+		return nil
+	}
+	for _, it := range s.own {
+		if it.pix.SamePicture(s.worn) {
+			return it
+		}
+	}
+	return nil
+}
+
+// wornCape is the cape that the account has on, or nil.
+func (s *skins) wornCape() *lookItem {
+	if i := slices.IndexFunc(s.own, func(it *lookItem) bool { return it.worn }); i >= 0 {
+		return s.own[i]
+	}
+	return nil
+}
+
+// send changes what the account looks like, which everybody sees. It is only
+// for a click of the user's. done runs if it worked.
+func (s *skins) send(a *App, failed string, send func(ctx context.Context, token string) error, done func(same bool)) {
+	s.wearing = true
+	id, session := a.settings.AccountID, a.sessionFor()
+	a.async(func() func() {
+		ctx := context.Background()
+		got, keep, _, err := session(ctx, nil)
+		if err == nil {
+			err = send(ctx, got.Token)
+		}
+		return func() {
+			keep()
+			s.wearing = false
+			if err != nil {
+				a.fail(fmt.Sprintf(failed, sentence(err)))
+				return
+			}
+			done(s.wardOf == id)
+			s.owner = "" // ask again what is worn now
+		}
+	})
+}
+
 // saved finds one of the user's skins by its file name.
 func (s *skins) saved(file string) *lookItem {
 	for _, it := range s.items {
@@ -172,7 +355,7 @@ func (it *lookItem) read(folder string) ([]byte, error) {
 
 // choose selects a skin and gives the player a twirl.
 func (s *skins) choose(a *App, it *lookItem) {
-	s.selected, s.yaw = it, 25
+	s.selected, s.yaw, s.bodySet = it, 25, false
 	s.turned.from(-150)
 	a.async(func() func() {
 		data, err := it.read(a.dir.Skins())
@@ -182,7 +365,9 @@ func (s *skins) choose(a *App, it *lookItem) {
 		}
 		return func() {
 			if s.selected == it {
-				s.base, s.err = m, err
+				if s.base, s.err = m, err; m != nil {
+					s.slim = s.bodyFor(a, it, m)
+				}
 				s.dress()
 			}
 		}
@@ -225,6 +410,9 @@ func (s *skins) dress() {
 	}
 	worn := *m
 	worn.Cape = s.worn
+	if s.base != nil {
+		worn.Slim = s.slim
+	}
 	s.model = &worn
 }
 
@@ -325,6 +513,16 @@ func (s *skins) lookUp(a *App, player string) {
 }
 
 func (s *skins) update(gtx layout.Context, a *App) {
+	again := s.again.Clicked(gtx)
+	if again && errors.Is(s.wardErr, auth.ErrExpired) { // asking again would not help
+		again = false
+		a.signIn(func() { s.owner = "" })
+	}
+	if again || s.owner != a.settings.AccountID {
+		s.owner = a.settings.AccountID
+		s.fetchOwn(a)
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if s.tab.update(gtx, 3) {
 		s.list.Position = layout.Position{}
 		if s.tab.index == tabMine && s.selected != nil {
@@ -376,7 +574,7 @@ func (s *skins) update(gtx layout.Context, a *App) {
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
-	for _, it := range s.capeList() {
+	for _, it := range slices.Concat(s.own, s.capeList(a)) {
 		if it.click.Clicked(gtx) {
 			s.chooseCape(a, it)
 			gtx.Execute(op.InvalidateCmd{})
@@ -395,22 +593,76 @@ func (s *skins) update(gtx layout.Context, a *App) {
 
 func (s *skins) updateSkin(gtx layout.Context, a *App) {
 	it := s.selected
-	wear := func(it *lookItem) {
-		a.settings.UseSkin(it.file)
-		a.saveSettings()
+	if s.base != nil {
+		s.body.index = 0
+		if s.slim {
+			s.body.index = 1
+		}
+		if s.body.update(gtx, 2) {
+			s.slim, s.bodySet = s.body.index == 1, true
+			if it.file != "" {
+				if it.file == a.settings.Skin && a.settings.SkinSlim == nil {
+					drawn := s.base.Slim
+					a.settings.SkinSlim = &drawn
+				}
+				rememberBody(a, it.file, s.slim)
+				a.saveSettings()
+			}
+			s.dress()
+			gtx.Execute(op.InvalidateCmd{})
+		}
 	}
 	use, keep := s.use.Clicked(gtx), s.keep.Clicked(gtx)
-	switch {
-	case use && it.file != "":
-		wear(it)
-	case (use || keep) && !s.busy:
+	slim, chosen := s.slim, s.bodySet || it.slim != nil
+	wear := func(it *lookItem) {
+		a.settings.UseSkin(it.file)
+		a.settings.SkinSlim = &slim
+		rememberBody(a, it.file, slim)
+		a.saveSettings()
+	}
+	store := func(use bool) {
 		s.save(a, it.name, func() ([]byte, error) { return it.data, nil }, func(mine *lookItem) {
 			it.file = mine.file
 			if use {
 				wear(it)
+			} else if chosen {
+				rememberBody(a, mine.file, slim)
+				a.saveSettings()
 			}
 			a.say(lang.T("Added %s to your skins.", mine.name))
 		})
+	}
+	apply := func() {
+		if it.file != "" {
+			wear(it)
+		} else {
+			store(true)
+		}
+	}
+	switch {
+	case s.busy || s.wearing || s.base == nil && use:
+	case use && a.settings.AccountID == "":
+		apply()
+	case use:
+		model := *s.base
+		model.Slim = slim
+		png, folder, wearSkin := it.data, a.dir.Skins(), a.wearSkin
+		mine := *it // the item may change while the picture is on its way
+		s.send(a, lang.T("The skin could not be worn. %s"), func(ctx context.Context, token string) (err error) {
+			if mine.file != "" {
+				if png, err = mine.read(folder); err != nil {
+					return err
+				}
+			}
+			return wearSkin(ctx, token, png, slim)
+		}, func(same bool) {
+			if same {
+				s.wornSkin, s.wornFile = &model, it.file
+			}
+			apply()
+		})
+	case keep:
+		store(false)
 	}
 	if s.folder.Clicked(gtx) {
 		a.open(a.dir.Skins())
@@ -423,44 +675,74 @@ func (s *skins) updateSkin(gtx layout.Context, a *App) {
 					return
 				}
 				if a.settings.Skin == it.file {
-					a.settings.Skin = ""
-					a.saveSettings()
+					a.settings.Skin, a.settings.SkinSlim = "", nil
 				}
+				delete(a.settings.SlimSkins, it.file) // the name may be given again
+				a.saveSettings()
 				s.reload(a)
 			})
 	}
 }
 
 func (s *skins) updateCape(gtx layout.Context, a *App) {
-	if !s.use.Clicked(gtx) {
+	if !s.use.Clicked(gtx) || s.wearing {
 		return
 	}
 	it := s.cape
-	if it == nil {
-		a.settings.Cape = ""
-		a.saveSettings()
-		return
-	}
-	if it.file == "" {
-		file, err := a.dir.AddCape(it.name, it.data)
-		if err != nil {
-			a.fail(lang.T("The cape could not be saved. %s", err.Error()))
+	keep := func() {
+		if it == nil {
+			a.settings.Cape = ""
+			a.saveSettings()
 			return
 		}
-		it.file = file
+		if it.file == "" {
+			file, err := a.dir.AddCape(it.name, it.data)
+			if err != nil {
+				a.fail(lang.T("The cape could not be saved. %s", err.Error()))
+				return
+			}
+			it.file = file
+		}
+		a.settings.Cape = it.file
+		a.saveSettings()
 	}
-	a.settings.Cape = it.file
-	a.saveSettings()
+	if a.settings.AccountID == "" {
+		keep()
+		return
+	}
+	id := ""
+	if it != nil {
+		own := s.ownCape()
+		if own == nil {
+			return
+		}
+		id = own.cape
+	}
+	wearCape := a.wearCape
+	s.send(a, lang.T("The cape could not be worn. %s"), func(ctx context.Context, token string) error {
+		return wearCape(ctx, token, id)
+	}, func(same bool) {
+		if same {
+			for _, own := range s.own {
+				own.worn = own.cape == id
+			}
+		}
+		keep()
+	})
 }
 
-// capeList is the player's capes, and before them the one in use if it is not
-// among those.
-func (s *skins) capeList() []*lookItem {
-	if s.cape != nil && !slices.Contains(s.capes, s.cape) &&
-		!slices.ContainsFunc(s.capes, func(it *lookItem) bool { return it.name == s.cape.name }) {
-		return append([]*lookItem{s.cape}, s.capes...)
+// capeList is the looked-up player's capes, and before them the one shown if
+// it is not among those or the account's.
+func (s *skins) capeList(a *App) []*lookItem {
+	list := s.capes
+	if a.settings.AccountID != "" && strings.EqualFold(s.who, a.settings.Account) {
+		list = nil // the account's own capes are shown already
 	}
-	return s.capes
+	if s.cape != nil && !slices.Contains(list, s.cape) && !slices.Contains(s.own, s.cape) && s.ownCape() == nil &&
+		!slices.ContainsFunc(list, func(it *lookItem) bool { return it.name == s.cape.name }) {
+		return append([]*lookItem{s.cape}, list...)
+	}
+	return list
 }
 
 func (s *skins) layout(gtx layout.Context, a *App) layout.Dimensions {
@@ -468,7 +750,7 @@ func (s *skins) layout(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	return layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		ready := gtx
-		if s.busy {
+		if s.busy || s.wearing {
 			ready = gtx.Disabled()
 		}
 		return column(gtx,
@@ -521,6 +803,7 @@ func shrinkTo(gtx layout.Context) layout.Context {
 // shelf is some skins or capes below a heading.
 type shelf struct {
 	name  string
+	state layout.Widget // what to say below the heading, if anything
 	cells []layout.Widget
 }
 
@@ -574,14 +857,46 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		tiles(name, s.past)
 	case tabCapes:
-		sh := shelf{name: lang.T("Capes"), cells: []layout.Widget{func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, nil) }}}
+		none := func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, nil) }
+		cells := func(items []*lookItem) (out []layout.Widget) {
+			for _, it := range items {
+				out = append(out, func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, it) })
+			}
+			return out
+		}
+		name := lang.T("Capes")
 		if s.who != "" && len(s.capes) > 0 {
-			sh.name = lang.T("Capes of %s", s.who)
+			name = lang.T("Capes of %s", s.who)
 		}
-		for _, it := range s.capeList() {
-			sh.cells = append(sh.cells, func(gtx layout.Context) layout.Dimensions { return s.capeTile(gtx, a, it) })
+		if a.settings.AccountID == "" {
+			list = append(list, shelf{name: name, cells: append([]layout.Widget{none}, cells(s.capeList(a))...)})
+			break
 		}
-		list = append(list, sh)
+		mine := shelf{name: lang.T("Your capes"), cells: append([]layout.Widget{none}, cells(s.own)...)}
+		switch {
+		case s.wardErr != nil:
+			text, do := lang.T("Your capes could not be fetched. %s", sentence(s.wardErr)), lang.T("Try again")
+			if errors.Is(s.wardErr, auth.ErrExpired) {
+				do = lang.T("Sign in")
+			}
+			mine.state = func(gtx layout.Context) layout.Dimensions {
+				return column(gtx, layout.Rigid(t.lines(3, small, medium, mist, text)), gap(8),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return t.button(shrinkTo(gtx), &s.again, stone, nil, do)
+					}))
+			}
+		case len(s.own) == 0 && s.wardBusy:
+			mine.state = t.text(small, medium, mist, lang.T("Asking Mojang for your capes."))
+		case len(s.own) == 0:
+			mine.state = t.text(small, medium, mist, lang.T("This account has no capes."))
+		}
+		list = append(list, mine)
+		if others := cells(s.capeList(a)); len(others) > 0 {
+			if strings.EqualFold(s.who, a.settings.Account) {
+				name = lang.T("Capes")
+			}
+			list = append(list, shelf{name: name, cells: others})
+		}
 	}
 
 	space := gtx.Dp(12)
@@ -590,6 +905,11 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 	var rows []layout.Widget
 	for _, sh := range list {
 		rows = append(rows, pad(4, 0, t.strong(17, white, sh.name)))
+		if sh.state != nil {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 10, Right: 12}.Layout(gtx, sh.state)
+			})
+		}
 		for some := range slices.Chunk(sh.cells, cols) {
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -610,7 +930,11 @@ func (s *skins) shelves(gtx layout.Context, a *App) layout.Dimensions {
 
 func (s *skins) tile(gtx layout.Context, a *App, it *lookItem) layout.Dimensions {
 	note, c := it.note, mist
-	if it.file != "" && it.file == a.settings.Skin {
+	used := a.settings.Skin
+	if a.settings.AccountID != "" && s.wornSkin != nil {
+		used = s.wornFile
+	}
+	if it.file != "" && it.file == used {
 		note, c = lang.T("In use"), gold
 	}
 	return a.lookTile(gtx, &it.click, it == s.selected, it.name, a.theme.text(small, medium, c, note), 1.5, func(gtx layout.Context, size image.Point) {
@@ -637,10 +961,19 @@ func (s *skins) capeTile(gtx layout.Context, a *App, it *lookItem) layout.Dimens
 		click, name, file = &it.click, it.name, it.file
 	}
 	note := ""
-	if file == a.settings.Cape && (it == nil || file != "") {
-		note = lang.T("In use")
+	chosen := it == s.cape
+	if a.settings.AccountID == "" {
+		if file == a.settings.Cape && (it == nil || file != "") {
+			note = lang.T("In use")
+		}
+	} else {
+		// Only Mojang knows what is on, and a file of the user's may be a cape of theirs.
+		if it == nil && s.wardOf == a.settings.AccountID && !s.wardBusy && s.wardErr == nil && s.wornCape() == nil || it != nil && it.worn {
+			note = lang.T("In use")
+		}
+		chosen = chosen || it != nil && it.pix != nil && it == s.ownCape()
 	}
-	return a.lookTile(gtx, click, it == s.cape, name, a.theme.text(small, medium, gold, note), 1.2, func(gtx layout.Context, size image.Point) {
+	return a.lookTile(gtx, click, chosen, name, a.theme.text(small, medium, gold, note), 1.2, func(gtx layout.Context, size image.Point) {
 		if it == nil {
 			side := gtx.Dp(36)
 			defer op.Offset(size.Sub(image.Pt(side, side)).Div(2)).Push(gtx.Ops).Pop()
@@ -697,7 +1030,7 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	size.Y = min(size.Y, gtx.Dp(520))
 	gtx.Constraints = layout.Exact(size)
-	s.player3D(gtx, image.Pt(size.X, size.Y-gtx.Dp(224)))
+	signedIn := a.settings.AccountID != ""
 
 	name, about, button, can := lang.T("No cape"), "", lang.T("Use this cape"), true
 	var rows []layout.FlexChild
@@ -706,6 +1039,7 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 			return t.actionRow(gtx, c, action{name: name, icon: ic})
 		}))
 	}
+	var body layout.Widget
 	if s.tab.index == tabCapes {
 		about = lang.T("Your account can only wear capes it has been given.")
 		file := ""
@@ -714,14 +1048,30 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		} else {
 			button = lang.T("Wear no cape")
 		}
-		can = file != a.settings.Cape || s.cape != nil && file == ""
+		used, own := false, s.ownCape()
+		switch {
+		case !signedIn:
+			used = file == a.settings.Cape && (s.cape == nil || file != "")
+		case s.wardBusy && len(s.own) == 0 || s.wardErr != nil:
+			can = false // it is not known what the account owns
+		case s.cape == nil:
+			used = s.wornCape() == nil
+		case own != nil:
+			used = own.worn
+		case s.worn != nil:
+			button, can = lang.T("You do not own this cape"), false
+		default:
+			can = false // still being read
+		}
+		if used {
+			button, can = lang.T("In use"), false
+		}
 	} else {
 		it := s.selected
-		name, about, button = it.name, lang.T("Classic arms"), lang.T("Use this skin")
-		if s.base != nil && s.base.Slim {
-			about = lang.T("Slim arms")
+		name, about, button = it.name, "", lang.T("Use this skin")
+		if s.skinInUse(a) {
+			button, can = lang.T("In use"), false
 		}
-		can = it.file == "" || it.file != a.settings.Skin
 		if it.file == "" {
 			link(&s.keep, lang.T("Save to my skins"), &iconPlus)
 		} else {
@@ -730,27 +1080,49 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		if s.err != nil {
 			about, button, can = s.err.Error(), lang.T("Not usable"), false
+		} else if s.base != nil {
+			body = func(gtx layout.Context) layout.Dimensions {
+				return column(gtx,
+					layout.Rigid(t.text(small, medium, mist, lang.T("Body"))), gap(2),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return s.body.layout(gtx, t, lang.T("Normal"), lang.T("Slim"))
+					}))
+			}
 		}
 	}
-	if !can && button != lang.T("Not usable") {
-		button = lang.T("In use")
+	note := lang.T("Sign in to wear it in the game.")
+	if signedIn {
+		note = lang.T("Everybody sees it in the game.")
 	}
-	layout.S.Layout(gtx, pad(14, 14, func(gtx layout.Context) layout.Dimensions {
-		return column(gtx, append([]layout.FlexChild{
-			layout.Rigid(t.strong(18, white, name)),
-			layout.Rigid(t.lines(3, small, medium, mist, about)),
-			gap(12),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !can {
-					gtx = gtx.Disabled()
-				}
-				return t.button(gtx, &s.use, gold, nil, button)
-			}),
-			gap(8),
-			layout.Rigid(t.lines(2, small, medium, mist, lang.T("The game will show it once you can sign in here."))),
-			gap(8),
-		}, rows...)...)
-	}))
+	head := []layout.FlexChild{layout.Rigid(t.strong(18, white, name))}
+	if about != "" {
+		head = append(head, layout.Rigid(t.lines(3, small, medium, mist, about)))
+	}
+	if body != nil {
+		head = append(head, gap(8), layout.Rigid(body))
+	}
+	head = append(head, gap(12),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !can || s.wearing || s.busy {
+				gtx = gtx.Disabled()
+			}
+			return t.button(gtx, &s.use, gold, nil, button)
+		}),
+		gap(8),
+		layout.Rigid(t.lines(2, small, medium, mist, note)),
+		gap(8))
+
+	// The player gets what the controls below leave.
+	m := op.Record(gtx.Ops)
+	under := gtx
+	under.Constraints.Min = image.Point{}
+	d := pad(14, 14, func(gtx layout.Context) layout.Dimensions {
+		return column(gtx, append(head, rows...)...)
+	})(under)
+	call := m.Stop()
+	s.player3D(gtx, image.Pt(size.X, max(size.Y-d.Size.Y, 0)))
+	defer op.Offset(image.Pt(0, size.Y-d.Size.Y)).Push(gtx.Ops).Pop()
+	call.Add(gtx.Ops)
 	return layout.Dimensions{Size: size}
 }
 

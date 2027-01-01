@@ -821,7 +821,15 @@
 	"Use": "使用",
 	"Signed in with Microsoft.": "已使用 Microsoft 登录。",
 	"Active. Signed in with Microsoft, and the secret for it lies in your system's keychain.": "当前账户。已使用 Microsoft 登录，其密钥保存在系统钥匙串中。",
-	"Classic arms": "经典手臂",
-	"Slim arms": "纤细手臂",
-	"The game will show it once you can sign in here.": "可以登录后，游戏中就会显示。"
+	"Body": "体型",
+	"Slim": "纤细",
+	"Sign in to wear it in the game.": "登录后即可在游戏中穿戴。",
+	"Everybody sees it in the game.": "游戏中所有人都能看到。",
+	"The skin could not be worn. %s": "无法换上该皮肤。%s",
+	"The cape could not be worn. %s": "无法换上该披风。%s",
+	"You do not own this cape": "你没有这件披风",
+	"Your capes": "你的披风",
+	"Your capes could not be fetched. %s": "无法获取你的披风。%s",
+	"Asking Mojang for your capes.": "正在向 Mojang 查询你的披风。",
+	"This account has no capes.": "此账户没有披风。"
 }

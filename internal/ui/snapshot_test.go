@@ -180,7 +180,10 @@ func newScreen(t *testing.T, scale float32) *screen {
 		return auth.Session{}, nil, auth.ErrExpired
 	}
 	a.forget = func(string) error { return nil }
+	a.fetchWardrobe = func(context.Context, string) (mojang.Wardrobe, error) { return mojang.Wardrobe{}, nil }
 	a.fetchWorn = func(context.Context, string) (mojang.Worn, error) { return mojang.Worn{}, errors.New("nobody") }
+	a.wearSkin = func(context.Context, string, []byte, bool) error { return nil }
+	a.wearCape = func(context.Context, string, string) error { return nil }
 	a.settings.Downloads = t.TempDir() // not the real one
 	a.loaderGames = func(context.Context, core.Loader) (func(string) bool, error) {
 		return func(string) bool { return true }, nil

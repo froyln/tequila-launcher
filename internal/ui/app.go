@@ -105,10 +105,13 @@ type App struct {
 	games          map[core.Loader]func(game string) bool // what loaderGames gave, see gamesFor
 	startGame      func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
 	// The account services, and what is asked about players.
-	renew     func(ctx context.Context, uuid string) (auth.Session, error, error)
-	forget    func(uuid string) error
-	fetchWorn func(ctx context.Context, player string) (mojang.Worn, error)
-	fetchPast func(ctx context.Context, player string) (crafty.History, error)
+	renew         func(ctx context.Context, uuid string) (auth.Session, error, error)
+	forget        func(uuid string) error
+	fetchWardrobe func(ctx context.Context, token string) (mojang.Wardrobe, error)
+	wearSkin      func(ctx context.Context, token string, png []byte, slim bool) error
+	wearCape      func(ctx context.Context, token, id string) error
+	fetchWorn     func(ctx context.Context, player string) (mojang.Worn, error)
+	fetchPast     func(ctx context.Context, player string) (crafty.History, error)
 
 	latest  func(context.Context) string // only in the real window, as it asks GitHub
 	news    string                       // a newer version of the launcher
@@ -148,7 +151,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, renew: renew, forget: auth.Forget, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, renew: renew, forget: auth.Forget, fetchWardrobe: mojang.FetchWardrobe, wearSkin: mojang.WearSkin, wearCape: mojang.WearCape, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
 	th.async = a.async
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
@@ -766,7 +769,7 @@ func (a *App) goTo(p page) {
 	a.page, a.form = p, nil
 	switch p {
 	case pageSkins:
-		a.skins.reload(a)
+		a.skins.visit(a)
 	case pageShots:
 		a.shots.reload(a)
 	case pageSaves:

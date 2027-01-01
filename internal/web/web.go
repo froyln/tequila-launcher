@@ -183,7 +183,12 @@ func get(ctx context.Context, url string, header http.Header, limit int64) (data
 // Post sends data and returns the answer with its status, whatever that is, as
 // sign-in services explain in the answer what is wrong. It is never repeated.
 func Post(ctx context.Context, url, kind string, body []byte) (data []byte, status int, err error) {
-	return post(ctx, url, nil, kind, body, 1<<20)
+	return send(ctx, http.MethodPost, url, nil, kind, body, 1<<20)
+}
+
+// Send is Post with a choice of method and extra request headers.
+func Send(ctx context.Context, method, url string, header http.Header, kind string, body []byte) (data []byte, status int, err error) {
+	return send(ctx, method, url, header, kind, body, 1<<20)
 }
 
 // Ask sends a question as JSON and decodes the answer into v.
@@ -192,7 +197,7 @@ func Ask(ctx context.Context, url string, header http.Header, question, v any) e
 	if err != nil {
 		return err
 	}
-	data, status, err := post(ctx, url, header, "application/json", body, maxJSON)
+	data, status, err := send(ctx, http.MethodPost, url, header, "application/json", body, maxJSON)
 	if err != nil {
 		return err
 	}
@@ -209,11 +214,11 @@ func Ask(ctx context.Context, url string, header http.Header, question, v any) e
 	return nil
 }
 
-func post(ctx context.Context, url string, header http.Header, kind string, body []byte, limit int64) (data []byte, status int, err error) {
+func send(ctx context.Context, method, url string, header http.Header, kind string, body []byte, limit int64) (data []byte, status int, err error) {
 	if isOffline(ctx) {
 		return nil, 0, errOffline
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}

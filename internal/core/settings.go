@@ -74,6 +74,10 @@ type Settings struct {
 	Skin        string   `json:"skin"`
 	Cape        string   `json:"cape"`
 	RecentSkins []string `json:"recentSkins"`
+	// SkinSlim is the body that the skin in use was put on with, or nil for that
+	// of its picture. SlimSkins holds what the user chose for their skins.
+	SkinSlim  *bool           `json:"skinSlim,omitempty"`
+	SlimSkins map[string]bool `json:"slimSkins,omitempty"` // by file name
 	// Player is the name whose skins and capes were looked up last.
 	Player string `json:"player"`
 

@@ -58,7 +58,7 @@ Three things keep memory low beyond that:
 | `cmd/tequila-launcher` | Built | Entry point |
 | `internal/core` | Built | Data folder location, settings, instance storage, files of skins, capes and pictures, list of screenshots |
 | `internal/web` | Built | Shared HTTP client: JSON APIs, and downloads with a hash check (`save.go`) |
-| `internal/mojang` | Built | Version manifest, skin of a named player |
+| `internal/mojang` | Built | Version manifest, what a named player wears, and the skin and capes of the signed-in one |
 | `internal/content` | Built | Types for projects, versions and searches, and the `Source` interface every site implements |
 | `internal/modrinth` | Built | Modrinth as a source, with files and updates looked up by hash |
 | `internal/curseforge` | Built | CurseForge as a source, with the user's key. Later: fingerprints, downloads |
@@ -306,7 +306,7 @@ Mods rewrite their own settings files when the game runs. Such a file counts as 
 
 ### Skins and capes of players
 
-Mojang gives only the current skin of a player. Earlier ones come from the public API of [crafty.gg](https://crafty.gg), which also names capes. Sites that refuse programs, such as NameMC, are not used. If crafty.gg does not answer, the current skin is still shown.
+Mojang gives only the skin and cape that a player wears now, and these are up to date, while other sites notice changes days later. Earlier ones come from the public API of [crafty.gg](https://crafty.gg), which also names capes. Sites that refuse programs, such as NameMC, are not used. If crafty.gg does not answer, the current skin is still shown. What the signed-in account wears and owns comes from Mojang's services with its own token, which also change it, only when the user clicks Use.
 
 ## Languages
 
