@@ -809,7 +809,7 @@ func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 				put(agave(28, gold)), space(8),
 			}
 			if window >= gtx.Dp(1100) { // a small window needs the room for the tabs
-				children = append(children, put(t.strong(21, white, "Tequila")), space(24))
+				children = append(children, put(wordmark(white)), space(24))
 			}
 			for i := range a.tabs {
 				children = append(children, put(func(gtx layout.Context) layout.Dimensions {
@@ -839,7 +839,7 @@ func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
 	head := gtx
 	defer op.Offset(image.Point{}).Push(gtx.Ops).Pop()
 	pad(18, 18, func(gtx layout.Context) layout.Dimensions {
-		return row(gtx, layout.Rigid(agave(28, gold)), gap(10), layout.Rigid(t.strong(21, white, "Tequila")))
+		return row(gtx, layout.Rigid(agave(28, gold)), gap(10), layout.Rigid(wordmark(white)))
 	})(head)
 	mark := y
 	for i := range a.tabs {

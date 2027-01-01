@@ -549,7 +549,6 @@
 	"Side bar": "Barra lateral",
 	"Sign in": "Entrar",
 	"Sign out": "Sair",
-	"Signed in with Microsoft. The secret for it lies in your system's keychain.": "Login feito com a Microsoft. O segredo dele fica no chaveiro do seu sistema.",
 	"Signing in is not possible yet: Mojang has to approve Tequila first. Until then Minecraft cannot be started.": "Ainda não é possível entrar: a Mojang tem que aprovar o Tequila primeiro. Até lá o Minecraft não pode ser iniciado.",
 	"Small": "Pequeno",
 	"Smaller ones show more at once.": "Quanto menores, mais cabem ao mesmo tempo.",
@@ -602,7 +601,6 @@
 	"Capes": "Capas",
 	"Capes of %s": "Capas de %s",
 	"Choose a file": "Escolher um arquivo",
-	"Classic arms": "Braços clássicos",
 	"Could not move the skin to the trash. %s": "Não foi possível mover a skin para a lixeira. %s",
 	"From a player": "De um jogador",
 	"In use": "Em uso",
@@ -620,10 +618,8 @@
 	"Player, drag to turn": "Jogador, arraste para girar",
 	"Save to my skins": "Salvar nas minhas skins",
 	"Since %s": "Desde %s",
-	"Slim arms": "Braços finos",
 	"The cape could not be saved. %s": "Não foi possível salvar a capa. %s",
 	"The cape could not be shown: %s.": "Não foi possível mostrar a capa: %s.",
-	"The game will show it once you can sign in here.": "O jogo vai mostrá-la quando for possível entrar aqui.",
 	"The skin was not added: %s.": "A skin não foi adicionada: %s.",
 	"This usually takes a moment.": "Isso costuma levar um momento.",
 	"Type your player name to see the skins you wore before. Nothing is saved until you choose to.": "Digite seu nome de jogador para ver as skins que você já usou. Nada é salvo até você decidir.",
@@ -806,5 +802,9 @@
 	"Close Tequila before you install it. Your instances stay as they are.": "Feche o Tequila antes de instalar. Suas instâncias ficam como estão.",
 	"Open page": "Abrir página",
 	"When it starts, it can ask GitHub whether there is a newer version.": "Ao iniciar, ele pode perguntar ao GitHub se há uma versão mais nova.",
-	"Look for new versions": "Procurar novas versões"
+	"Look for new versions": "Procurar novas versões",
+	"Signed in with Microsoft. The secret for it lies in your system's keychain.": "Login feito com a Microsoft. O segredo dele fica no chaveiro do seu sistema.",
+	"Classic arms": "Braços clássicos",
+	"Slim arms": "Braços finos",
+	"The game will show it once you can sign in here.": "O jogo vai mostrá-la quando for possível entrar aqui."
 }

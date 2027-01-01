@@ -549,7 +549,6 @@
 	"Side bar": "サイドバー",
 	"Sign in": "サインイン",
 	"Sign out": "サインアウト",
-	"Signed in with Microsoft. The secret for it lies in your system's keychain.": "Microsoft でサインインしています。認証情報はシステムのキーチェーンにあります。",
 	"Signing in is not possible yet: Mojang has to approve Tequila first. Until then Minecraft cannot be started.": "サインインはまだ利用できません。先に Mojang が Tequila を承認する必要があります。それまで Minecraft は起動できません。",
 	"Small": "小",
 	"Smaller ones show more at once.": "小さくすると一度に多く表示できます。",
@@ -602,7 +601,6 @@
 	"Capes": "マント",
 	"Capes of %s": "%s のマント",
 	"Choose a file": "ファイルを選択",
-	"Classic arms": "クラシックな腕",
 	"Could not move the skin to the trash. %s": "スキンをごみ箱に移動できませんでした。%s",
 	"From a player": "プレイヤーから",
 	"In use": "使用中",
@@ -620,10 +618,8 @@
 	"Player, drag to turn": "プレイヤー、ドラッグで回転",
 	"Save to my skins": "自分のスキンに保存",
 	"Since %s": "%s から",
-	"Slim arms": "細い腕",
 	"The cape could not be saved. %s": "マントを保存できませんでした。%s",
 	"The cape could not be shown: %s.": "マントを表示できませんでした: %s。",
-	"The game will show it once you can sign in here.": "ここでサインインできるようになると、ゲームに表示されます。",
 	"The skin was not added: %s.": "スキンを追加できませんでした: %s。",
 	"This usually takes a moment.": "通常は少し時間がかかります。",
 	"Type your player name to see the skins you wore before. Nothing is saved until you choose to.": "プレイヤー名を入力すると、以前使ったスキンが見られます。選ぶまで何も保存されません。",
@@ -806,5 +802,9 @@
 	"Close Tequila before you install it. Your instances stay as they are.": "インストールする前にTequilaを閉じてください。インスタンスはそのまま残ります。",
 	"Open page": "ページを開く",
 	"When it starts, it can ask GitHub whether there is a newer version.": "起動時に、新しいバージョンがあるかをGitHubに問い合わせます。",
-	"Look for new versions": "新しいバージョンを確認"
+	"Look for new versions": "新しいバージョンを確認",
+	"Signed in with Microsoft. The secret for it lies in your system's keychain.": "Microsoft でサインインしています。認証情報はシステムのキーチェーンにあります。",
+	"Classic arms": "クラシックな腕",
+	"Slim arms": "細い腕",
+	"The game will show it once you can sign in here.": "ここでサインインできるようになると、ゲームに表示されます。"
 }

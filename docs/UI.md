@@ -133,7 +133,7 @@ On a plain background `lift` makes these surfaces lighter, because no picture se
 
 **Text on a world** needs the backdrop to be shaded where it sits. Behind lists the world is out of focus and dark.
 
-**Icons** (`icons.go`) are the Material drawings that come with Gio, in the colour of secondary text. The mark, an agave, is drawn in code.
+**Icons** (`icons.go`) are the Material drawings that come with Gio, in the colour of secondary text. The mark, an agave, is drawn in code. Beside the name of an account is the face of its skin (`head.go`), which Mojang is asked for once per run and again on the Skins page. Until it is known, a plain figure takes its place.
 
 **Less at once.** Discover starts with its filters closed, and the button counts those in use. Keyboard shortcuts appear when the mouse is on an action. Search results in Discover show an icon, and the large picture waits for the details.
 

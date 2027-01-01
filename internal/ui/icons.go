@@ -4,7 +4,7 @@ import (
 	"image"
 	"image/color"
 
-	"gioui.org/f32"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -70,25 +70,95 @@ func (ic *icon) layout(size unit.Dp, c color.NRGBA) layout.Widget {
 	}
 }
 
-// agave is the launcher's mark: five leaves.
+// mark is the left half of the launcher's mark, an agave. The other half is the
+// same in the shade: a is the light, and b the colour itself.
+var mark = [15]string{
+	".......b", ".......b", "..b...ab", "..a...ab", "..ab..ab", "...ab.ab", "b..aabab", "ab..abab",
+	".ab.aabb", "..abaabb", "..aababb", "...aabab", "....aabb", ".....aab", "......bb",
+}
+
+// agave draws the launcher's mark in squares that lie on whole pixels, about as
+// large as asked. packaging/icon.svg has the same one.
 func agave(size unit.Dp, c color.NRGBA) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		side := float32(gtx.Dp(size))
-		at := func(x, y float32) f32.Point { return f32.Pt(x*side, y*side) }
-		var p clip.Path
-		p.Begin(gtx.Ops)
-		for _, leaf := range [][2]f32.Point{ // tip, and how far its middle bends outwards
-			{at(0.5, 0.06), at(0.13, 0)}, {at(0.2, 0.2), at(0.09, -0.09)}, {at(0.8, 0.2), at(0.09, 0.09)},
-			{at(0.03, 0.52), at(0.03, -0.12)}, {at(0.97, 0.52), at(0.03, 0.12)},
-		} {
-			base, tip, bend := at(0.5, 0.92), leaf[0], leaf[1]
-			mid := base.Add(tip).Mul(0.5)
-			p.MoveTo(base)
-			p.QuadTo(mid.Sub(bend), tip)
-			p.QuadTo(mid.Add(bend), base)
-			p.Close()
+		cell := max(1, (gtx.Dp(size)+8)/16)
+		for _, tone := range []struct {
+			cell  byte
+			right bool
+			color color.NRGBA
+		}{{'a', false, shift(c, 0.45)}, {'b', false, c}, {'b', true, shift(c, -0.18)}, {'a', true, shift(c, -0.42)}} {
+			var p clip.Path
+			p.Begin(gtx.Ops)
+			for y, half := range mark {
+				for x := range len(half) {
+					if half[x] != tone.cell {
+						continue
+					}
+					at := image.Pt(x, y)
+					if tone.right {
+						at.X = 15 - x
+					}
+					square(&p, at.Mul(cell), cell)
+				}
+			}
+			paint.FillShape(gtx.Ops, tone.color, clip.Outline{Path: p.End()}.Op())
 		}
-		paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
-		return layout.Dimensions{Size: image.Pt(int(side), int(side))}
+		return layout.Dimensions{Size: image.Pt(16*cell, 15*cell)}
+	}
+}
+
+func square(p *clip.Path, at image.Point, side int) {
+	p.MoveTo(layout.FPt(at))
+	p.LineTo(layout.FPt(at.Add(image.Pt(side, 0))))
+	p.LineTo(layout.FPt(at.Add(image.Pt(side, side))))
+	p.LineTo(layout.FPt(at.Add(image.Pt(0, side))))
+	p.Close()
+}
+
+// pixelName is the product's name in a blocky type of our own, one letter at a
+// time. The first seven rows are the height of the capital; the last two are for
+// what hangs below the line.
+var pixelName = [7][9]string{
+	{"#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."},  // T
+	{"", "", ".##.", "#..#", "####", "#...", ".###"},                 // e
+	{"", "", ".###", "#..#", "#..#", "#..#", ".###", "...#", "...#"}, // q
+	{"", "", "#..#", "#..#", "#..#", "#..#", ".###"},                 // u
+	{"#", ".", "#", "#", "#", "#", "#"},                              // i
+	{"#.", "#.", "#.", "#.", "#.", "#.", ".#"},                       // l
+	{"", "", ".##.", "...#", ".###", "#..#", ".###"},                 // a
+}
+
+// wordmark draws the name in squares that lie on whole pixels, with a darker
+// shadow as text in the game has. It takes the room of a capital, so that it is
+// centred beside the mark; the tail of the q hangs below that.
+func wordmark(c color.NRGBA) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		cell := max(1, gtx.Dp(2))
+		wide := 0
+		squares := func(off int, c color.NRGBA) {
+			var p clip.Path
+			p.Begin(gtx.Ops)
+			x := 0
+			for _, letter := range pixelName {
+				for y, cells := range letter {
+					for i, on := range cells {
+						if on != '#' {
+							continue
+						}
+						square(&p, image.Pt(x+i, y).Mul(cell).Add(image.Pt(off, off)), cell)
+					}
+				}
+				x += len(letter[6]) + 1
+			}
+			wide = (x - 1) * cell
+			paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
+		}
+		shadow := color.NRGBA{R: c.R / 4, G: c.G / 4, B: c.B / 4, A: c.A}
+		squares(cell, shadow)
+		squares(0, c)
+		size := image.Pt(wide+cell, 7*cell)
+		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+		semantic.LabelOp("Tequila").Add(gtx.Ops)
+		return layout.Dimensions{Size: size}
 	}
 }

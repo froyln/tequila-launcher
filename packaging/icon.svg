@@ -1,14 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
   <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#4b3a66"/><stop offset="1" stop-color="#191320"/></linearGradient>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sky)"/>
-  <path fill="#e79a22" d="M512 778Q339 726 206 517Z"/>
-  <path fill="#b96a14" d="M512 778Q378 569 206 517Z"/>
-  <path fill="#d98a1c" d="M512 778Q646 569 818 517Z"/>
-  <path fill="#a85c12" d="M512 778Q685 726 818 517Z"/>
-  <path fill="#f8b233" d="M512 778Q356 602 316 308Z"/>
-  <path fill="#d08320" d="M512 778Q473 484 316 308Z"/>
-  <path fill="#eda52a" d="M512 778Q551 484 708 308Z"/>
-  <path fill="#c2761a" d="M512 778Q668 602 708 308Z"/>
-  <path fill="#ffcf62" d="M512 778Q427 497 512 217Z"/>
-  <path fill="#f0a42a" d="M512 778Q597 497 512 217Z"/>
+  <g transform="translate(208 227) scale(38)" shape-rendering="crispEdges">
+    <path fill="#ffdf8a" d="M6 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM2 4h1v1h-1zM6 4h1v1h-1zM3 5h1v1h-1zM6 5h1v1h-1zM3 6h2v1h-2zM6 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1zM1 8h1v1h-1zM4 8h2v1h-2zM2 9h1v1h-1zM4 9h2v1h-2zM2 10h2v1h-2zM5 10h1v1h-1zM3 11h2v1h-2zM6 11h1v1h-1zM4 12h2v1h-2zM5 13h2v1h-2z"/>
+    <path fill="#ffbe3b" d="M7 0h1v1h-1zM7 1h1v1h-1zM2 2h1v1h-1zM7 2h1v1h-1zM7 3h1v1h-1zM3 4h1v1h-1zM7 4h1v1h-1zM4 5h1v1h-1zM7 5h1v1h-1zM0 6h1v1h-1zM5 6h1v1h-1zM7 6h1v1h-1zM1 7h1v1h-1zM5 7h1v1h-1zM7 7h1v1h-1zM2 8h1v1h-1zM6 8h2v1h-2zM3 9h1v1h-1zM6 9h2v1h-2zM4 10h1v1h-1zM6 10h2v1h-2zM5 11h1v1h-1zM7 11h1v1h-1zM6 12h2v1h-2zM7 13h1v1h-1zM6 14h2v1h-2z"/>
+    <path fill="#d98a1c" d="M8 0h1v1h-1zM8 1h1v1h-1zM8 2h1v1h-1zM13 2h1v1h-1zM8 3h1v1h-1zM8 4h1v1h-1zM12 4h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM15 6h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM8 8h2v1h-2zM13 8h1v1h-1zM8 9h2v1h-2zM12 9h1v1h-1zM8 10h2v1h-2zM11 10h1v1h-1zM8 11h1v1h-1zM10 11h1v1h-1zM8 12h2v1h-2zM8 13h1v1h-1zM8 14h2v1h-2z"/>
+    <path fill="#9a5410" d="M9 2h1v1h-1zM9 3h1v1h-1zM13 3h1v1h-1zM9 4h1v1h-1zM13 4h1v1h-1zM9 5h1v1h-1zM12 5h1v1h-1zM9 6h1v1h-1zM11 6h2v1h-2zM9 7h1v1h-1zM11 7h1v1h-1zM15 7h1v1h-1zM10 8h2v1h-2zM14 8h1v1h-1zM10 9h2v1h-2zM13 9h1v1h-1zM10 10h1v1h-1zM12 10h2v1h-2zM9 11h1v1h-1zM11 11h2v1h-2zM10 12h2v1h-2zM9 13h2v1h-2z"/>
+  </g>
 </svg>

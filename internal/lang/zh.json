@@ -549,7 +549,6 @@
 	"Side bar": "侧边栏",
 	"Sign in": "登录",
 	"Sign out": "退出登录",
-	"Signed in with Microsoft. The secret for it lies in your system's keychain.": "已使用 Microsoft 登录。其密钥保存在系统的密钥环中。",
 	"Signing in is not possible yet: Mojang has to approve Tequila first. Until then Minecraft cannot be started.": "目前还无法登录：Mojang 必须先批准 Tequila。在此之前无法启动 Minecraft。",
 	"Small": "小",
 	"Smaller ones show more at once.": "越小，一次显示的越多。",
@@ -602,7 +601,6 @@
 	"Capes": "披风",
 	"Capes of %s": "%s 的披风",
 	"Choose a file": "选择文件",
-	"Classic arms": "经典手臂",
 	"Could not move the skin to the trash. %s": "无法将皮肤移到回收站。%s",
 	"From a player": "来自玩家",
 	"In use": "使用中",
@@ -620,10 +618,8 @@
 	"Player, drag to turn": "玩家，拖动可旋转",
 	"Save to my skins": "保存到我的皮肤",
 	"Since %s": "自 %s",
-	"Slim arms": "纤细手臂",
 	"The cape could not be saved. %s": "无法保存披风。%s",
 	"The cape could not be shown: %s.": "无法显示披风：%s。",
-	"The game will show it once you can sign in here.": "可以登录后，游戏中就会显示。",
 	"The skin was not added: %s.": "未能添加皮肤：%s。",
 	"This usually takes a moment.": "通常需要一点时间。",
 	"Type your player name to see the skins you wore before. Nothing is saved until you choose to.": "输入你的玩家名，查看你以前用过的皮肤。只有你选择保存时才会保存。",
@@ -806,5 +802,9 @@
 	"Close Tequila before you install it. Your instances stay as they are.": "安装前请关闭 Tequila。你的实例会保持不变。",
 	"Open page": "打开页面",
 	"When it starts, it can ask GitHub whether there is a newer version.": "启动时可以向 GitHub 查询是否有新版本。",
-	"Look for new versions": "检查新版本"
+	"Look for new versions": "检查新版本",
+	"Signed in with Microsoft. The secret for it lies in your system's keychain.": "已使用 Microsoft 登录。其密钥保存在系统的密钥环中。",
+	"Classic arms": "经典手臂",
+	"Slim arms": "纤细手臂",
+	"The game will show it once you can sign in here.": "可以登录后，游戏中就会显示。"
 }
