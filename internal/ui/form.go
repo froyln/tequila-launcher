@@ -48,6 +48,8 @@ type instanceForm struct {
 	own       clickable
 	fromPack  clickable
 	picture   string // the user's own, instead of a world
+	mine      string // the one they had or picked last, which stays offered
+	mineClick clickable
 	snapshots clickable
 	list      widget.List
 
@@ -92,7 +94,7 @@ func openForm(a *App, old *core.Instance) {
 		f.name.SetText(old.Name)
 		f.name.SetCaret(f.name.Len(), f.name.Len())
 		f.group.SetText(old.Group)
-		f.picture = old.Picture
+		f.picture, f.mine = old.Picture, old.Picture
 		f.mb, f.version = old.MemoryMB, old.GameVersion
 		f.loader = core.Loaders[max(slices.Index(core.Loaders, old.Loader), 0)]
 		f.number = old.LoaderVersion
@@ -316,6 +318,9 @@ func (f *instanceForm) update(gtx layout.Context) {
 	if f.shuffle.Clicked(gtx) {
 		f.seed, f.picture = rand.Uint32(), ""
 	}
+	if f.mineClick.Clicked(gtx) {
+		f.picture = f.mine
+	}
 	if f.fromPack.Clicked(gtx) {
 		a.pickFrom([]string{lang.T("A modpack file"), lang.T("Prism, MultiMC or Modrinth App")}, -1, func(i int) {
 			if i == 0 {
@@ -326,7 +331,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		})
 	}
 	if f.own.Clicked(gtx) {
-		a.pickPicture(func(file string) { f.picture = file })
+		a.pickPicture(func(file string) { f.picture, f.mine = file, file })
 	}
 	if f.cancel.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
 		a.leave(func() { a.goTo(pageLibrary) })
@@ -585,10 +590,31 @@ func (f *instanceForm) groupPicks(gtx layout.Context) layout.Dimensions {
 // worlds draws one small picture per scene, all grown from the same seed.
 func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
 	space, n := gtx.Dp(6), len(f.scenes)
-	side := (gtx.Constraints.Max.X - space*(n-1)) / n
-	children := make([]layout.FlexChild, n)
+	first := 0
+	if f.mine != "" {
+		first = 1 // the user's picture comes before the worlds
+	}
+	side := (gtx.Constraints.Max.X - space*(n+first-1)) / (n + first)
+	children := make([]layout.FlexChild, n+first)
+	if first == 1 {
+		children[0] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			c, size := &f.mineClick, image.Pt(side, side)
+			return c.layout(gtx, lang.T("Your picture"), func(gtx layout.Context) layout.Dimensions {
+				chosen := f.picture != ""
+				semantic.SelectedOp(chosen).Add(gtx.Ops)
+				defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
+				f.app.ownPicture(gtx, f.mine, size)
+				if chosen {
+					frame(gtx, gold, image.Rectangle{Max: size})
+				} else if c.Hovered() {
+					frame(gtx, mist, image.Rectangle{Max: size})
+				}
+				return layout.Dimensions{Size: size}
+			})
+		})
+	}
 	for i := range f.scenes {
-		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		children[first+i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			c, size := &f.scenes[i], image.Pt(side, side)
 			return c.layout(gtx, scene.All[i].Name, func(gtx layout.Context) layout.Dimensions {
 				chosen := i == f.scene && f.picture == ""

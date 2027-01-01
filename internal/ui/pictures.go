@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gioui.org/layout"
+	"gioui.org/op"
 	"hash/fnv"
 	"image"
 	_ "image/gif"
@@ -251,6 +253,21 @@ func (a *App) own(file string, side int) (p *picture, bad bool) {
 		return shrink(img, image.Pt(side, side*3/4), false), nil
 	})
 	return p, a.local.bad(name)
+}
+
+// ownPicture fills a rectangle with one of the user's pictures. It is plain
+// while that is loading, and has a symbol if the picture cannot be shown.
+func (a *App) ownPicture(gtx layout.Context, file string, size image.Point) {
+	fill(gtx, hollow, image.Rectangle{Max: size})
+	p, bad := a.own(file, tileSide)
+	switch {
+	case bad:
+		side := gtx.Dp(20)
+		defer op.Offset(size.Sub(image.Pt(side, side)).Div(2)).Push(gtx.Ops).Pop()
+		iconPicture.layout(20, mist)(gtx)
+	case p != nil:
+		coverAt(gtx, p.img, size, 0.5)
+	}
 }
 
 const maxOwnBytes = 32 << 20

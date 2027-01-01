@@ -335,7 +335,18 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		if s.PanelPicture == "own" {
 			setting(lang.T("My picture"), lang.T("PNG, JPEG, WebP or GIF."), func(gtx layout.Context) layout.Dimensions {
-				return t.button(gtx, &p.choose, stone, &iconPicture, lang.T("Choose"))
+				button := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &p.choose, stone, &iconPicture, lang.T("Choose"))
+				})
+				if s.Picture == "" {
+					return row(gtx, button)
+				}
+				return row(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					size := image.Pt(gtx.Dp(56), gtx.Dp(42))
+					defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
+					a.ownPicture(gtx, s.Picture, size)
+					return layout.Dimensions{Size: size}
+				}), gap(8), button)
 			})
 		}
 		setting(lang.T("GIFs"), lang.T("They pause while another window is in front."), check(&p.gifs, !s.Frozen, lang.T("Play them")))
