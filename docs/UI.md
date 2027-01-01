@@ -50,6 +50,8 @@ Instances are read again when the window regains focus, so files changed elsewhe
 
 `App.arrange` divides the window into navigation and page, and `App.besides` takes the room for the panel (the "side bar" in Settings) from the page. The panel is a card below the tabs that is only as tall as its content, so it never becomes an empty column. Without a selection there is no panel and the page gets the whole width. When the user turns it off (`panel` is `hidden`), Play appears on the picture of the instance (`corner`) and everything else stays on the right-click. Layout is changed in Settings only, so no control for it gets in the way elsewhere. Beyond 1920 dp the content stays in the middle of the window. While a message is shown, the page ends above it, so it covers nothing. Pages only see the space they are given, so none of them knows which side the panel is on.
 
+A narrow page stacks rather than crushes. `beside` puts a setting's control below its text when less than 220 dp would be left for the text, `choice` breaks into more rows when its names do not fit, and on the Instances page the search moves to a row of its own below 560 dp.
+
 ### Instances page
 
 `actions` in `library.go` is the single list of what can be done with an instance. The panel and the right-click menu both draw it, and `update` ties the shortcuts to it. The README lists the keys.

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"gioui.org/layout"
+	"gioui.org/text"
 	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/auth"
@@ -295,18 +296,26 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 	p.update(gtx, a)
 	t, s := a.theme, &a.settings
 	var rows []layout.Widget
+	var picture layout.Widget // goes before the name of the next setting
 	setting := func(name, detail string, control layout.Widget) {
+		face := picture
+		picture = nil
 		rows = append(rows, pad(11, 24, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					if detail == "" {
-						return t.strong(17, white, name)(gtx)
+			return beside(gtx, 220, func(gtx layout.Context) layout.Dimensions {
+				head := t.strongs(text.Start, 2, 17, white, name) // a theme's font may need two lines
+				if face != nil {
+					words := head
+					head = func(gtx layout.Context) layout.Dimensions {
+						return row(gtx, layout.Rigid(face), gap(8), layout.Rigid(words))
 					}
-					return column(gtx,
-						layout.Rigid(t.strong(17, white, name)), gap(2),
-						layout.Rigid(t.lines(0, body, regular, mist, detail)))
-				}),
-				gap(24), layout.Rigid(control))
+				}
+				if detail == "" {
+					return head(gtx)
+				}
+				return column(gtx,
+					layout.Rigid(head), gap(2),
+					layout.Rigid(t.lines(0, body, regular, mist, detail)))
+			}, control)
 		}))
 	}
 	check := func(c *clickable, on bool, name string) layout.Widget {
@@ -352,7 +361,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		setting(lang.T("GIFs"), lang.T("They pause while another window is in front."), check(&p.gifs, !s.Frozen, lang.T("Play them")))
 		rows = append(rows, pad(11, 24, func(gtx layout.Context) layout.Dimensions {
 			children := []layout.FlexChild{layout.Rigid(t.strong(17, white, lang.T("What it shows"))), gap(6)}
-			const cols = 3
+			cols := min(max(gtx.Constraints.Max.X/gtx.Dp(180), 1), 3) // so that no name is cut
 			for i := 0; i < len(panelParts); i += cols {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					var cells []layout.FlexChild

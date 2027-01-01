@@ -945,6 +945,18 @@ func TestSnapshotMinimal(t *testing.T) {
 	s.size = image.Pt(1280, 800)
 	settle()
 	s.save(out, "m-side")
+
+	// A narrow window leaves little room beside a control.
+	s.size = image.Pt(960, 620)
+	s.click("Settings")
+	a.prefs.section.index = sectionPanel
+	settle()
+	s.save(out, "m-narrow-settings")
+	s.click("Instances")
+	s.click("Edit")
+	s.waitFor("versions", func() bool { return len(a.form.shown) > 0 })
+	settle()
+	s.save(out, "m-narrow-form")
 }
 
 func TestSnapshot(t *testing.T) {

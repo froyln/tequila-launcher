@@ -158,6 +158,27 @@ func (t *theme) hint(gtx layout.Context, c *clickable, button image.Point, name 
 	op.Defer(gtx.Ops, m.Stop())
 }
 
+// beside puts a control right of a text. Where less than room would be left
+// for the text, the control goes below it instead. It is laid out only once, as
+// its buttons must be.
+func beside(gtx layout.Context, room unit.Dp, text, control layout.Widget) layout.Dimensions {
+	space := gtx.Dp(24)
+	m := op.Record(gtx.Ops)
+	c := gtx
+	c.Constraints.Min = image.Point{}
+	c.Constraints.Max.X = max(gtx.Constraints.Max.X-space, 0)
+	d := control(c)
+	call := m.Stop()
+	put := func(gtx layout.Context) layout.Dimensions {
+		call.Add(gtx.Ops)
+		return d
+	}
+	if c.Constraints.Max.X-d.Size.X < gtx.Dp(room) {
+		return column(gtx, layout.Rigid(text), gap(8), layout.Rigid(put))
+	}
+	return row(gtx, layout.Flexed(1, text), gap(24), layout.Rigid(put))
+}
+
 // choice is a row of options of which exactly one is selected.
 type choice struct {
 	index  int
@@ -181,21 +202,20 @@ func (c *choice) update(gtx layout.Context, n int) bool {
 
 func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Dimensions {
 	tight := gtx.Constraints.Max.X < gtx.Dp(700)
-	children := make([]layout.FlexChild, len(names))
-	var x int
-	var chosen image.Rectangle // drawn last, as only then the height is known
+	if len(c.clicks) != len(names) {
+		// A setting that has only just appeared was not updated yet.
+		c.clicks = make([]clickable, len(names))
+	}
+	calls := make([]op.CallOp, len(names))
+	spots := make([]image.Rectangle, len(names))
+	var at, size image.Point
+	var tall int // of the row being filled
 	for i, name := range names {
-		children[i] = layout.Rigid(func(gtx layout.Context) (d layout.Dimensions) {
+		each := func(gtx layout.Context) layout.Dimensions {
 			fg := mist
 			if i == c.index || c.clicks[i].Hovered() {
 				fg = white
 			}
-			defer func() {
-				if i == c.index {
-					chosen = image.Rect(x, 0, x+d.Size.X, 0)
-				}
-				x += d.Size.X
-			}()
 			return c.clicks[i].block(gtx, name, color.NRGBA{}, 7, 12, func(gtx layout.Context) layout.Dimensions {
 				semantic.SelectedOp(i == c.index).Add(gtx.Ops)
 				if c.dots == nil {
@@ -211,16 +231,30 @@ func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Di
 				}
 				return row(gtx, dot, gap(7), layout.Rigid(t.strong(label, fg, name)))
 			})
-		})
+		}
+		m := op.Record(gtx.Ops)
+		one := gtx
+		one.Constraints.Min = image.Point{}
+		d := each(one)
+		calls[i] = m.Stop()
+		if at.X > 0 && at.X+d.Size.X > gtx.Constraints.Max.X { // the names break into more rows
+			at = image.Pt(0, at.Y+tall)
+			tall = 0
+		}
+		spots[i] = image.Rectangle{Min: at, Max: at.Add(d.Size)}
+		at.X, tall = at.X+d.Size.X, max(tall, d.Size.Y)
+		size = image.Pt(max(size.X, at.X), at.Y+tall)
 	}
-	m := op.Record(gtx.Ops)
-	d := layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
-	call := m.Stop()
-	sheet(gtx, pebble, image.Rectangle{Max: d.Size})
-	chosen.Max.Y = d.Size.Y
-	sheet(gtx, stone, chosen)
-	call.Add(gtx.Ops)
-	return d
+	sheet(gtx, pebble, image.Rectangle{Max: size})
+	if c.index >= 0 && c.index < len(spots) {
+		sheet(gtx, stone, spots[c.index])
+	}
+	for i, call := range calls {
+		off := op.Offset(spots[i].Min).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		off.Pop()
+	}
+	return layout.Dimensions{Size: size}
 }
 
 // column shows the names below each other, like the navigation at a side.

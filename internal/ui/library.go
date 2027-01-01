@@ -561,27 +561,30 @@ func (l *library) packButton(gtx layout.Context, a *App, j *job) layout.Dimensio
 
 func (l *library) toolbar(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
-	return row(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &l.create, gold, &iconPlus, lang.T("New instance"))
-		}),
-		gap(12),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return t.input(gtx, &l.search, &iconSearch, lang.T("Search instances"))
-		}),
-		gap(8),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return t.menuButton(gtx, &l.sortBy, lang.T("Sort"), lang.T(orderNames[l.order(a)]))
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			j := a.installing()
-			if j == nil {
-				return layout.Dimensions{}
-			}
-			return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
-		}),
-		gap(12),
-	)
+	create := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return t.button(gtx, &l.create, gold, &iconPlus, lang.T("New instance"))
+	})
+	search := layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return t.input(gtx, &l.search, &iconSearch, lang.T("Search instances"))
+	})
+	order := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return t.menuButton(gtx, &l.sortBy, lang.T("Sort"), lang.T(orderNames[l.order(a)]))
+	})
+	pack := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		j := a.installing()
+		if j == nil {
+			return layout.Dimensions{}
+		}
+		return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
+	})
+	if gtx.Constraints.Max.X < gtx.Dp(560) { // the search gets a row of its own
+		return column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row(gtx, create, gap(8), order) }),
+			gap(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row(gtx, search, pack, gap(12)) }),
+		)
+	}
+	return row(gtx, create, gap(12), search, gap(8), order, pack, gap(12))
 }
 
 // tileWidth is the least width of an instance in the grid.
