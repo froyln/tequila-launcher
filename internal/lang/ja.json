@@ -914,5 +914,13 @@
 	"the theme is too large": "テーマが大きすぎます",
 	"the list of themes cannot be read": "テーマの一覧を読み込めません",
 	"Minimize": "最小化",
-	"Maximize": "最大化"
+	"Maximize": "最大化",
+	"Select %s": "%s を選択",
+	"Select all": "すべて選択",
+	"Select nothing": "選択を解除",
+	"%s selected": "%s 件を選択中",
+	"Turn on": "オンにする",
+	"Update (%s)": "更新（%s）",
+	"Keep them on": "オンのまま",
+	"%s, as %s cannot do without them.": "%s。%s に必要なためです。"
 }

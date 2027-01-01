@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -667,4 +668,136 @@ func TestLiteLoader(t *testing.T) {
 	}
 	s.click("Create instance")
 	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 && a.library.items[0].Loader == core.LiteLoader })
+}
+
+// TestSeveralMods selects some of what is installed and changes it at once.
+func TestSeveralMods(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.sites = []content.Source{fakeSite{}}
+	var got []string
+	a.getMods = func(_ context.Context, _ core.Dir, _ content.Source, _ core.Instance, wants []mods.Want, _ *mods.Job) ([]mods.Item, error) {
+		for _, w := range wants {
+			got = append(got, w.Project.ID)
+		}
+		return nil, nil
+	}
+	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []mods.Item
+	for i, name := range []string{"Sodium", "Iris Shaders", "Lithium", "Mod Menu"} {
+		id := strings.ToLower(strings.Fields(name)[0])
+		it := mods.Item{Kind: content.Mod, File: id + ".jar", Site: "Test", Project: id, Title: name, Color: 0x4fae58 + uint32(i)*0x301020, Page: "https://example.org/" + id,
+			Version: id + "1", VersionName: id + " 1", Published: time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)}
+		if id == "iris" {
+			it.Needs = []string{"sodium"}
+		}
+		list = append(list, it)
+		if err := core.WriteFile(filepath.Join(a.dir.GameDir(in.ID), "mods", it.File), []byte(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := core.WriteJSON(a.dir.ContentFile(in.ID), list); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	a.openContents(a.library.items[0])
+	s.waitFor("the list", func() bool { return s.has("Use Mod Menu") })
+	off := func() (names string) {
+		for _, it := range a.contents.items {
+			if it.Off {
+				names += it.Project + " "
+			}
+		}
+		return names
+	}
+	picture := func(name string) {
+		if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+			s.waitFor("pictures", func() bool { return a.worlds.loading == 0 && a.toast.slide.at == 0 })
+			s.save(out, name)
+		}
+	}
+	picture("several-none")
+
+	// Iris stays on and needs Sodium.
+	height := func() int { // below the header, as the page may still slide in
+		s.waitFor("the page to rest", func() bool { return a.slide.at == 0 || a.slide.at == 100 })
+		return s.bounds("Select Sodium").Min.Y - s.bounds("Open folder").Min.Y
+	}
+	before := height()
+	s.click("Select Sodium")
+	if at := height(); at != before {
+		t.Errorf("the list moved from %d to %d", before, at)
+	}
+	s.click("Select Lithium")
+	if !s.has("2 selected") {
+		t.Fatal("nothing tells how many are selected")
+	}
+	picture("several-two")
+	s.click("Turn off")
+	if a.modal == nil {
+		t.Fatal("no warning")
+	}
+	picture("several-question")
+	s.click("Keep them on")
+	if s.frame(); off() != "" {
+		t.Fatalf("%s off after all", off())
+	}
+	// Together with Iris there is nothing to ask.
+	s.click("Select Iris Shaders")
+	s.click("Turn off")
+	if a.modal != nil {
+		t.Fatal("warns of a mod that is turned off as well")
+	}
+	s.waitFor("three to be off", func() bool { return len(strings.Fields(off())) == 3 && !strings.Contains(off(), "mod") })
+	picture("several-off")
+	s.click("Turn on")
+	s.waitFor("all to be on", func() bool { return off() == "" })
+
+	// Escape only clears the selection.
+	s.press(key.NameEscape)
+	if a.page != pageContents || len(a.contents.picked()) > 0 {
+		t.Fatal("Escape does not clear the selection")
+	}
+	// Select all takes what the search shows.
+	a.contents.search.SetText("ium")
+	s.frame()
+	s.click("Select all")
+	if n := len(a.contents.picked()); n != 2 {
+		t.Fatalf("selected %d of 2", n)
+	}
+	s.click("Select nothing")
+	a.contents.search.SetText("")
+	s.frame()
+	s.press("A", key.ModShortcut)
+	if n := len(a.contents.picked()); n != 4 {
+		t.Fatalf("Ctrl+A selected %d of 4", n)
+	}
+	s.click("Select nothing")
+
+	s.click("Look for updates")
+	s.waitFor("updates", func() bool { return s.has("Update all (4)") })
+	s.click("Select Lithium")
+	s.click("Select Mod Menu")
+	a.toast = toast{}
+	picture("several-update")
+	s.click("Update (2)")
+	s.waitFor("the update", func() bool { return len(a.jobs) == 0 && len(got) > 0 })
+	if slices.Sort(got); !slices.Equal(got, []string{"lithium", "mod"}) {
+		t.Errorf("updated %v", got)
+	}
+	s.click("Select nothing")
+	if !s.has("Update all (2)") {
+		t.Error("the other updates are forgotten")
+	}
+	// What is removed is no longer updated.
+	s.click("Remove Iris Shaders")
+	s.click("Move to trash")
+	s.waitFor("one update less", func() bool { return s.has("Update all (1)") })
+	if a.toast.bad {
+		t.Error(a.toast.text)
+	}
 }

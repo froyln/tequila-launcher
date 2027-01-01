@@ -914,5 +914,13 @@
 	"the theme is too large": "el tema es demasiado grande",
 	"the list of themes cannot be read": "no se puede leer la lista de temas",
 	"Minimize": "Minimizar",
-	"Maximize": "Maximizar"
+	"Maximize": "Maximizar",
+	"Select %s": "Seleccionar %s",
+	"Select all": "Seleccionar todo",
+	"Select nothing": "No seleccionar nada",
+	"%s selected": "Seleccionados: %s",
+	"Turn on": "Activar",
+	"Update (%s)": "Actualizar (%s)",
+	"Keep them on": "Dejarlos activados",
+	"%s, as %s cannot do without them.": "%s, porque %s los necesita."
 }

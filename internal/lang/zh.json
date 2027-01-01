@@ -914,5 +914,13 @@
 	"the theme is too large": "主题太大",
 	"the list of themes cannot be read": "无法读取主题列表",
 	"Minimize": "最小化",
-	"Maximize": "最大化"
+	"Maximize": "最大化",
+	"Select %s": "选择 %s",
+	"Select all": "全选",
+	"Select nothing": "取消选择",
+	"%s selected": "已选择 %s 个",
+	"Turn on": "启用",
+	"Update (%s)": "更新（%s）",
+	"Keep them on": "保持启用",
+	"%s, as %s cannot do without them.": "%s，因为 %s 依赖它们。"
 }

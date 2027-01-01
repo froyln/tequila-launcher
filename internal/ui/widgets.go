@@ -29,6 +29,7 @@ type clickable struct {
 	sink      glide     // 100 while pressed, then back to 0
 	over      time.Time // since when the mouse is on it, for its hint
 	hushed    bool      // it was pressed, so the hint is not needed
+	calm      bool      // something else answers a click, such as a border
 }
 
 // Clicked reports whether there was a click. Lists can be much longer than what
@@ -54,13 +55,15 @@ func (c *clickable) layout(gtx layout.Context, name string, w layout.Widget) lay
 		m := op.Record(gtx.Ops)
 		d := w(gtx)
 		call := m.Stop()
-		if c.Pressed() {
+		if c.Pressed() && !c.calm {
 			c.sink.from(100)
 		}
 		// The same few pixels for a small button and a large card.
 		small := min(float32(gtx.Dp(7))/float32(max(d.Size.X, 1)), 0.08)
 		scaled(gtx, d.Size, 1-small*c.sink.to(gtx, 0, 13)/100, call)
-		ripple(gtx, d.Size, c.History())
+		if !c.calm {
+			ripple(gtx, d.Size, c.History())
+		}
 		if gtx.Enabled() {
 			defer clip.Rect{Max: d.Size}.Push(gtx.Ops).Pop()
 			pointer.CursorPointer.Add(gtx.Ops)

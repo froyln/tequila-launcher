@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"slices"
 	"strings"
 
 	"gioui.org/io/key"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget"
@@ -33,6 +35,8 @@ type contents struct {
 	finds  map[string]*clickable // by the name of a mod that is missing
 
 	back, add, folder, check, all, get clickable
+	every, none, turnOn, turnOff       clickable // for the selected ones
+	high                               int       // of the line with the search, which they stand in for
 
 	missing  []mods.Missing // from the modpack
 	problems []mods.Problem
@@ -46,7 +50,10 @@ type contents struct {
 	updates  map[string][]mods.Want // by site
 }
 
-type contentRow struct{ on, page, update, remove clickable }
+type contentRow struct {
+	on, pick, page, update, remove clickable
+	picked                         bool
+}
 
 // instance returns the one with an ID, or nil if it is gone.
 func (l *library) instance(id string) *instanceItem {
@@ -468,6 +475,81 @@ func (c *contents) row(it mods.Item) *contentRow {
 	return c.rows[name]
 }
 
+// picked returns what is selected.
+func (c *contents) picked() (list []mods.Item) {
+	for _, it := range c.shown() {
+		if c.row(it).picked {
+			list = append(list, it)
+		}
+	}
+	return list
+}
+
+func (c *contents) unpick() {
+	for _, r := range c.rows {
+		r.picked = false
+	}
+}
+
+// wants returns the updates from a site for what is selected, or for
+// everything if nothing is. What was removed since then does not come back.
+func (c *contents) wants(site string, picked []mods.Item) (list []mods.Want) {
+	if len(picked) == 0 {
+		picked = c.items
+	}
+	for _, w := range c.updates[site] {
+		if slices.ContainsFunc(picked, func(i mods.Item) bool { return i.Site == site && w.For(i) }) {
+			list = append(list, w)
+		}
+	}
+	return list
+}
+
+// turnAll switches items on or off. It asks first if others that stay on need
+// them.
+func (c *contents) turnAll(a *App, it *instanceItem, list []mods.Item, on bool) {
+	do := func() {
+		a.change(it, func() (err error) {
+			for _, m := range list { // one that fails does not stop the others
+				err = cmp.Or(err, mods.Turn(a.dir, it.ID, m, on))
+			}
+			return err
+		})
+	}
+	var off, by, worlds []string
+	for _, m := range list {
+		if on || m.Off {
+			continue
+		}
+		off = append(off, m.Name())
+		rest := slices.DeleteFunc(slices.Clone(c.items), func(o mods.Item) bool {
+			return slices.ContainsFunc(list, func(l mods.Item) bool { return c.row(l) == c.row(o) })
+		})
+		needed := m.NeededBy(rest)
+		for _, name := range needed {
+			if !slices.Contains(by, name) {
+				by = append(by, name)
+			}
+		}
+		if len(needed) > 0 && m.World != "" && !slices.Contains(worlds, m.WorldName) {
+			worlds = append(worlds, m.WorldName)
+		}
+	}
+	if len(by) == 0 {
+		do()
+		return
+	}
+	effect := lang.T("The game will probably not start")
+	if len(worlds) > 0 {
+		effect = lang.T("%s may not work", listed(worlds))
+	}
+	detail, keep := lang.T("%s, as %s cannot do without it.", effect, listed(by)), lang.T("Keep it on")
+	if len(off) > 1 {
+		detail, keep = lang.T("%s, as %s cannot do without them.", effect, listed(by)), lang.T("Keep them on")
+	}
+	a.offer(lang.T("Turn off %s?", listed(off)), detail, keep, nil, lang.T("Turn off"), do)
+}
+
 func (c *contents) lookForUpdates(a *App, it *instanceItem) {
 	c.checking = true
 	id, in, sources := c.id, it.Instance, a.sources()
@@ -496,7 +578,13 @@ func (c *contents) lookForUpdates(a *App, it *instanceItem) {
 }
 
 func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
-	if c.back.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
+	picked := c.picked()
+	escape := pressed(gtx, key.NameEscape) != ""
+	if c.none.Clicked(gtx) || escape && len(picked) > 0 {
+		c.unpick()
+		picked, escape = nil, false
+	}
+	if c.back.Clicked(gtx) || escape {
 		a.goTo(pageLibrary)
 		gtx.Execute(op.InvalidateCmd{})
 		return
@@ -552,24 +640,38 @@ func (c *contents) update(gtx layout.Context, a *App, it *instanceItem) {
 	}
 	if c.all.Clicked(gtx) {
 		for _, src := range a.sources() {
-			if wants := c.updates[src.Name()]; len(wants) > 0 {
-				a.install(it, src, jobKey(it.ID, src.Name(), "updates"), wants, func() { c.updated(it.ID, src.Name(), nil) })
+			if wants := c.wants(src.Name(), picked); len(wants) > 0 {
+				a.install(it, src, jobKey(it.ID, src.Name(), "updates"), wants, func() {
+					if len(picked) == 0 {
+						c.updated(it.ID, src.Name(), nil)
+					}
+					for _, m := range picked {
+						if m.Site == src.Name() {
+							c.updated(it.ID, m.Site, &m)
+						}
+					}
+				})
 			}
+		}
+	}
+	if c.turnOn.Clicked(gtx) {
+		c.turnAll(a, it, picked, true)
+	}
+	if c.turnOff.Clicked(gtx) {
+		c.turnAll(a, it, picked, false)
+	}
+	if c.every.Clicked(gtx) || chord(gtx, "A") {
+		for _, m := range c.shown() {
+			c.row(m).picked = true
 		}
 	}
 	for _, m := range c.shown() {
 		r := c.row(m)
 		if r.on.Clicked(gtx) {
-			if by := m.NeededBy(c.items); !m.Off && len(by) > 0 {
-				effect := lang.T("The game will probably not start")
-				if m.World != "" {
-					effect = lang.T("%s may not work", m.WorldName)
-				}
-				a.offer(lang.T("Turn off %s?", m.Name()), lang.T("%s, as %s cannot do without it.", effect, listed(by)), lang.T("Keep it on"), nil,
-					lang.T("Turn off"), func() { a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, false) }) })
-				continue
-			}
-			a.change(it, func() error { return mods.Turn(a.dir, it.ID, m, m.Off) })
+			c.turnAll(a, it, []mods.Item{m}, m.Off)
+		}
+		if r.pick.Clicked(gtx) {
+			r.picked = !r.picked
 		}
 		if r.page.Clicked(gtx) && m.Page != "" {
 			a.open(m.Page)
@@ -668,17 +770,31 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return row(gtx,
+				if picked := c.picked(); len(picked) > 0 {
+					gtx.Constraints.Min.Y = c.high // so that the list stays where it is
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.pickedBar(gtx, a, it, picked) })
+				}
+				d := row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.kind.layout(gtx, t, names...) }), gap(8),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return t.input(gtx, &c.search, &iconSearch, lang.T("Search %s", what))
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if len(c.shown()) < 2 {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return t.iconButtonAt(gtx, &c.every, &iconAll, lang.T("Select all"), layout.SE)
+						})
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if c.updatable() {
-							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.updateButton(gtx, a, it) })
+							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.updateButton(gtx, a, it, nil) })
 						}
 						return layout.Dimensions{}
 					}))
+				c.high = d.Size.Y
+				return d
 			}), gap(12),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				list := c.shown()
@@ -741,17 +857,58 @@ func (c *contents) packLine(gtx layout.Context, a *App, it *instanceItem) layout
 	}))
 }
 
-func (c *contents) updateButton(gtx layout.Context, a *App, it *instanceItem) layout.Dimensions {
-	t, n := a.theme, 0
+// pickedBar stands in for the search while something is selected, and has what
+// can be done with all of it.
+func (c *contents) pickedBar(gtx layout.Context, a *App, it *instanceItem, picked []mods.Item) layout.Dimensions {
+	t := a.theme
+	turn := func(cl *clickable, off bool, name string) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !slices.ContainsFunc(picked, func(m mods.Item) bool { return m.Off == off }) {
+				gtx = gtx.Disabled()
+			}
+			return t.button(gtx, cl, stone, nil, name)
+		})
+	}
+	return row(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return t.iconButtonAt(gtx, &c.none, &iconClose, lang.T("Select nothing"), layout.SW)
+		}), gap(12),
+		layout.Flexed(1, t.strong(label, white, lang.T("%s selected", fmt.Sprint(len(picked))))), gap(8),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if len(picked) == len(c.shown()) {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return t.iconButtonAt(gtx, &c.every, &iconAll, lang.T("Select all"), layout.SE)
+			})
+		}),
+		turn(&c.turnOn, true, lang.T("Turn on")), gap(8),
+		turn(&c.turnOff, false, lang.T("Turn off")),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !c.updatable() {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.updateButton(gtx, a, it, picked) })
+		}))
+}
+
+// updateButton updates what is selected, or everything if nothing is.
+func (c *contents) updateButton(gtx layout.Context, a *App, it *instanceItem, picked []mods.Item) layout.Dimensions {
+	t, n, known := a.theme, 0, 0
 	for site, list := range c.updates {
 		if text, busy := a.progress(gtx, jobKey(it.ID, site, "updates"), lang.T("Updating")); busy {
 			return t.button(gtx.Disabled(), &c.all, stone, nil, text)
 		}
-		n += len(list)
+		known += len(list)
+		n += len(c.wants(site, picked))
 	}
 	switch {
 	case c.checking:
 		return t.button(gtx.Disabled(), &c.check, stone, nil, lang.T("Checking"))
+	case n > 0 && len(picked) > 0:
+		return t.button(gtx, &c.all, gold, nil, lang.T("Update (%s)", fmt.Sprint(n)))
+	case known > 0 && len(picked) > 0: // but only for others
+		return t.button(gtx.Disabled(), &c.all, stone, nil, lang.T("Update"))
 	case n > 0:
 		return t.button(gtx, &c.all, gold, nil, lang.T("Update all (%s)", fmt.Sprint(n)))
 	}
@@ -779,24 +936,40 @@ func (c *contents) line(gtx layout.Context, a *App, m mods.Item) layout.Dimensio
 	if m.Off {
 		detail += lang.T(", off")
 	}
-	texts := []layout.FlexChild{layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail))}
+	about := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		r.pick.calm = true // the row gets a border
+		return r.pick.layout(gtx, lang.T("Select %s", m.Name()), func(gtx layout.Context) layout.Dimensions {
+			semantic.SelectedOp(r.picked).Add(gtx.Ops)
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X // all of the row, not only the words
+			return row(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return projectIcon(gtx, a, m.Icon, m.Color, gtx.Dp(36))
+				}), gap(12),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return column(gtx, layout.Rigid(t.strong(label, fg, m.Name())), layout.Rigid(t.text(small, regular, mist, detail)))
+				}))
+		})
+	})}
 	for _, p := range c.problems {
 		if concerns(p, m) {
-			texts = append(texts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.problem(gtx, t, p) }))
+			about = append(about, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: 48}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.problem(gtx, t, p) })
+			}))
 		}
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return flat(gtx, obsidian)
+		d := flat(gtx, obsidian)
+		if r.picked {
+			frame(gtx, gold, image.Rectangle{Max: d.Size})
+		}
+		return d
 	}, pad(9, 12, func(gtx layout.Context) layout.Dimensions {
 		return row(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.tick(gtx, &r.on, !m.Off, lang.T("Use %s", m.Name()))
 			}), gap(10),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return projectIcon(gtx, a, m.Icon, m.Color, gtx.Dp(36))
-			}), gap(12),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return column(gtx, texts...)
+				return column(gtx, about...)
 			}), gap(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if text, busy := a.progress(gtx, c.itemKey(m), lang.T("Updating")); busy {
