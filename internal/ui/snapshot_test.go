@@ -170,6 +170,9 @@ func newScreen(t *testing.T, scale float32) *screen {
 	a.settings.Account, a.settings.AccountID = "Player", "player"
 	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Player", UUID: "player"}, Token: "secret"}, time.Now()
 	a.settings.Downloads = t.TempDir() // not the real one
+	a.loaderGames = func(context.Context, core.Loader) (func(string) bool, error) {
+		return func(string) bool { return true }, nil
+	}
 	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
 		return newFakeGame(), "1.2.3", nil
 	}

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/mods"
+	"github.com/froyln/tequila-launcher/internal/mojang"
 )
 
 // fakeSite has two mods, with two versions each.
@@ -579,6 +582,61 @@ func TestOnlyFor(t *testing.T) {
 	a.discover.fit(a, a.library.items[0])
 	if a.discover.loader != "forge" {
 		t.Errorf("looks for mods of %q", a.discover.loader)
+	}
+}
+
+// TestMadeFor offers only the versions of the game that a loader is made for.
+func TestMadeFor(t *testing.T) {
+	list := `{"latest":{"release":"1.21.1"},"versions":[{"id":"1.21.1","type":"release"},{"id":"1.20.1","type":"release"},{"id":"1.8.9","type":"release"},{"id":"1.7.10","type":"release"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, list) }))
+	t.Cleanup(server.Close)
+	real := mojang.ManifestURL
+	t.Cleanup(func() { mojang.ManifestURL = real })
+	mojang.ManifestURL = server.URL
+	s := newScreen(t, 1)
+	a := s.app
+	var broken error
+	a.loaderGames = func(_ context.Context, l core.Loader) (func(string) bool, error) {
+		return func(game string) bool { return l == core.Quilt || game == "1.20.1" || game == "1.8.9" }, broken
+	}
+	a.settings.Loader = core.Forge
+	openForm(a, nil)
+	s.waitFor("a version for Forge", func() bool { return a.form.version == "1.20.1" && s.has("1.8.9") })
+	if s.has("1.21.1") || s.has("1.7.10") {
+		t.Error("offers versions without Forge")
+	}
+	if a.unsaved() {
+		t.Error("counts as changed by the user")
+	}
+	s.click("Mod loader: Forge")
+	s.click("Quilt")
+	s.waitFor("all versions", func() bool { return s.has("1.21.1") && s.has("1.7.10") })
+	if a.form.version != "1.20.1" {
+		t.Errorf("went to %q though Quilt has the other", a.form.version)
+	}
+
+	// An instance keeps what it has until the user chooses something else.
+	old := core.Instance{ID: "old", Name: "Old", GameVersion: "1.7.10", Loader: core.Forge, LoaderVersion: "1", MemoryMB: 4096}
+	openForm(a, &old)
+	s.waitFor("the versions", func() bool { return a.form.has != nil && s.has("1.20.1") })
+	if a.form.version != "1.7.10" || a.form.number != "1" || !s.has("1.7.10") || s.has("1.21.1") {
+		t.Errorf("an old instance shows %q", a.form.version)
+	}
+
+	broken = errors.New("no network")
+	openForm(a, nil)
+	s.waitFor("the error", func() bool { return s.has("The version list did not load") })
+	broken = nil
+	s.click("Try again")
+	s.waitFor("the versions", func() bool { return a.form.version == "1.20.1" && s.has("1.8.9") })
+
+	a.goTo(pageDiscover)
+	s.waitFor("the page", func() bool { return len(a.discover.games) == 4 })
+	a.discover.loader = string(core.Forge)
+	a.discover.pickVersion(a)
+	s.waitFor("the menu", func() bool { return s.has("1.20.1") })
+	if s.has("1.21.1") || s.has("1.7.10") {
+		t.Error("Discover offers versions without Forge")
 	}
 }
 

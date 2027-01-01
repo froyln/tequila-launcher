@@ -357,6 +357,30 @@ func TestOffered(t *testing.T) {
 		}
 		t.Logf("%s: %d versions from %s to %s, best %s", l, len(list), list[0], list[len(list)-1], best)
 	}
+	for l, games := range map[core.Loader][2][]string{ // with and without
+		core.Vanilla:      {{"1.21.1", "b1.7.3"}, nil},
+		core.Fabric:       {{"1.21.1", "1.14", "24w33a"}, {"1.13.2", "1.8.9"}},
+		core.Quilt:        {{"1.21.1", "1.14.4"}, {"1.14.3", "1.12.2"}},
+		core.LegacyFabric: {{"1.12.2", "1.8.9"}, {"1.12.1", "1.21.1"}},
+		core.Ornithe:      {{"1.12.2", "b1.7.3"}, {"1.21.1", "1.15"}},
+		core.NeoForge:     {{"26.4", "1.21", "1.21.1", "1.20.1"}, {"1.20", "1.19.2", "1.12.2", "b1.7.3"}},
+		core.Forge:        {{"1.21.1", "1.12.2", "1.7.10", "1.5.2"}, {"1.17", "1.20.5", "1.5.1", "1.2.5", "b1.7.3"}},
+		core.Babric:       {{"b1.7.3"}, {"1.21.1"}},
+		core.Cleanroom:    {{"1.12.2"}, {"1.12.1"}},
+	} {
+		has, err := Games(t.Context(), l)
+		if err != nil {
+			t.Errorf("%s: %v", l, err)
+			continue
+		}
+		for i, list := range games {
+			for _, game := range list {
+				if has(game) != (i == 0) {
+					t.Errorf("%s for %s: %v", l, game, i != 0)
+				}
+			}
+		}
+	}
 	if _, v, err := LoaderVersions(t.Context(), core.LegacyFabric, "1.21.1"); err == nil {
 		t.Errorf("there is %s for a version without Legacy Fabric", v)
 	}

@@ -98,6 +98,8 @@ type App struct {
 	getMods        func(context.Context, core.Dir, content.Source, core.Instance, []mods.Want, *mods.Job) ([]mods.Item, error)
 	sites          []content.Source // instead of the real ones, for tests
 	loaderVersions func(context.Context, core.Loader, string) ([]string, string, error)
+	loaderGames    func(context.Context, core.Loader) (func(game string) bool, error)
+	games          map[core.Loader]func(game string) bool // what loaderGames gave, see gamesFor
 	startGame      func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
 
 	latest  func(context.Context) string // only in the real window, as it asks GitHub
@@ -137,7 +139,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
 	th.async = a.async
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}

@@ -59,6 +59,8 @@ type instanceForm struct {
 	err      error
 	shown    []*versionItem // versions matching the filter
 	version  string
+	has      func(game string) bool // whether the loader is made for it, nil until that is known
+	hasErr   error
 
 	before         string // state when nothing was changed yet
 	focused        bool
@@ -131,9 +133,71 @@ func (f *instanceForm) world() world { return world{scene.All[f.scene].ID, f.see
 
 func (f *instanceForm) load() {
 	f.err = nil
+	clear(f.app.games) // there may be new ones
+	f.findGames()
 	f.app.gameVersions(func(m mojang.Manifest, err error) {
 		if f.err = err; err == nil {
 			f.setManifest(m)
+		}
+	})
+}
+
+// findGames finds out which versions of Minecraft the loader is made for.
+func (f *instanceForm) findGames() {
+	l := f.loader
+	f.has, f.hasErr = nil, nil
+	f.app.gamesFor(l, func(has func(string) bool, err error) {
+		if f.loader != l {
+			return // the user has gone on
+		}
+		f.has, f.hasErr = has, err
+		f.settle()
+	})
+}
+
+// settle leaves a version that the loader is not made for, and shows the others.
+func (f *instanceForm) settle() {
+	if f.has != nil && f.version != "" && !f.kept() && !f.has(f.version) {
+		fits := func(v mojang.Version) bool { return f.has(v.ID) }
+		i := slices.IndexFunc(f.manifest.Versions, func(v mojang.Version) bool { return v.Type == mojang.Release && fits(v) })
+		if i < 0 {
+			i = slices.IndexFunc(f.manifest.Versions, fits)
+		}
+		if i >= 0 {
+			same := f.state() == f.before
+			f.choose(f.loader, f.manifest.Versions[i].ID)
+			if same { // it was not the user who chose it
+				f.before = f.state()
+			}
+		}
+	}
+	f.refilter()
+	f.reveal()
+}
+
+// kept reports whether the instance still runs on what it did before.
+func (f *instanceForm) kept() bool {
+	return f.old != nil && f.loader == f.old.Loader && f.version == f.old.GameVersion
+}
+
+// gamesFor tells which versions of Minecraft a loader is made for. That is at
+// once if it is known already.
+func (a *App) gamesFor(l core.Loader, got func(has func(game string) bool, err error)) {
+	if has := a.games[l]; has != nil {
+		got(has, nil)
+		return
+	}
+	if !launch.Asks(l) {
+		got(func(game string) bool { return launch.Supports(l, game) == nil }, nil)
+		return
+	}
+	a.async(func() func() {
+		has, err := a.loaderGames(context.Background(), l)
+		return func() {
+			if err == nil {
+				a.games[l] = has
+			}
+			got(has, err)
 		}
 	})
 }
@@ -175,13 +239,12 @@ func (f *instanceForm) setManifest(m mojang.Manifest) {
 			f.before = f.state()
 		}
 	}
-	f.refilter()
-	f.reveal()
+	f.settle()
 }
 
 // reveal brings the chosen version into view.
 func (f *instanceForm) reveal() {
-	if i := slices.IndexFunc(f.shown, func(v *versionItem) bool { return v.ID == f.version }); i > 0 {
+	if i := slices.IndexFunc(f.shown, func(v *versionItem) bool { return v.ID == f.version }); i >= 0 {
 		f.list.ScrollTo(i)
 	}
 }
@@ -190,6 +253,9 @@ func (f *instanceForm) refilter() {
 	text := strings.ToLower(strings.TrimSpace(f.filter.Text()))
 	f.shown = f.shown[:0]
 	for _, v := range f.manifest.Versions {
+		if v.ID != f.version && (f.has == nil || !f.has(v.ID)) {
+			continue
+		}
 		if (v.Type == mojang.Release || f.app.settings.Snapshots || v.ID == f.version) && strings.Contains(strings.ToLower(v.ID), text) {
 			f.shown = append(f.shown, &versionItem{Version: v})
 		}
@@ -228,8 +294,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		a.pickFrom(loaderNames(), slices.Index(core.Loaders, f.loader), func(i int) {
 			l := core.Loaders[i]
 			f.choose(l, launch.GameFor(l, f.version))
-			f.refilter()
-			f.reveal()
+			f.findGames()
 		})
 	}
 	if f.pickNum.Clicked(gtx) && !f.asking {
@@ -316,8 +381,8 @@ func (f *instanceForm) choose(l core.Loader, version string) {
 		return
 	}
 	f.loader, f.version, f.number = l, version, ""
-	if o := f.old; o != nil && l == o.Loader && version == o.GameVersion {
-		f.number = o.LoaderVersion
+	if f.kept() {
+		f.number = f.old.LoaderVersion
 	}
 }
 
@@ -353,7 +418,11 @@ func (f *instanceForm) askNumber() {
 	})
 }
 
-func (f *instanceForm) ready() bool { return f.version != "" && !f.saving }
+// ready also waits for the answer whether the version and the loader go
+// together. Without one, such as when offline, the user may go on.
+func (f *instanceForm) ready() bool {
+	return f.version != "" && !f.saving && (f.has != nil || f.hasErr != nil || f.kept())
+}
 
 // instanceName falls back to a description when the user typed no name.
 func (f *instanceForm) instanceName() string {
@@ -544,13 +613,19 @@ func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
 func (f *instanceForm) versions(gtx layout.Context) layout.Dimensions {
 	t := f.app.theme
 	gtx.Constraints.Min = gtx.Constraints.Max
+	err := f.hasErr
+	if len(f.manifest.Versions) == 0 && f.err != nil {
+		err = f.err
+	}
 	switch {
-	case len(f.manifest.Versions) == 0 && f.err != nil:
-		return t.message(gtx, lang.T("The version list did not load"), f.err.Error(), func(gtx layout.Context) layout.Dimensions {
+	case err != nil:
+		return t.message(gtx, lang.T("The version list did not load"), err.Error(), func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &f.retry, stone, nil, lang.T("Try again"))
 		})
 	case len(f.manifest.Versions) == 0:
 		return t.message(gtx, lang.T("Loading versions"), lang.T("Asking Mojang for the current list."), nil)
+	case f.has == nil:
+		return t.message(gtx, lang.T("Loading versions"), lang.T("Asking which ones %s is made for.", f.loader.String()), nil)
 	case len(f.shown) == 0:
 		return t.message(gtx, lang.T("No version matches"), lang.T("Check the number, or turn on snapshots to include test versions."), nil)
 	}

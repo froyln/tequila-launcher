@@ -340,14 +340,7 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 		}
 	}
 	if d.versionMenu.Clicked(gtx) {
-		games := slices.Clone(d.games)
-		a.pickFrom(append([]string{lang.T("Any version")}, games...), slices.Index(games, d.version)+1, func(i int) {
-			d.version = ""
-			if i > 0 {
-				d.version = games[i-1]
-			}
-			d.restart(a)
-		})
+		d.pickVersion(a)
 	}
 	if d.loaderFor.Clicked(gtx) {
 		ids, names := []string{""}, []string{lang.T("Any loader")}
@@ -375,6 +368,32 @@ func (d *discover) updateFilters(gtx layout.Context, a *App) {
 		d.version, d.loader, d.wanted = "", "", nil
 		d.restart(a)
 	}
+}
+
+// pickVersion opens a menu with the versions of Minecraft that the chosen
+// loader is made for.
+func (d *discover) pickVersion(a *App) {
+	loader := core.Vanilla
+	if d.loader != "" && usesLoader(d.kindNow(a)) {
+		loader = core.Loader(d.loader)
+	}
+	chosen := d.loader
+	a.gamesFor(loader, func(has func(string) bool, err error) {
+		if a.page != pageDiscover || a.modal != nil || d.loader != chosen {
+			return // the user has gone on
+		}
+		games := slices.Clone(d.games)
+		if err == nil { // or else all of them are better than none
+			games = slices.DeleteFunc(games, func(g string) bool { return !has(g) })
+		}
+		a.pickFrom(append([]string{lang.T("Any version")}, games...), slices.Index(games, d.version)+1, func(i int) {
+			d.version = ""
+			if i > 0 {
+				d.version = games[i-1]
+			}
+			d.restart(a)
+		})
+	})
 }
 
 // fit sets the filters to what an instance can use, and makes it the one to

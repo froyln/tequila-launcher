@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/web"
@@ -187,13 +188,10 @@ func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []str
 		}
 	case core.NeoForge:
 		artifact, prefix := neoForgeFor(game)
-		var found struct {
-			Versions []string `json:"versions"`
-		}
-		if err := web.JSON(ctx, "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/"+artifact, &found); err != nil {
+		if list, err = neoForges(ctx, artifact); err != nil {
 			return nil, "", err
 		}
-		list = startingWith(found.Versions, prefix)
+		list = startingWith(list, prefix)
 		newestFirst(list)
 	case core.Cleanroom:
 		var found struct {
@@ -208,7 +206,7 @@ func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []str
 			return list, list[0], nil
 		}
 	case core.Forge:
-		if list, err = forges(ctx, game); err != nil {
+		if list, err = forges(ctx, game+"-"); err != nil {
 			return nil, "", err
 		}
 		newestFirst(list)
@@ -233,6 +231,44 @@ func LoaderVersions(ctx context.Context, l core.Loader, game string) (list []str
 	return list, best, nil
 }
 
+// Games asks the site of a loader which versions of Minecraft it is made for.
+func Games(ctx context.Context, l core.Loader) (has func(game string) bool, err error) {
+	switch l {
+	case core.Fabric, core.Quilt, core.LegacyFabric, core.Ornithe:
+		base, _, _ := strings.Cut(metaOf[l], "/versions/")
+		var found []struct {
+			Version string `json:"version"`
+		}
+		if err := web.JSON(ctx, base+"/versions/game", &found); err != nil {
+			return nil, err
+		}
+		games := map[string]bool{}
+		for _, f := range found {
+			games[f.Version] = true
+		}
+		return func(game string) bool { return games[game] }, nil
+	case core.NeoForge:
+		list, err := neoForges(ctx, "neoforge")
+		if err != nil {
+			return nil, err
+		}
+		return func(game string) bool {
+			artifact, prefix := neoForgeFor(game)
+			return artifact == "forge" || len(startingWith(list, prefix)) > 0
+		}, nil
+	case core.Forge:
+		list, err := forges(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		return func(game string) bool {
+			// Those before have no installer.
+			return content.CompareGames(game, "1.5.2") >= 0 && len(startingWith(list, game+"-")) > 0
+		}, nil
+	}
+	return func(game string) bool { return Supports(l, game) == nil }, nil
+}
+
 // firstCleanroom is the first version whose installer describes the whole game.
 const firstCleanroom = "0.7"
 
@@ -246,8 +282,18 @@ func ShortNumber(game, number string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(number, game+"-"), "-"+game)
 }
 
-// forges lists the versions of Forge for one of the game, by their full names.
-func forges(ctx context.Context, game string) ([]string, error) {
+// neoForges lists all versions of NeoForge under one of its two names.
+func neoForges(ctx context.Context, artifact string) ([]string, error) {
+	var found struct {
+		Versions []string `json:"versions"`
+	}
+	err := web.JSON(ctx, "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/"+artifact, &found)
+	return found.Versions, err
+}
+
+// forges lists the versions of Forge whose full names, which start with the
+// version of the game, begin with a text.
+func forges(ctx context.Context, prefix string) ([]string, error) {
 	data, err := web.Get(ctx, forgeMaven+"net/minecraftforge/forge/maven-metadata.xml", 8<<20)
 	if err != nil {
 		return nil, err
@@ -258,7 +304,7 @@ func forges(ctx context.Context, game string) ([]string, error) {
 	if err := xml.Unmarshal(data, &found); err != nil {
 		return nil, err
 	}
-	return startingWith(found.Versions, game+"-"), nil
+	return startingWith(found.Versions, prefix), nil
 }
 
 // fullNumber completes the short versions of Forge and early NeoForge that
@@ -271,7 +317,7 @@ func fullNumber(ctx context.Context, l core.Loader, game, number string) (string
 	case l == core.NeoForge && game == "1.20.1":
 		return full, nil
 	case l == core.Forge:
-		list, err := forges(ctx, game)
+		list, err := forges(ctx, game+"-")
 		if err != nil {
 			return "", err
 		}

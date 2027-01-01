@@ -241,7 +241,7 @@ Rift ended in 2019 and its Maven repository is gone. The jar for 1.13 is still i
 
 LiteLoader, and Forge before 1.13, also load mods from a folder with the version of the game, such as `mods/1.12.2`. `Dir.ModFolders` tells where to look, and the list of mods names such files with that folder. LiteLoader's own mods end in `.litemod`.
 
-**Built.** The user can choose the version of a loader (`LoaderVersions` lists them). An instance without one gets it when it is played first: the one Forge recommends, or else the newest that is not a beta. It is written to `instance.json`, so an instance does not change by itself later. Changing the Minecraft version or the loader clears it.
+**Built.** Only the versions of Minecraft that a loader is made for are offered. Its site is asked for them (`Games`), except where they are fixed in the code. The user can choose the version of a loader (`LoaderVersions` lists them). An instance without one gets it when it is played first: the one Forge recommends, or else the newest that is not a beta. It is written to `instance.json`, so an instance does not change by itself later. Changing the Minecraft version or the loader clears it.
 
 ### Modpacks
 

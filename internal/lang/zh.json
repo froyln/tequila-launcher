@@ -307,6 +307,7 @@
 	"A modpack file": "整合包文件",
 	"Asking Mojang for the current list.": "正在向 Mojang 获取最新列表。",
 	"Asking for versions": "正在获取版本",
+	"Asking which ones %s is made for.": "正在查询 %s 支持哪些版本。",
 	"Check the number, or turn on snapshots to include test versions.": "请检查版本号，或打开快照以包含测试版本。",
 	"Create instance": "创建实例",
 	"Edit instance": "编辑实例",

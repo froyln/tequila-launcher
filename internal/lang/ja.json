@@ -307,6 +307,7 @@
 	"A modpack file": "Mod パックのファイル",
 	"Asking Mojang for the current list.": "Mojang から最新の一覧を取得しています。",
 	"Asking for versions": "バージョンを取得中",
+	"Asking which ones %s is made for.": "%s が対応しているものを確認しています。",
 	"Check the number, or turn on snapshots to include test versions.": "番号を確認するか、スナップショットをオンにしてテスト版を含めてください。",
 	"Create instance": "インスタンスを作成",
 	"Edit instance": "インスタンスを編集",

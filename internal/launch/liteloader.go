@@ -72,6 +72,9 @@ func Supports(l core.Loader, game string) error {
 	return fmt.Errorf(lang.T("%s is only for Minecraft %s and %s. Choose one of them or another mod loader"), l, strings.Join(games[:last], ", "), games[last])
 }
 
+// Asks reports whether only the site of a loader knows its versions of Minecraft.
+func Asks(l core.Loader) bool { return l != core.Vanilla && gamesOf(l) == nil }
+
 // Fixed reports whether a loader has a single version for each of the game.
 func Fixed(l core.Loader) bool { return l == core.LiteLoader || l == core.Rift }
 
