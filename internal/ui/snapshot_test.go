@@ -967,6 +967,7 @@ func TestSnapshot(t *testing.T) {
 		return err == nil
 	})
 	a.form.seed, a.form.scene = 1, 2
+	a.form.before = a.form.state()
 	settle()
 	s.save(out, "2-create")
 	s.click("Cancel")

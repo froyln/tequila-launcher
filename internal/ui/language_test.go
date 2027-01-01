@@ -27,6 +27,7 @@ func TestLanguage(t *testing.T) {
 	s.click("Cargador de mods: Ninguno")
 	s.click("Fabric")
 	s.click("Cancelar")
+	s.click("Salir") // as the loader was changed
 	s.click("Ajustes")
 	s.click("Idioma: Español")
 	s.click("English")

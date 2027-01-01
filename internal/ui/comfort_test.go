@@ -1,0 +1,67 @@
+package ui
+
+import (
+	"testing"
+
+	"gioui.org/io/key"
+
+	"github.com/froyln/tequila-launcher/internal/core"
+)
+
+// TestUnsaved leaves the form in every way there is.
+func TestUnsaved(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	s.click("Beans")
+	s.click("Edit")
+	s.press(key.NameEscape)
+	if a.modal != nil || a.page != pageLibrary {
+		t.Fatal("asks although nothing was changed")
+	}
+	quits := 0
+	a.quit = func() {
+		if a.mayClose() {
+			quits++
+		}
+	}
+	ways := map[string]func(){
+		"Escape":  func() { s.press(key.NameEscape) },
+		"Cancel":  func() { s.click("Cancel") },
+		"a tab":   func() { s.click("Skins") },
+		"closing": func() { a.mayClose(); s.frame() },
+	}
+	for name, leave := range ways {
+		a.goTo(pageLibrary)
+		openForm(a, &a.library.items[0].Instance)
+		s.frame()
+		s.click("More memory")
+		leave()
+		if a.modal == nil || a.page != pageForm {
+			t.Fatalf("%s loses changes without a question", name)
+		}
+		s.click("Keep editing")
+		if a.modal != nil || a.page != pageForm || a.form.mb != 4096+memoryStep {
+			t.Fatalf("%s: the changes are gone", name)
+		}
+		leave()
+		s.click("Leave")
+		if a.modal != nil || a.page == pageForm {
+			t.Fatalf("%s: still on the form", name)
+		}
+	}
+	if quits != 1 || a.library.items[0].MemoryMB != 4096 {
+		t.Errorf("closed %d times, memory %d", quits, a.library.items[0].MemoryMB)
+	}
+
+	// The version that a new instance starts with is no change by the user.
+	openForm(a, nil)
+	s.waitFor("versions or an error", func() bool { return a.form.version != "" || a.form.err != nil })
+	if a.unsaved() {
+		t.Error("a new form counts as changed")
+	}
+}

@@ -87,9 +87,11 @@ func (u *tuning) update(gtx layout.Context, f *instanceForm) {
 		f.app.pickJava(func(path string) { u.java.SetText(path) })
 	}
 	if u.repair.Clicked(gtx) && f.old != nil {
-		if it := f.app.library.instance(f.old.ID); it != nil && f.app.repair(it) {
-			f.app.goTo(pageLibrary)
-		}
+		f.app.leave(func() {
+			if it := f.app.library.instance(f.old.ID); it != nil && f.app.repair(it) {
+				f.app.goTo(pageLibrary)
+			}
+		})
 	}
 }
 

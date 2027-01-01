@@ -268,6 +268,13 @@ func sayOpen() error {
 // mayClose reports whether the window can close, or asks if something is still
 // being downloaded, installed or copied. Games go on by themselves.
 func (a *App) mayClose() bool {
+	if a.unsaved() {
+		a.leave(func() {
+			a.goTo(pageLibrary)
+			a.quit() // which may ask about downloads
+		})
+		return false
+	}
 	var preparing []*run
 	for _, r := range a.runs {
 		if !r.over && r.game == nil {
@@ -771,7 +778,7 @@ var tabs = [pageCount]struct {
 func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, active bool) {
 	c = &a.tabs[i]
 	if c.Clicked(gtx) {
-		a.goTo(page(i))
+		a.leave(func() { a.goTo(page(i)) })
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	at := a.page

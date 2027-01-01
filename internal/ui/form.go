@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"math/rand/v2"
 	"path/filepath"
@@ -59,6 +60,7 @@ type instanceForm struct {
 	shown    []*versionItem // versions matching the filter
 	version  string
 
+	before         string // state when nothing was changed yet
 	focused        bool
 	saving         bool
 	cancel, submit clickable
@@ -97,9 +99,32 @@ func openForm(a *App, old *core.Instance) {
 		f.scene = max(slices.IndexFunc(scene.All, func(s scene.Scene) bool { return s.ID == w.scene }), 0)
 	}
 	f.tuning.set(old)
+	f.before = f.state()
 	f.load()
 	a.goTo(pageForm)
 	a.form = f
+}
+
+// state is everything the user can change, to tell whether they did.
+func (f *instanceForm) state() string {
+	u := &f.tuning
+	return fmt.Sprintf("%q", []any{f.name.Text(), f.group.Text(), f.version, f.loader, f.number, f.mb, f.scene, f.seed, f.picture,
+		u.java.Text(), u.options.Text(), u.window.index, u.width.Text(), u.height.Text()})
+}
+
+// unsaved reports whether leaving the page would lose something.
+func (a *App) unsaved() bool {
+	f := a.form
+	return a.page == pageForm && f != nil && !f.saving && f.state() != f.before
+}
+
+// leave does something that ends the form, after asking if that loses changes.
+func (a *App) leave(do func()) {
+	if !a.unsaved() {
+		do()
+		return
+	}
+	a.ask(lang.T("Leave without saving?"), lang.T("What you changed here is lost."), lang.T("Keep editing"), lang.T("Leave"), do)
 }
 
 func (f *instanceForm) world() world { return world{scene.All[f.scene].ID, f.seed} }
@@ -144,7 +169,11 @@ func (a *App) gameVersions(got func(mojang.Manifest, error)) {
 func (f *instanceForm) setManifest(m mojang.Manifest) {
 	f.manifest = m
 	if f.version == "" {
+		same := f.state() == f.before
 		f.version = launch.GameFor(f.loader, m.Latest.Release)
+		if same { // it was not the user who chose it
+			f.before = f.state()
+		}
 	}
 	f.refilter()
 	f.reveal()
@@ -225,9 +254,9 @@ func (f *instanceForm) update(gtx layout.Context) {
 	if f.fromPack.Clicked(gtx) {
 		a.pickFrom([]string{lang.T("A modpack file"), lang.T("Prism, MultiMC or Modrinth App")}, -1, func(i int) {
 			if i == 0 {
-				a.pickPack()
+				a.leave(a.pickPack)
 			} else {
-				a.openImport()
+				a.leave(a.openImport)
 			}
 		})
 	}
@@ -235,7 +264,7 @@ func (f *instanceForm) update(gtx layout.Context) {
 		a.pickPicture(func(file string) { f.picture = file })
 	}
 	if f.cancel.Clicked(gtx) || pressed(gtx, key.NameEscape) != "" {
-		a.goTo(pageLibrary)
+		a.leave(func() { a.goTo(pageLibrary) })
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if f.submit.Clicked(gtx) && f.ready() {
