@@ -45,11 +45,12 @@ The window goroutine owns all interface state, so views need no locks. Blocking 
 
 Gio only draws when something changes, so an idle launcher uses no CPU.
 
-Three things keep memory low beyond that:
+Four things keep memory low beyond that:
 
 - Two seconds after the last frame, `rest.go` forgets large pictures that are not on screen, or all of those and the shapes of text while another program is in front, and gives unused memory back to the system.
 - The fonts of the system are only searched once there is text that Barlow has no letters for (`letters.go`). Of a font found that way one weight is kept, as those for Chinese and Japanese take about 20 MB each.
-- On Linux, `driver_linux.go` loads only the NVIDIA driver when that is the only graphics card. EGL would otherwise load Mesa and LLVM too.
+- On Linux with Wayland, no graphics driver is loaded at all: `internal/soft` reads the operations that Gio has recorded and draws them into memory that it shares with the system. At rest that memory is given back too, so about 30 MB are left of 90. Gio has no public way to read its operations; `TestLayout` and the tests of what is drawn fail if an update of Gio changes them. The window needs a system that draws title bars, which GNOME does not, so there and on X11 Gio draws with the graphics card.
+- Where the card is used on Linux, `driver_linux.go` loads only the NVIDIA driver when that is the only graphics card. EGL would otherwise load Mesa and LLVM too.
 
 ## Packages
 
@@ -65,6 +66,7 @@ Three things keep memory low beyond that:
 | `internal/ftb` | Built | Feed The Beast modpacks as a source |
 | `internal/crafty` | Built | Skins and capes a player has worn, from crafty.gg |
 | `internal/scene` | Built | Paints the block world that pictures each instance |
+| `internal/soft` | Built for Wayland | Draws the window without a graphics driver, and only what changed |
 | `internal/skin` | Built | Checks skin files and draws the player wearing one, with a cape |
 | `internal/lang` | Built | The texts in other languages |
 | `internal/themes` | Built | Looks that others have made: reading, checking, sharing and the store of them |

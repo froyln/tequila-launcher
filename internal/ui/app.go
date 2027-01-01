@@ -42,6 +42,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
+	"github.com/froyln/tequila-launcher/internal/soft"
 	"github.com/froyln/tequila-launcher/internal/themes"
 )
 
@@ -209,6 +210,9 @@ func Run(dir core.Dir) error {
 	}
 	w := new(app.Window)
 	w.Option(app.Title("Tequila"), app.Size(1180, 740), app.MinSize(960, 620))
+	light := soft.Available() // no graphics driver, which takes half of the memory
+	var view soft.Window
+	w.Option(app.CustomRenderer(light))
 	a, err := newApp(dir, w.Invalidate)
 	if err != nil {
 		return err
@@ -220,10 +224,16 @@ func Run(dir core.Dir) error {
 	a.quit = func() { w.Perform(system.ActionClose) }
 	a.latest = latest
 	a.lookForNews()
-	undo := oneDriver()
+	var undo func()
+	if !light {
+		undo = oneDriver()
+	}
 	var ops op.Ops
 	focused := true
-	idle := time.AfterFunc(restAfter, a.rest)
+	idle := time.AfterFunc(restAfter, func() {
+		view.Rest()
+		a.rest()
+	})
 	for {
 		ev := w.Event()
 		files.ListenEvents(ev)
@@ -232,6 +242,8 @@ func Run(dir core.Dir) error {
 			if !a.mayClose() {
 				e.Abort()
 				w.Invalidate()
+			} else {
+				view.Close()
 			}
 		case app.DestroyEvent:
 			if a.settings.Selected != a.library.selected {
@@ -249,12 +261,23 @@ func Run(dir core.Dir) error {
 			a.away = !focused
 			a.drawing.Unlock()
 			idle.Reset(restAfter)
+		case app.ViewEvent:
+			if light {
+				if err := view.Attach(e); err != nil {
+					return err
+				}
+			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			a.drawing.Lock()
 			a.layout(gtx)
 			a.drawing.Unlock()
 			e.Frame(gtx.Ops)
+			if light {
+				if err := view.Frame(gtx.Ops, e.Size, e.Metric.PxPerDp); err != nil {
+					return err
+				}
+			}
 			if undo != nil { // the first frame has loaded the driver
 				undo()
 				undo = nil
@@ -704,7 +727,10 @@ func (b *backdrop) blending(gtx layout.Context) float32 {
 // next, is worked out on a handful of pixels. On the graphics card it took three
 // layers as large as the window, and another one that stayed in its memory.
 func (b *backdrop) haze(gtx layout.Context, size image.Point) {
-	h := hazed{b.old.picture, b.now.picture, b.blending(gtx), obsidian, hollow}
+	// A change of something this dark and blurred is as smooth in a few steps,
+	// and each of them draws the whole window again.
+	t := float32(int(b.blending(gtx)*6)) / 6
+	h := hazed{b.old.picture, b.now.picture, t, obsidian, hollow}
 	if h.t < 1 {
 		again(gtx)
 	} else {
@@ -723,16 +749,31 @@ type hazed struct {
 	behind, shadow color.NRGBA
 }
 
-func (h hazed) paint() *image.RGBA {
-	// The same as the shadow at 94 % over the picture. Light is what is mixed, as
-	// Gio does, and not the numbers that stand for it.
-	var shade [3][256]uint8
-	light := func(v uint8) float64 { return math.Pow(float64(v)/255, 2.2) }
-	for i, s := range [3]uint8{h.shadow.R, h.shadow.G, h.shadow.B} {
-		for v := range shade[i] {
-			shade[i][v] = uint8(math.Pow(light(uint8(v))*0.063+light(s)*0.937, 1/2.2)*255 + 0.5)
+var smoother = draw.CatmullRom.NewScaler(160, 88, 40, 22)
+
+// darken darkens each value of red, green and blue as the shadow at 94 % over
+// it does. Light is what is mixed, as Gio does, and not the numbers that stand
+// for it. The last ones are kept, as they only change with the theme.
+var darken = func() func(color.NRGBA) *[3][256]uint8 {
+	var of color.NRGBA
+	var shade *[3][256]uint8
+	return func(shadow color.NRGBA) *[3][256]uint8 {
+		if shade != nil && shadow == of {
+			return shade
 		}
+		of, shade = shadow, new([3][256]uint8)
+		light := func(v uint8) float64 { return math.Pow(float64(v)/255, 2.2) }
+		for i, s := range [3]uint8{shadow.R, shadow.G, shadow.B} {
+			for v := range shade[i] {
+				shade[i][v] = uint8(math.Pow(light(uint8(v))*0.063+light(s)*0.937, 1/2.2)*255 + 0.5)
+			}
+		}
+		return shade
 	}
+}()
+
+func (h hazed) paint() *image.RGBA {
+	shade := darken(h.shadow)
 	small := image.NewRGBA(image.Rect(0, 0, 40, 22))
 	draw.Draw(small, small.Rect, image.NewUniform(h.behind), image.Point{}, draw.Src)
 	if h.old != nil && h.old.soft != nil {
@@ -743,7 +784,7 @@ func (h hazed) paint() *image.RGBA {
 		draw.DrawMask(small, small.Rect, h.now.soft, image.Point{}, part, image.Point{}, draw.Over)
 	}
 	smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))
-	draw.CatmullRom.Scale(smooth, smooth.Rect, small, small.Rect, draw.Src, nil)
+	smoother.Scale(smooth, smooth.Rect, small, small.Rect, draw.Src, nil)
 	for i := range smooth.Pix {
 		if i%4 < 3 {
 			smooth.Pix[i] = shade[i%4][smooth.Pix[i]]

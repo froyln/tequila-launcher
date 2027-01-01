@@ -131,6 +131,9 @@ func (l *library) reload(a *App) {
 // found reports whether an instance matches the search.
 func (l *library) found(it *instanceItem) bool {
 	text := strings.ToLower(strings.TrimSpace(l.search.Text()))
+	if text == "" {
+		return true // all instances are asked about on every frame
+	}
 	return strings.Contains(strings.ToLower(it.Name+" "+describe(it.Instance)), text)
 }
 

@@ -40,6 +40,10 @@ import (
 	"github.com/froyln/tequila-launcher/internal/themes"
 )
 
+// compare checks a picture of the graphics card against our own, where we have
+// one.
+var compare func(s *screen, name string, want *image.RGBA)
+
 // screen drives an App without a window, using real input events.
 type screen struct {
 	t      *testing.T
@@ -146,6 +150,9 @@ func (s *screen) save(dir, name string) {
 	img := image.NewRGBA(image.Rectangle{Max: s.size})
 	if err := w.Screenshot(img); err != nil {
 		s.t.Fatal(err)
+	}
+	if compare != nil {
+		compare(s, name, img)
 	}
 	f, err := os.Create(filepath.Join(dir, name+".png"))
 	if err != nil {

@@ -174,7 +174,13 @@ The user's pictures and screenshots are kept at the width of the place they are 
 
 ### What a frame costs
 
-Gio draws with the graphics card, but not everything is cheap for it. Three things are kept in mind:
+On Linux with Wayland, `internal/soft` draws what Gio has laid out, with the processor and without a graphics driver, as that took two thirds of the memory. It compares each frame with the one before and draws only the areas that differ, so cost follows from how much of the window changes:
+
+- **Changes as large as the window** are avoided. The blurred backdrop takes 6 steps to change into another, not one in every frame.
+- **Pictures as large as on screen** are copied. All others are worked out pixel by pixel, so `picture.draw` scales each one once.
+- **New kinds of operations.** It knows what the launcher uses. Pictures that are turned are not smooth, and strokes have pointed corners and ends that are cut off.
+
+Elsewhere, such as on GNOME, X11, Windows and macOS, Gio draws with the graphics card. `TEQUILA_GPU=1` chooses that on any system, which helps to find out where a fault in the picture comes from. Not everything is cheap for the card either:
 
 - **Scaled pictures.** For every picture that is not shown pixel by pixel, and for every shape that cuts something, Gio fills a mask as large as the area. `picture.draw` therefore scales and crops a picture once, rounds its corners in the picture itself, and keeps the result with it. While the window is being resized, and for large areas, the graphics card does it. Do not push a rounded clip around more than it has to cut: each line of text inside takes a mask of its own.
 - **Shapes.** Gio keeps what it made of a path only if it meets the same recording again. So rounded shapes come from `outline` and `border`, which record each one once, and not from `clip.UniformRRect(...).Push(gtx.Ops)`.
@@ -190,4 +196,4 @@ TEQUILA_SNAPSHOT=/tmp/shots go test ./internal/ui ./internal/scene -run Snapshot
 TEQUILA_LIVE=1 go test ./internal/...                                             # checks the real services
 ```
 
-`/tmp/shots` must exist. Interface screenshots need a GPU driver and a network connection.
+`/tmp/shots` must exist. Interface screenshots need a GPU driver and a network connection. On Linux each one is also drawn by `internal/soft`, and the test fails if the two differ by more than edges do, or if drawing only the changes ends up different.
