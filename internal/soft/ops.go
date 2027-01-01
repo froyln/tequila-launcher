@@ -51,7 +51,7 @@ const (
 
 // sizes has the bytes and the references of every operation.
 var sizes = [opEnd - opMacro][2]uint32{
-	opMacro - opMacro:        {9, 0},
+	0:                        {9, 0}, // opMacro
 	opCall - opMacro:         {17, 1},
 	opDefer - opMacro:        {1, 0},
 	opTransform - opMacro:    {26, 0},
@@ -190,8 +190,6 @@ func (m affine) split() (affine, image.Point) {
 
 // box is a rectangle that need not be on whole pixels.
 type box struct{ min, max vec }
-
-var everywhere = box{vec{-1e6, -1e6}, vec{1e6, 1e6}}
 
 func (m affine) box(b box) box {
 	p, q := m.at(b.min), m.at(b.max)

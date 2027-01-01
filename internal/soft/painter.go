@@ -59,7 +59,6 @@ type item struct {
 	opacity float32
 	color   ink
 	to      ink    // the second colour of a gradient
-	fading  bool   // a solid picture that lets others through for a moment
 	exact   bool   // a picture as large as on screen
 	from    affine // from pixels to the gradient or to the picture
 	img     *picture
