@@ -182,7 +182,9 @@ On Linux and Windows, `internal/soft` draws what Gio has laid out, with the proc
 
 Each system has its own `surface`, which shows the picture: `wayland_linux.go`, `x11_linux.go` and `window_windows.go`. Wayland says when to draw the next frame. On X11 and Windows `pace` waits for it, or an animation would use a whole core. Those two can also lose what a window showed, and `begin` tells which areas to draw again. Windows is built without C, so `lanes.go` has the inner loops in Go, two to four times slower.
 
-On macOS, and where the program has to draw the title bar, as on GNOME, Gio draws with the graphics card. `TEQUILA_GPU=1` chooses that on any system, which helps to find out where a fault in the picture comes from. Not everything is cheap for the card either:
+GNOME leaves the title bar to the program. `titlebar.go` draws it there, and nowhere else.
+
+On macOS Gio draws with the graphics card. `TEQUILA_GPU=1` chooses that on any system, which helps to find out where a fault in the picture comes from. Not everything is cheap for the card either:
 
 - **Scaled pictures.** For every picture that is not shown pixel by pixel, and for every shape that cuts something, Gio fills a mask as large as the area. `picture.draw` therefore scales and crops a picture once, rounds its corners in the picture itself, and keeps the result with it. While the window is being resized, and for large areas, the graphics card does it. Do not push a rounded clip around more than it has to cut: each line of text inside takes a mask of its own.
 - **Shapes.** Gio keeps what it made of a path only if it meets the same recording again. So rounded shapes come from `outline` and `border`, which record each one once, and not from `clip.UniformRRect(...).Push(gtx.Ops)`.

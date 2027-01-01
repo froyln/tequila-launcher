@@ -57,7 +57,7 @@ type screen struct {
 
 func (s *screen) frame() {
 	s.ops.Reset()
-	s.app.layout(layout.Context{
+	s.app.window(layout.Context{
 		Ops:         &s.ops,
 		Now:         time.Now(),
 		Metric:      unit.Metric{PxPerDp: s.scale, PxPerSp: s.scale},

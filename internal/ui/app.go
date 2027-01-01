@@ -70,6 +70,7 @@ type App struct {
 	theme    *theme
 	page     page
 	tabs     [pageCount]clickable
+	title    titleBar
 
 	worlds   pictures // painted here
 	web      pictures // downloaded
@@ -211,7 +212,6 @@ func Run(dir core.Dir) error {
 	w := new(app.Window)
 	w.Option(app.Title("Tequila"), app.Size(1180, 740), app.MinSize(960, 620))
 	light, bare := soft.Available() // no graphics driver, which takes half of the memory
-	light = light && !bare          // as Gio only draws a title bar with the graphics card
 	var view soft.Window
 	w.Option(app.CustomRenderer(light))
 	a, err := newApp(dir, w.Invalidate)
@@ -223,6 +223,7 @@ func Run(dir core.Dir) error {
 	a.pickDir = files.ChooseFolder
 	a.saveAs = files.CreateFile
 	a.quit = func() { w.Perform(system.ActionClose) }
+	a.title.wanted, a.title.do = light && bare, w.Perform
 	a.latest = latest
 	a.lookForNews()
 	var undo func()
@@ -260,6 +261,7 @@ func Run(dir core.Dir) error {
 			focused = e.Config.Focused
 			a.drawing.Lock()
 			a.away = !focused
+			a.title.mode = e.Config.Mode
 			a.drawing.Unlock()
 			idle.Reset(restAfter)
 		case app.ViewEvent:
@@ -271,7 +273,7 @@ func Run(dir core.Dir) error {
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			a.drawing.Lock()
-			a.layout(gtx)
+			a.window(gtx)
 			a.drawing.Unlock()
 			e.Frame(gtx.Ops)
 			if light {

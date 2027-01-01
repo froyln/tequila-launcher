@@ -42,6 +42,8 @@ var (
 	iconClose   = icon{icons.NavigationClose}
 	iconWorld   = icon{icons.SocialPublic}
 	iconShare   = icon{icons.FileFileUpload}
+	iconLarger  = icon{icons.ImageCropSquare}
+	iconSmaller = icon{icons.ImageFilterNone}
 )
 
 // widget.Icon remembers only the last size and colour it was drawn in, so each

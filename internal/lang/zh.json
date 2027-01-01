@@ -911,5 +911,7 @@
 	"two colours of the theme are too much alike to read: %s": "主题中有两种颜色过于相近，无法阅读：%s",
 	"the theme has just changed. Look for themes again": "主题刚刚发生了变化。请重新查找主题",
 	"the theme is too large": "主题太大",
-	"the list of themes cannot be read": "无法读取主题列表"
+	"the list of themes cannot be read": "无法读取主题列表",
+	"Minimize": "最小化",
+	"Maximize": "最大化"
 }

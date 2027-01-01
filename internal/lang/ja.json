@@ -501,7 +501,7 @@
 	"Discover": "探す",
 	"Duplicate": "複製",
 	"Edit": "編集",
-	"Export modpack": "Mod パックを書き出す",
+	"Export modpack": "パックを書き出す",
 	"Files": "ファイル",
 	"For buttons and whatever is selected.": "ボタンや選択中のものに使います。",
 	"GIFs": "GIF",
@@ -543,7 +543,7 @@
 	"Same as the system": "システムと同じ",
 	"Save key": "キーを保存",
 	"Saves %s, as instances with the same mods have one copy together. %s": "同じ Mod のインスタンスが 1 つのファイルを共有し、%s 節約しています。%s",
-	"Screenshots": "スクリーンショット",
+	"Screenshots": "スクショ",
 	"Share now": "今すぐ共有",
 	"Shared mods": "共有 Mod",
 	"Short movements when you click. They stop by themselves.": "クリック時の短い動きです。自動で止まります。",
@@ -911,5 +911,7 @@
 	"two colours of the theme are too much alike to read: %s": "テーマの 2 つの色が似すぎていて読めません: %s",
 	"the theme has just changed. Look for themes again": "テーマが更新されたばかりです。もう一度テーマを探してください",
 	"the theme is too large": "テーマが大きすぎます",
-	"the list of themes cannot be read": "テーマの一覧を読み込めません"
+	"the list of themes cannot be read": "テーマの一覧を読み込めません",
+	"Minimize": "最小化",
+	"Maximize": "最大化"
 }

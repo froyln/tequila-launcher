@@ -911,5 +911,7 @@
 	"two colours of the theme are too much alike to read: %s": "duas cores do tema são parecidas demais para ler: %s",
 	"the theme has just changed. Look for themes again": "o tema acabou de mudar. Procure os temas de novo",
 	"the theme is too large": "o tema é grande demais",
-	"the list of themes cannot be read": "não é possível ler a lista de temas"
+	"the list of themes cannot be read": "não é possível ler a lista de temas",
+	"Minimize": "Minimizar",
+	"Maximize": "Maximizar"
 }
