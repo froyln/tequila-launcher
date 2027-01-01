@@ -24,6 +24,7 @@ import (
 // The sections of the settings page.
 const (
 	sectionLook = iota
+	sectionThemes
 	sectionPanel
 	sectionInstances
 	sectionDiscover
@@ -31,21 +32,21 @@ const (
 	sectionFiles
 )
 
-var sectionNames = []string{"Look", "Side bar", "New instances", "Discover", "Account", "Files"}
+var sectionNames = []string{"Look", "Themes", "Side bar", "New instances", "Discover", "Account", "Files"}
 
 // prefs is the settings page.
 type prefs struct {
 	section choice
 	list    widget.List
 
-	design, tabs, tiles, scale, accent, plain choice
-	side, width, picture                      choice
-	source                                    choice
-	loader, language                          clickable
-	animate, gifs, snapshots, look, newer     clickable
-	choose, openLog                           clickable
-	parts                                     [13]clickable
-	memory                                    stepper
+	design, tabs, tiles, scale, accent, shade, plain choice
+	side, width, picture                             choice
+	source                                           choice
+	loader, language                                 clickable
+	animate, gifs, snapshots, look, newer            clickable
+	choose, openLog, themes                          clickable
+	parts                                            [13]clickable
+	memory                                           stepper
 
 	key            widget.Editor
 	keySet         bool
@@ -94,6 +95,9 @@ func (p *prefs) options(a *App) []option {
 		list = append(list, option{lang.T("Interface size"), lang.T("Text, buttons and pictures. A small window limits it."), &p.scale,
 			[]string{"90", "100", "115", "130", "150"}, []string{"90%", "100%", "115%", "130%", "150%"},
 			func() string { return strconv.Itoa(s.Scale) }, func(v string) { s.Scale, _ = strconv.Atoi(v) }})
+		if a.look != nil {
+			break // the theme chooses the colours and what lies behind
+		}
 		var ids, names []string
 		p.accent.dots = p.accent.dots[:0]
 		for _, c := range accents {
@@ -101,6 +105,13 @@ func (p *prefs) options(a *App) []option {
 			ids, names = append(ids, c.id), append(names, lang.T(c.name))
 		}
 		list = add(list, lang.T("Colour"), lang.T("For buttons and whatever is selected."), &p.accent, &s.Accent, ids, names)
+		ids, names = nil, nil
+		p.shade.dots = p.shade.dots[:0]
+		for _, c := range shades {
+			p.shade.dots = append(p.shade.dots, c.color)
+			ids, names = append(ids, c.id), append(names, lang.T(c.name))
+		}
+		list = add(list, lang.T("Background colour"), lang.T("For the window and its panels."), &p.shade, &s.Shade, ids, names)
 		if a.minimal() {
 			break // always plain
 		}
@@ -153,9 +164,17 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	}
 	s := &a.settings
 	save := false
-	if p.section.update(gtx, len(sectionNames)) {
+	moved := p.section.update(gtx, len(sectionNames))
+	if p.themes.Clicked(gtx) {
+		p.section.index, moved = sectionThemes, true
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	if moved {
 		p.list.Position = layout.Position{}
 		p.measured = false
+	}
+	if p.section.index == sectionThemes {
+		a.gallery.update(gtx, a)
 	}
 	for _, o := range p.options(a) {
 		// Another part of the interface may have changed it.
@@ -332,7 +351,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		return func(gtx layout.Context) layout.Dimensions { return t.checkbox(gtx, c, on, name) }
 	}
 	if p.section.index == sectionLook {
-		setting(lang.T("Language"), lang.T("Mods and modpacks keep the texts of their authors."), width(200, func(gtx layout.Context) layout.Dimensions {
+		setting(lang.T("Language"), lang.T("Mods and modpacks keep the texts of their authors."), width(t.fit(200), func(gtx layout.Context) layout.Dimensions {
 			name := lang.T("Same as the system")
 			for _, l := range lang.Languages {
 				if l[0] == s.Language {
@@ -346,7 +365,14 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		setting(o.name, o.detail, func(gtx layout.Context) layout.Dimensions { return o.choice.layout(gtx, t, o.names...) })
 	}
 	switch p.section.index {
+	case sectionThemes:
+		rows = a.gallery.rows(a)
 	case sectionLook:
+		if a.look != nil {
+			setting(lang.T("Theme: %s", a.look.Name), lang.T("It chooses the colours, the corners, the buttons and the font."), func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &p.themes, stone, nil, lang.T("Themes"))
+			})
+		}
 		setting(lang.T("Animations"), lang.T("Short movements when you click. They stop by themselves."), check(&p.animate, !s.Calm, lang.T("Animate")))
 	case sectionPanel:
 		if s.Panel == "hidden" {
@@ -393,7 +419,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			return column(gtx, children...)
 		}))
 	case sectionInstances:
-		setting(lang.T("Mod loader"), lang.T("Chosen beforehand when you make an instance."), width(200, func(gtx layout.Context) layout.Dimensions {
+		setting(lang.T("Mod loader"), lang.T("Chosen beforehand when you make an instance."), width(t.fit(200), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return t.menuButton(gtx, &p.loader, lang.T("Mod loader"), core.Loaders[max(slices.Index(core.Loaders, s.Loader), 0)].String())
 		}))

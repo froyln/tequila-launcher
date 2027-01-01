@@ -4,6 +4,7 @@ import (
 	"embed"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 
 	"gioui.org/f32"
@@ -17,6 +18,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"golang.org/x/image/font/gofont/gomono"
 )
 
 // Colours. The worlds behind the interface bring most of the colour, so the
@@ -44,6 +46,15 @@ type accent struct {
 var accents = []accent{
 	{"", "Gold", rgb(0xffbe3b)}, {"emerald", "Emerald", rgb(0x4fe07f)}, {"diamond", "Diamond", rgb(0x62e0e8)},
 	{"amethyst", "Amethyst", rgb(0xc9a0ff)}, {"redstone", "Redstone", rgb(0xff7d6b)}, {"lime", "Lime", rgb(0x93dc5c)},
+	{"pink", "Pink", rgb(0xff8fc7)},
+}
+
+// shades are what the user can choose for the background and all surfaces on it.
+// Of each colour only the hue counts, as how bright a surface is stays the same.
+// The first one is the colours above as they are.
+var shades = []accent{
+	{"", "Violet", rgb(0x85759f)}, {"black", "Black", rgb(0x000000)}, {"graphite", "Graphite", rgb(0x86888e)}, {"ocean", "Ocean", rgb(0x5a83b8)},
+	{"forest", "Forest", rgb(0x64926f)}, {"ember", "Ember", rgb(0xa97363)}, {"pink", "Pink", rgb(0xb8698f)},
 }
 
 // Text sizes.
@@ -63,13 +74,36 @@ const (
 // px is the width of lines.
 const px = unit.Dp(2)
 
-// lift makes cards stand out where the background is plain, as there is no
-// picture around them.
-func lift(plain bool) {
+// lift sets the colours of all surfaces in one of the shades. It makes cards
+// stand out where the background is plain, as there is no picture around them.
+func lift(plain bool, shade string) {
+	white, umber, brick, blush = rgb(0xffffff), rgb(0x331a05), rgb(0xb93a34), rgb(0xffa79c)
+	ground, hollow, mist = rgb(0x110c17), rgb(0x0d0912), rgb(0xb4adc2)
 	obsidian, pebble, stone, dialogFace = rgb(0x191320), rgb(0x2b2535), rgb(0x4a4358), rgb(0x241e2d)
 	if plain {
 		obsidian, pebble, stone, dialogFace = rgb(0x231c2d), rgb(0x352d42), rgb(0x544c64), rgb(0x2d2539)
 	}
+	i := slices.IndexFunc(shades, func(s accent) bool { return s.id == shade })
+	if i <= 0 {
+		return
+	}
+	for _, c := range []*color.NRGBA{&ground, &hollow, &obsidian, &pebble, &stone, &dialogFace} {
+		*c = tinted(*c, shades[i].color)
+	}
+	mist = tinted(mist, shift(shades[i].color, 0.75)) // text has only a touch of it
+}
+
+// tinted gives a colour the hue of another one, and keeps how bright it is.
+// Black has no hue, and makes dark colours darker instead.
+func tinted(c, hue color.NRGBA) color.NRGBA {
+	bright := func(c color.NRGBA) float32 { return 0.3*float32(c.R) + 0.59*float32(c.G) + 0.11*float32(c.B) }
+	l, h := bright(c), bright(hue)
+	if h == 0 {
+		v := uint8(max(l-14, 0))
+		return color.NRGBA{R: v, G: v, B: v, A: c.A}
+	}
+	f := func(v uint8) uint8 { return uint8(min(float32(v)*l/h+0.5, 255)) }
+	return color.NRGBA{R: f(hue.R), G: f(hue.G), B: f(hue.B), A: c.A}
 }
 
 func rgb(v uint32) color.NRGBA {
@@ -98,7 +132,9 @@ var fontFiles embed.FS
 type theme struct {
 	shaper *text.Shaper
 	faces  []font.FontFace
-	own    int // how many of the faces are embedded, before those of the system
+	own    int             // how many of the faces are embedded, before those of the system
+	font   string          // that of the theme in use, or empty for Barlow
+	extra  []font.FontFace // the faces of that font, loaded only while in use
 	scroll material.Theme
 	// covered is set while a dialog or menu is open. Controls beneath it are
 	// out of reach, but should not look switched off.
@@ -111,7 +147,54 @@ type theme struct {
 	async     func(work func() func()) // nil to search at once
 }
 
-func face(w font.Weight) font.Font { return font.Font{Typeface: "Barlow", Weight: w} }
+// typefaces are the fonts of themes. Letters that they lack come from Barlow.
+var typefaces = map[string]font.Typeface{"": "Barlow", "mono": "Mono, Barlow", "pixel": "Pixel, Barlow"}
+
+func (t *theme) face(w font.Weight) font.Font {
+	return font.Font{Typeface: typefaces[t.font], Weight: w}
+}
+
+// setFont changes to one of themes.Fonts. One that cannot be read leaves Barlow.
+func (t *theme) setFont(name string) {
+	if name == "barlow" {
+		name = ""
+	}
+	if name == t.font {
+		return
+	}
+	t.font, t.extra = name, nil
+	var data []byte
+	var family font.Typeface
+	switch name {
+	case "mono":
+		data, family = gomono.TTF, "Mono"
+	case "pixel":
+		data, _ = fontFiles.ReadFile("fonts/Pixel.ttf")
+		family = "Pixel"
+	}
+	if parsed, err := opentype.ParseCollection(data); err == nil {
+		for _, f := range parsed {
+			for _, w := range []font.Weight{regular, medium} { // it has one for both
+				t.extra = append(t.extra, font.FontFace{Font: font.Font{Typeface: family, Weight: w}, Face: f.Face})
+			}
+		}
+	}
+	t.reshape()
+}
+
+// fit widens what has a fixed width, as the fonts of themes are wider.
+func (t *theme) fit(d unit.Dp) unit.Dp {
+	if t.font != "" {
+		return d * 5 / 4
+	}
+	return d
+}
+
+// reshape makes the shaper anew after the fonts have changed.
+func (t *theme) reshape() {
+	faces := append(t.faces[:len(t.faces):len(t.faces)], t.extra...)
+	t.shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
+}
 
 func newTheme() (*theme, error) {
 	var faces []font.FontFace
@@ -145,7 +228,7 @@ func (t *theme) lines(n int, size unit.Sp, w font.Weight, c color.NRGBA, s strin
 		s := plain(s)
 		t.need(s)
 		l := widget.Label{MaxLines: n, LineHeightScale: 1.3}
-		return l.Layout(gtx, t.shaper, face(w), size, s, brush(gtx, c))
+		return l.Layout(gtx, t.shaper, t.face(w), size, s, brush(gtx, c))
 	}
 }
 
@@ -160,7 +243,7 @@ func (t *theme) strongs(to text.Alignment, n int, size unit.Sp, c color.NRGBA, s
 		s := plain(s)
 		t.need(s)
 		l := widget.Label{Alignment: to, MaxLines: n, LineHeightScale: 1.2}
-		return l.Layout(gtx, t.shaper, face(medium), size, s, brush(gtx, c))
+		return l.Layout(gtx, t.shaper, t.face(medium), size, s, brush(gtx, c))
 	}
 }
 
@@ -194,9 +277,12 @@ func plain(s string) string {
 func (t *theme) list(gtx layout.Context, l *widget.List, n int, el layout.ListElement) layout.Dimensions {
 	l.Axis = layout.Vertical
 	s := material.List(&t.scroll, l)
-	s.Indicator.CornerRadius = 3
+	s.Indicator.CornerRadius = unit.Dp(min(cornerControls, 3))
 	s.Indicator.MinorWidth = 6
 	s.Indicator.Color = stone
+	if worn != nil { // or it could be lost on a light panel
+		s.Indicator.Color, s.Indicator.HoverColor = alpha(mist, 0x90), mist
+	}
 	return s.Layout(gtx, n, el)
 }
 
@@ -212,9 +298,9 @@ func fill(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
 
 // radius is how round something is: controls a little, larger things more.
 func radius(gtx layout.Context, size image.Point) int {
-	r := gtx.Dp(12)
+	r := gtx.Dp(unit.Dp(cornerCards))
 	if size.Y <= gtx.Dp(60) {
-		r = gtx.Dp(8)
+		r = gtx.Dp(unit.Dp(cornerControls))
 	}
 	return min(r, size.X/2, size.Y/2)
 }
@@ -244,7 +330,7 @@ func panel(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	call := m.Stop()
 	r := image.Rectangle{Max: d.Size}
 	defer rounded(gtx, r).Push(gtx.Ops).Pop()
-	fill(gtx, alpha(obsidian, 0xf5), r)
+	fill(gtx, alpha(obsidian, opacity(0xf5)), r)
 	call.Add(gtx.Ops)
 	return d
 }

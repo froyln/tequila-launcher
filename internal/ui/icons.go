@@ -154,6 +154,9 @@ func wordmark(c color.NRGBA) layout.Widget {
 			paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
 		}
 		shadow := color.NRGBA{R: c.R / 4, G: c.G / 4, B: c.B / 4, A: c.A}
+		if !bright(c) { // dark text of a light theme has a light one
+			shadow = shift(c, 0.75)
+		}
 		squares(cell, shadow)
 		squares(0, c)
 		size := image.Pt(wide+cell, 7*cell)

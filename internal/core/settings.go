@@ -25,6 +25,14 @@ type Account struct {
 	ID   string `json:"id"` // the UUID
 }
 
+// Layout is where things are, which a theme can change.
+type Layout struct {
+	Design string `json:"design"`
+	Tabs   string `json:"tabs"`
+	Tiles  string `json:"tiles"`
+	Panel  string `json:"panel"`
+}
+
 // Settings are the user's launcher-wide preferences. Unknown values behave
 // like the default ones.
 type Settings struct {
@@ -50,6 +58,12 @@ type Settings struct {
 	Scale int `json:"scale"`
 	// Accent is the colour of buttons and selections.
 	Accent string `json:"accent"`
+	// Shade is the colour of the background and the surfaces on it.
+	Shade string `json:"shade,omitempty"`
+	// Theme is the ID of the theme in use, or empty for the launcher's own look,
+	// and BeforeTheme is the layout from before it, which comes back with that.
+	Theme       string  `json:"theme,omitempty"`
+	BeforeTheme *Layout `json:"beforeTheme,omitempty"`
 	// Plain replaces the blurred picture behind the pages with one colour.
 	Plain bool `json:"plain"`
 	// Calm turns animations off.

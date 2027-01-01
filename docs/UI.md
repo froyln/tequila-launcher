@@ -33,7 +33,7 @@ An idle launcher draws nothing. See [Motion](#motion).
 | Skins | `skins.go` | The user's skins as a grid. Three parts: the user's own with the recently used ones first, those a player has worn, and capes. The selected skin and cape stand in the panel and turn with the mouse, on a normal or slim body as chosen there, which is remembered for the user's own skins. Looking at a player's skins saves nothing until one is used or kept. Signed in, the capes of the account come first, asked of Mojang on every visit, and Use changes what the account wears in the game; a cape it does not own can only be looked at. Signed out, the choice is only stored |
 | Screenshots | `shots.go` | Those of all instances, under a heading each, with a search. Clicking one fills the window |
 | Discover | `discover.go` | Search of Modrinth, CurseForge or FTB, as cards with the project's icon. A column has filters for version, loader and categories, if the site knows them. More load at the end of the list. Selecting one shows its versions. Install takes the best one, and each version can be installed on its own. A modpack becomes an instance of its own. While it is being installed, the button cancels it, and the Instances page shows how far it is. For anything else the page asks for an instance unless it was opened from one, and marks what that instance has |
-| Settings | `settings.go` | Six parts: look, side bar, new instances, Discover, account, files. The side bar part shows it as a preview. Files also shares mods between instances (`share.go`). Saved immediately |
+| Settings | `settings.go` | Seven parts: look, themes (see [Themes](#themes)), side bar, new instances, Discover, account, files. The side bar part shows it as a preview, and the chosen picture beside the button that chooses it. Account has a row for each signed-in account, to make it the active one or sign it out, and adds another. Files also shares mods between instances (`share.go`). Saved immediately |
 | Trash | `trash.go` | Opened from the files part of Settings. Everything that was removed, the last first, with its size and what it belonged to. Each can be put back or, after a question, deleted for good, and so can all of them at once |
 
 ### Playing
@@ -129,7 +129,9 @@ The aim is a calm screen. The pictures bring colour and detail, so everything el
 | `gold` | `#FFBE3B` | The main action and the current selection, nothing else. The user can choose another colour for it (`accents`) |
 | `brick`, `blush` | `#B93A34`, `#FFA79C` | Destructive buttons, errors |
 
-**Type.** Barlow, medium for names and buttons (`strong`), regular for reading (`lines`). It is embedded. Characters it lacks fall back to system fonts. Texts are in five languages, so leave room: Spanish and Portuguese are about a quarter longer than English, and Chinese and Japanese lines are higher.
+**Type.** Barlow, medium for names and buttons (`strong`), regular for reading (`lines`). It is embedded. Only the product name in the navigation is not Barlow: `wordmark` (`icons.go`) draws it in blocks from a small bitmap of our own, never from the game's font. Characters it lacks fall back to system fonts. Texts are in five languages, so leave room: Spanish and Portuguese are about a quarter longer than English, and Chinese and Japanese lines are higher.
+
+The user can choose another colour for all surfaces (`shades`, `settings.Shade`). `tinted` then changes their hue and keeps how bright they are, so the contrast stays the same. Black makes them darker instead.
 
 On a plain background `lift` makes these surfaces lighter, because no picture sets the cards apart there.
 
@@ -144,6 +146,23 @@ On a plain background `lift` makes these surfaces lighter, because no picture se
 **Less at once.** Discover starts with its filters closed, and the button counts those in use. Keyboard shortcuts appear when the mouse is on an action. Search results in Discover show an icon, and the large picture waits for the details.
 
 **Widgets** (`widgets.go`) are drawn here. Only the scrollbar comes from Gio's Material set. `clickable` adds a frame that appears for keyboard users only, plus a label for assistive technology.
+
+## Themes
+
+A theme (`internal/themes`, `ui/look.go`) replaces the colours above, both corner radii, the shape of buttons, the font, and may put a picture behind all pages in both designs. It can also suggest a layout.
+
+| Colour of the theme | Stands in for |
+| --- | --- |
+| `window`, `panel`, `field`, `button`, `dialog`, `shade` | `ground`, `obsidian`, `pebble`, `stone`, `dialogFace`, `hollow` |
+| `text`, `muted`, `accent`, `onAccent`, `danger`, `error` | `white`, `mist`, `gold`, `umber`, `brick`, `blush` |
+
+- So `white` means the colour of text, and is dark in a light theme. Hover shades, ripples and frames follow it. Light surfaces get darker under the mouse, and text on the danger button is white or black, whichever reads better.
+- `flat` buttons are the own ones. `raised` ones have a light and a dark edge, the other way round while pressed, and fields look sunken. `outline` ones are only a border, apart from the main and the danger button, and fields, dialogs and menus have a thin one.
+- Fonts are `barlow`, `mono` (Go Mono) and `pixel` (our own, `fonts/Pixel.ttf`). Letters that one lacks come from Barlow and then the system. A font is only loaded while a theme uses it. Controls of fixed width get a quarter wider (`theme.fit`).
+- A background picture fills the window or is repeated with sharp pixels, with some of the window colour over it. It is prepared once and asks for no frames.
+- `wear` sets every one of these variables on every frame, so that the own look comes back exactly.
+
+The themes page (`gallery.go`) draws each theme as a little launcher in its own colours, so that those of the store can be seen before anything is downloaded. A click puts an installed one on. While one is on, Look has no colour or background settings, and the layout from before comes back with the own look. Coming back to the page reads the files again, which is how an author sees a change. "Make a theme" writes the look that is on into a new folder.
 
 ## Pictures and memory
 

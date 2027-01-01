@@ -74,12 +74,10 @@ func (c *clickable) layout(gtx layout.Context, name string, w layout.Widget) lay
 
 // block draws a button around w.
 func (c *clickable) block(gtx layout.Context, name string, face color.NRGBA, v, h unit.Dp, w layout.Widget) layout.Dimensions {
-	if c.Hovered() && !c.Pressed() && face.A > 0 {
-		face = shift(face, 0.1)
-	}
+	hover := c.Hovered() && !c.Pressed()
 	return c.layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
 		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sheet(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
+			plate(gtx, face, image.Rectangle{Max: gtx.Constraints.Min}, c.Pressed(), hover)
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		}, pad(v, h, func(gtx layout.Context) layout.Dimensions { return layout.Center.Layout(gtx, w) }))
 	})
@@ -87,8 +85,11 @@ func (c *clickable) block(gtx layout.Context, name string, face color.NRGBA, v, 
 
 func (t *theme) button(gtx layout.Context, c *clickable, face color.NRGBA, ic *icon, name string) layout.Dimensions {
 	fg := white
-	if face == gold {
+	switch face {
+	case gold:
 		fg = umber
+	case brick:
+		fg = on(brick)
 	}
 	if !gtx.Enabled() && !t.covered {
 		face, fg = pebble, alpha(mist, 0xc0)
@@ -245,9 +246,9 @@ func (c *choice) layout(gtx layout.Context, t *theme, names ...string) layout.Di
 		at.X, tall = at.X+d.Size.X, max(tall, d.Size.Y)
 		size = image.Pt(max(size.X, at.X), at.Y+tall)
 	}
-	sheet(gtx, pebble, image.Rectangle{Max: size})
+	well(gtx, image.Rectangle{Max: size})
 	if c.index >= 0 && c.index < len(spots) {
-		sheet(gtx, stone, spots[c.index])
+		chosen(gtx, spots[c.index])
 	}
 	for i, call := range calls {
 		off := op.Offset(spots[i].Min).Push(gtx.Ops)
@@ -266,13 +267,12 @@ func (c *choice) column(gtx layout.Context, t *theme, names ...string) layout.Di
 			return c.clicks[i].layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
 				semantic.SelectedOp(i == c.index).Add(gtx.Ops)
 				return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					face := color.NRGBA{}
+					r := image.Rectangle{Max: gtx.Constraints.Min}
 					if i == c.index {
-						face = stone
+						chosen(gtx, r)
 					} else if c.clicks[i].Hovered() {
-						face = alpha(white, 0x12)
+						sheet(gtx, alpha(white, 0x12), r)
 					}
-					sheet(gtx, face, image.Rectangle{Max: gtx.Constraints.Min})
 					return layout.Dimensions{Size: gtx.Constraints.Min}
 				}, pad(9, 14, func(gtx layout.Context) layout.Dimensions { return t.strong(label, white, name)(gtx) }))
 			})
@@ -302,10 +302,11 @@ func (t *theme) box(gtx layout.Context, c *clickable, on bool, name, shown strin
 				} else if c.Hovered() {
 					face = stone
 				}
-				box := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(5))
+				round := min(cornerControls*5/8, 6)
+				box := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(unit.Dp(round)))
 				paint.FillShape(gtx.Ops, face, box.Op(gtx.Ops))
 				if !on { // an empty one needs an edge to be seen
-					in := clip.UniformRRect(image.Rectangle{Max: size}.Inset(1), gtx.Dp(4))
+					in := clip.UniformRRect(image.Rectangle{Max: size}.Inset(1), gtx.Dp(unit.Dp(max(round-1, 0))))
 					paint.FillShape(gtx.Ops, alpha(mist, 0x60), clip.Stroke{Path: in.Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 				}
 				if on {
@@ -322,7 +323,7 @@ func (t *theme) box(gtx layout.Context, c *clickable, on bool, name, shown strin
 func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint string) layout.Dimensions {
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Min
-		sheet(gtx, pebble, image.Rectangle{Max: size})
+		well(gtx, image.Rectangle{Max: size})
 		if gtx.Focused(e) {
 			frame(gtx, gold, image.Rectangle{Max: size})
 		}
@@ -341,7 +342,7 @@ func (t *theme) input(gtx layout.Context, e *widget.Editor, ic *icon, hint strin
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					e.LineHeightScale = 1.3
 					t.need(e.Text())
-					return e.Layout(gtx, t.shaper, face(regular), body, brush(gtx, white), brush(gtx, stone))
+					return e.Layout(gtx, t.shaper, t.face(regular), body, brush(gtx, white), brush(gtx, stone))
 				}),
 			)
 			call := m.Stop()

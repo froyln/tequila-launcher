@@ -19,7 +19,7 @@ import (
 
 // tables are the variables that hold texts to be translated where they are
 // shown. Identifiers in them start with a small letter.
-var tables = []string{"accents", "sectionNames", "panelParts", "tabs", "kindNames", "sortNames", "orderNames", "shotOrderNames", "about", "long", "All", "signs", "broken", "newJava"}
+var tables = []string{"accents", "shades", "sectionNames", "panelParts", "tabs", "kindNames", "sortNames", "orderNames", "shotOrderNames", "about", "long", "All", "signs", "broken", "newJava"}
 
 // categories are those of Modrinth, as the launcher writes them. CurseForge's
 // stay in English.

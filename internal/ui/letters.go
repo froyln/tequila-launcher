@@ -8,7 +8,6 @@ import (
 	"unicode"
 
 	"gioui.org/font"
-	"gioui.org/text"
 	typeface "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/fontscan"
 	"github.com/go-text/typesetting/language"
@@ -30,7 +29,7 @@ func (t *theme) need(s string) {
 		t.code, t.letters = code, map[rune]bool{}
 		if len(t.faces) > t.own {
 			t.faces = t.faces[:t.own:t.own]
-			t.shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(t.faces))
+			t.reshape()
 		}
 	}
 	if t.searching {
@@ -67,7 +66,7 @@ func (t *theme) need(s string) {
 				t.faces = append(t.faces, font.FontFace{Font: font.Font{Typeface: "System", Weight: w}, Face: systemFace{f}})
 			}
 		}
-		t.shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(t.faces))
+		t.reshape()
 	}
 	// The language of the interface cannot wait, as nothing could be read.
 	if t.async == nil || families[code] != nil && len(t.faces) == t.own {

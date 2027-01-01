@@ -67,6 +67,8 @@ Three things keep memory low beyond that:
 | `internal/scene` | Built | Paints the block world that pictures each instance |
 | `internal/skin` | Built | Checks skin files and draws the player wearing one, with a cape |
 | `internal/lang` | Built | The texts in other languages |
+| `internal/themes` | Built | Looks that others have made: reading, checking, sharing and the store of them |
+| `cmd/theme-index` | Built | Checks a folder of themes and prints the `index.json` of the store |
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
@@ -92,6 +94,7 @@ tequila-launcher/
   skins/                   skin files, one PNG each
   capes/                   capes the user chose
   pictures/                pictures and GIFs the user chose, named by their content
+  themes/                  one folder per theme: theme.json and perhaps its picture
   trash/                   whatever was removed, below the time
   cache/                   version manifest, painted worlds and small screenshots, safe to delete
   assets/                  shared, content-addressed by SHA-1 (Mojang layout)
@@ -370,6 +373,17 @@ The window asks GitHub at its start whether there is a newer release (`ui/news.g
 The Minecraft version list is cached on disk. It is shown at once from the cache and refreshed in the background, so creating an instance works offline.
 
 There is no telemetry. The launcher contacts only the services needed for what the user is doing.
+
+## Themes
+
+A theme is a look from a stranger, so it is only data and can never run anything. The rules, all in `internal/themes`:
+
+- **Data only.** `theme.json` holds colours, numbers and names from fixed lists (buttons, fonts, layout). There are no paths, addresses, scripts or fonts of its own.
+- **Fixed file names.** A theme is `theme.json` and at most one of `background.png`, `.jpg` or `.webp`, in a folder named by its ID (`a-z 0-9 -`, not a name that Windows reserves). From a `.tequila-theme` file, which is a zip, only those are read, and nothing is written by a name found in it.
+- **Size limits.** 64 KiB of text, a 4 MB picture of at most 4096 pixels a side, checked before it is unpacked. Names and descriptions are cut to one short line.
+- **Readable.** Text and surfaces have to pass a contrast check (WCAG ratios), so nobody is left unable to choose another theme.
+- **Never in the way.** The theme in use is read before the first frame. If that fails, the launcher has its own look and says so.
+- **Store.** A public repository (`themes.Page`) with an `index.json` that holds each `theme.json` and the SHA-256 of its files. It is asked when the themes page is opened, at most every ten minutes, and never at the start. A download that does not match the list is refused, and so is one whose ID differs. A missing repository counts as no themes yet.
 
 ## Platform notes
 

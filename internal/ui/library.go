@@ -779,6 +779,7 @@ func (a *App) corner(gtx layout.Context, it *instanceItem, size image.Point, cho
 	do, face, fg := a.library.playAction(a, it), gold, umber
 	if r != nil || !a.playable() {
 		face, fg = stone, white
+		backing(gtx, image.Rectangle{Max: image.Pt(side, side)})
 	}
 	it.play.block(gtx, do.name+" "+it.Name, face, 0, 0, do.icon.layout(gtx.Metric.PxToDp(side*7/10), fg))
 }
@@ -867,7 +868,7 @@ func (l *library) layoutMenu(gtx layout.Context, a *App, it *instanceItem) layou
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
-	return width(230, func(gtx layout.Context) layout.Dimensions {
+	return width(a.theme.fit(230), func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
 		for i := range do {
 			if a.has(it, actionIDs[i]) {

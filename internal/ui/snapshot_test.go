@@ -37,6 +37,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
+	"github.com/froyln/tequila-launcher/internal/themes"
 )
 
 // screen drives an App without a window, using real input events.
@@ -175,7 +176,8 @@ func newScreen(t *testing.T, scale float32) *screen {
 	}
 	a.viewSize = image.Pt(160, 90) // painting full size would slow the tests
 	signedIn(a, "Player", "player")
-	// The account services are never asked.
+	// The store of themes and the account services are never asked.
+	a.themeOffers = func(context.Context) ([]themes.Offer, error) { return nil, nil }
 	a.renew = func(context.Context, string) (auth.Session, error, error) {
 		return auth.Session{}, nil, auth.ErrExpired
 	}
@@ -946,7 +948,7 @@ func TestSnapshotMinimal(t *testing.T) {
 	s.click("Settings")
 	settle()
 	s.save(out, "m-settings")
-	a.prefs.section.clicks[1].Click()
+	a.prefs.section.clicks[sectionPanel].Click()
 	s.frame()
 	settle()
 	s.save(out, "m-settings-panel")
@@ -1199,7 +1201,7 @@ func TestSnapshot(t *testing.T) {
 	settle()
 	s.save(out, "9-small-details")
 	s.click("Settings")
-	a.prefs.section.clicks[1].Click()
+	a.prefs.section.clicks[sectionPanel].Click()
 	s.frame()
 	settle()
 	s.save(out, "9-small-settings")

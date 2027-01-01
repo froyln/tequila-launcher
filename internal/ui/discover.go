@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/text"
 	"gioui.org/widget"
 
@@ -886,7 +887,12 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 			fade(gtx, obsidian, image.Rectangle{Max: size}, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
 			gtx.Constraints = layout.Exact(size)
 			layout.NE.Layout(gtx, pad(10, 10, func(gtx layout.Context) layout.Dimensions {
-				return t.iconButtonAt(gtx, &d.close, &iconClose, lang.T("Close details"), layout.SE)
+				m := op.Record(gtx.Ops)
+				button := t.iconButtonAt(gtx, &d.close, &iconClose, lang.T("Close details"), layout.SE)
+				call := m.Stop()
+				backing(gtx, image.Rectangle{Max: button.Size})
+				call.Add(gtx.Ops)
+				return button
 			}))
 			return layout.Dimensions{Size: size}
 		}),

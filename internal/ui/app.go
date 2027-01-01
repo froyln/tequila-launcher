@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +40,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/mods"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
+	"github.com/froyln/tequila-launcher/internal/themes"
 )
 
 type page int
@@ -89,6 +89,14 @@ type App struct {
 	no, yes   clickable
 	modalArea struct{ outside, inside int }
 	modalAt   *image.Point // set for a menu, which opens at the mouse
+
+	look        *themes.Theme // the theme in use, or nil for the launcher's own look
+	lookTurn    int           // counts how often one was put on, to read its picture again
+	wall        *picture      // the background of the theme that was drawn last
+	wallOf      string        // and whose it is
+	gallery     gallery       // the themes page in Settings
+	themeOffers func(context.Context) ([]themes.Offer, error)
+	getTheme    func(context.Context, core.Dir, themes.Offer) (themes.Theme, error)
 
 	runs           map[string]*run // by instance
 	player         player
@@ -151,7 +159,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, renew: renew, forget: auth.Forget, fetchWardrobe: mojang.FetchWardrobe, wearSkin: mojang.WearSkin, wearCape: mojang.WearCape, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, renew: renew, forget: auth.Forget, fetchWardrobe: mojang.FetchWardrobe, wearSkin: mojang.WearSkin, wearCape: mojang.WearCape, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places, themeOffers: themes.Offers, getTheme: themes.Install}
 	th.async = a.async
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
@@ -164,6 +172,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		a.fail(lang.T("Your settings could not be read, so the defaults are in use. %s", err.Error()))
 	}
+	a.loadLook()
 	a.async(func() func() {
 		err := mods.Recover(dir) // before anything is read or started
 		launch.CleanUp(dir)
@@ -314,6 +323,7 @@ func (a *App) mayClose() bool {
 // refresh reads again what the user may have changed outside the launcher.
 func (a *App) refresh() {
 	a.library.reload(a)
+	a.gallery.open = false // the files of themes are read again
 	switch a.page {
 	case pageSkins:
 		a.skins.reload(a)
@@ -485,8 +495,6 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	a.local.nextFrame()
 	a.values["calm"] = a.settings.Calm
 	gtx.Values = a.values
-	gold = accents[max(slices.IndexFunc(accents, func(c accent) bool { return c.id == a.settings.Accent }), 0)].color
-
 	size := gtx.Constraints.Max
 	// A larger interface, as far as the window has room for it.
 	scale := float32(a.settings.Scale) / 100
@@ -494,7 +502,11 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	gtx.Metric.PxPerDp *= scale
 	gtx.Metric.PxPerSp *= scale
 	a.wide = size.X >= gtx.Dp(1180)
-	lift(a.minimal() || a.settings.Plain)
+	a.dress(a.look)
+	a.theme.setFont(fontName)
+	if a.page != pageSettings || a.prefs.section.index != sectionThemes {
+		a.gallery.open = false
+	}
 	base := gtx
 	a.theme.covered = a.modal != nil
 	if a.modal != nil {
@@ -728,6 +740,9 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 		}
 	}
 	all := image.Rectangle{Max: size}
+	if a.wallpaper(gtx, size) {
+		return
+	}
 	switch {
 	case a.page == pageForm && !a.minimal():
 		fill(gtx, obsidian, all)
@@ -756,8 +771,8 @@ func (a *App) layoutCard(gtx layout.Context) layout.Dimensions {
 	d := a.layoutPanel(gtx)
 	call := m.Stop()
 	r := image.Rectangle{Max: d.Size}
-	defer clip.UniformRRect(r, gtx.Dp(14)).Push(gtx.Ops).Pop()
-	fill(gtx, obsidian, r)
+	defer clip.UniformRRect(r, gtx.Dp(unit.Dp(cardEdge))).Push(gtx.Ops).Pop()
+	fill(gtx, alpha(obsidian, opacity(0xff)), r)
 	call.Add(gtx.Ops)
 	return d
 }
@@ -918,7 +933,7 @@ func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 // sideBar is the navigation when the user puts it on the left or right.
 func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
 	t, size := a.theme, gtx.Constraints.Max
-	fill(gtx, alpha(obsidian, 0xe0), image.Rectangle{Max: size})
+	fill(gtx, alpha(obsidian, opacity(0xe0)), image.Rectangle{Max: size})
 	gtx.Constraints.Min.Y = 0
 	y := gtx.Dp(80)
 	head := gtx
@@ -1050,7 +1065,7 @@ func (a *App) pickFrom(names []string, chosen int, do func(i int)) {
 			}
 		}
 		gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(400))
-		return width(230, func(gtx layout.Context) layout.Dimensions {
+		return width(a.theme.fit(230), func(gtx layout.Context) layout.Dimensions {
 			return a.theme.list(gtx, list, len(names), func(gtx layout.Context, i int) layout.Dimensions {
 				mark := new(icon) // empty
 				if i == chosen {
@@ -1099,6 +1114,9 @@ func (a *App) layoutModal(gtx layout.Context) {
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	grown := op.Record(gtx.Ops)
 	sheet(gtx, dialogFace, image.Rectangle{Max: d.Size})
+	if buttonStyle == "outline" { // or it could not be told from a dark window
+		hairline(gtx, alpha(mist, 0x90), image.Rectangle{Max: d.Size})
+	}
 	// The dialog has its own area so that clicks on it stay inside.
 	inside := clip.Rect{Max: d.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.modalArea.inside)
