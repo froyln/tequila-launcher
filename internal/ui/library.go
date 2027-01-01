@@ -56,6 +56,7 @@ type library struct {
 	lines  []line                // what the last frame showed
 
 	panel, menu [10]clickable    // the same actions beside the grid and on right-click
+	logBeside   clickable        // the Log button beside Stop
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
 	lastIn      f32.Point        // where the click that opened the panel was
@@ -274,7 +275,7 @@ func (l *library) actions(a *App, it *instanceItem) [10]action {
 		}},
 		{lang.T("Duplicate"), "Ctrl+D", &iconCopy, func() { l.duplicate(a, it) }},
 		{lang.T("Export modpack"), "", &iconShare, func() { a.openExport(it) }},
-		{lang.T("Log"), "", &iconLines, func() { a.showLog(it.ID, lang.T("Log of %s", it.Name)) }},
+		{lang.T("Log"), "", &iconLines, func() { a.showLog(it.ID, lang.T("Log of %s", it.Name), false) }},
 		{lang.T("Move to trash"), "Delete", &iconTrash, func() {
 			if a.active(it.ID) != nil {
 				a.say(lang.T("%s is in use. Stop it first.", it.Name))
@@ -436,6 +437,9 @@ func (l *library) update(gtx layout.Context, a *App) {
 	it := l.current()
 	if it != nil {
 		do := l.actions(a, it)
+		if l.logBeside.Clicked(gtx) {
+			a.showLog(it.ID, lang.T("Log of %s", it.Name), false)
+		}
 		for i := range do {
 			if l.panel[i].Clicked(gtx) {
 				do[i].do()
@@ -832,6 +836,9 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		for i := range do {
 			if i == 0 || !shows(actionIDs[i]) || !a.has(it, actionIDs[i]) {
 				continue
+			}
+			if r := a.active(it.ID); actionIDs[i] == "Log" && r != nil && r.game != nil {
+				continue // it is beside Stop
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.actionRow(gtx, &l.panel[i], do[i])

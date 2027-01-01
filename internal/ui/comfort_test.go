@@ -145,3 +145,22 @@ func TestHint(t *testing.T) {
 		t.Fatal("the hint stays")
 	}
 }
+
+func TestLogLines(t *testing.T) {
+	log := []string{"start", "[x/ERROR]: harmless", "java.lang.Exception: same", "at a", "[x/FATAL]: end", "bye"}
+	for _, c := range []struct {
+		after int
+		find  string
+		want  int
+	}{{-1, "", 1}, {1, "", 4}, {4, "", 1}, {-1, "BYE", 5}, {5, "bye", 5}, {-9, "a", 0}, {-1, "nothing", -1}} {
+		if got := nextLine(log, c.after, c.find); got != c.want {
+			t.Errorf("after %d, %q: %d, want %d", c.after, c.find, got, c.want)
+		}
+	}
+	if nextLine(nil, -1, "") != -1 || cause([]string{"fine"}) != -1 {
+		t.Error("finds something in nothing")
+	}
+	if cause(log) != 1 || cause(append(log, "---- Minecraft Crash Report ----")) != 6 {
+		t.Error("starts at the wrong line")
+	}
+}

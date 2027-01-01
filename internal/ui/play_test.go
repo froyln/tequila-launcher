@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/semantic"
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -177,7 +178,13 @@ func TestPlay(t *testing.T) {
 	}
 	a.toast = toast{}
 	picture("play-running")
-	s.click("Log")
+	s.frame()
+	for _, n := range s.router.AppendSemantics(nil) {
+		if n.Desc.Class == semantic.Button && n.Desc.Label == "Log" {
+			t.Error("the log is twice in the panel")
+		}
+	}
+	s.click("Log of Beans")
 	picture("play-log")
 	s.click("Copy")
 	s.click("Close")
@@ -626,5 +633,113 @@ func TestSignInFails(t *testing.T) {
 	s.waitFor("the reason", func() bool { return a.toast.bad })
 	if a.modal != nil {
 		t.Error("still waits for the browser")
+	}
+}
+
+// TestCrashHelp covers what is said after a crash, and opening the log by itself.
+func TestCrashHelp(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: core.MinMemory}); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	var game *fakeGame
+	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
+		game = newFakeGame()
+		return game, "", nil
+	}
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return s.has("Play Beans") })
+	start := func(line string) {
+		t.Helper()
+		s.click("Play Beans")
+		id := a.library.items[0].ID // the log can be over the buttons
+		s.waitFor("the game", func() bool { r := a.active(id); return r != nil && r.game != nil })
+		game.lines = append(game.lines, line)
+	}
+	crash := func() {
+		game.end(errors.New("exit status 1"))
+		s.waitFor("the crash", func() bool { return a.modal != nil && s.has("Repair game files") })
+		s.frame()
+	}
+	out := os.Getenv("TEQUILA_SNAPSHOT")
+	picture := func(name string) {
+		if out == "" {
+			return
+		}
+		was := s.size
+		for _, design := range []string{"minimal", "worlds"} {
+			a.settings.Design = design
+			for _, size := range []image.Point{was, image.Pt(960, 620)} {
+				s.size = size
+				a.settings.Tabs = "top"
+				if size != was {
+					a.settings.Tabs = "left"
+				}
+				s.frame()
+				s.waitFor("pictures", func() bool {
+					return a.worlds.loading == 0 && time.Since(a.backdrop.changed) > blend+100*time.Millisecond
+				})
+				s.save(out, name+"-"+design+"-"+strconv.Itoa(size.X))
+			}
+		}
+		a.settings.Design, a.settings.Tabs, s.size = "minimal", "top", was
+		s.frame()
+	}
+
+	start("[12:00:00] [Render thread/INFO]: fine")
+	if a.modal != nil {
+		t.Fatal("the log opened without being asked to")
+	}
+	picture("crash-running")
+	s.click("Log of Beans")
+	if a.modal == nil {
+		t.Fatal("the button beside Stop did not open the log")
+	}
+	s.click("Close")
+
+	game.lines = append(game.lines, "java.lang.OutOfMemoryError: Java heap space")
+	crash()
+	picture("crash-memory")
+	s.click("Give it 3 GB")
+	s.waitFor("more memory", func() bool {
+		saved, err := a.dir.ListInstances()
+		return err == nil && saved[0].MemoryMB == core.MinMemory+2048
+	})
+	if a.modal != nil {
+		t.Error("the crash stayed open after its fix")
+	}
+
+	a.settings.OpenLog = true
+	start("[12:00:00] [Render thread/INFO]: fine")
+	if a.modal == nil {
+		t.Fatal("the log did not open with the game")
+	}
+	crash() // in place of the log
+	if s.has("Show mods") || s.has("Use Mojang's Java") {
+		t.Error("an unknown crash has a fix")
+	}
+	picture("crash-unknown")
+	s.click("Close")
+	if a.modal != nil {
+		t.Fatal("the crash was stacked on the log")
+	}
+
+	start("Mixin apply for mod sodium failed")
+	game.end(nil)
+	s.waitFor("the end", func() bool { return a.active(a.library.items[0].ID) == nil })
+	if a.modal == nil {
+		t.Fatal("the log closed with the game")
+	}
+	a.modal, a.settings.OpenLog = nil, false
+
+	start("Mixin apply for mod sodium failed")
+	crash()
+	picture("crash-mod")
+	s.click("Show mods")
+	if a.modal != nil || a.page != pageContents {
+		t.Fatal("the mods did not open")
 	}
 }

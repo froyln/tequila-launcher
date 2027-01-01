@@ -19,7 +19,7 @@ import (
 
 // tables are the variables that hold texts to be translated where they are
 // shown. Identifiers in them start with a small letter.
-var tables = []string{"accents", "sectionNames", "panelParts", "tabs", "kindNames", "sortNames", "orderNames", "shotOrderNames", "about", "long", "All"}
+var tables = []string{"accents", "sectionNames", "panelParts", "tabs", "kindNames", "sortNames", "orderNames", "shotOrderNames", "about", "long", "All", "signs", "broken", "newJava"}
 
 // categories are those of Modrinth, as the launcher writes them. CurseForge's
 // stay in English.
@@ -57,8 +57,13 @@ func used(t *testing.T) map[string]string {
 			case *ast.ValueSpec:
 				if slices.ContainsFunc(n.Names, func(i *ast.Ident) bool { return slices.Contains(tables, i.Name) }) {
 					ast.Inspect(n, func(n ast.Node) bool {
+						if c, ok := n.(*ast.CallExpr); ok { // not the patterns of crash.go
+							if f, ok := c.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "MustCompile" {
+								return false
+							}
+						}
 						if e, ok := n.(ast.Expr); ok {
-							if s, ok := text(e); ok && s != "" && unicode.IsUpper(rune(s[0])) {
+							if s, ok := text(e); ok && s != "" && (unicode.IsUpper(rune(s[0])) || strings.HasPrefix(s, "%s ")) {
 								keys[s] = path
 							}
 						}

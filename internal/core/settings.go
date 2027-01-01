@@ -101,6 +101,9 @@ type Settings struct {
 	Quiet bool   `json:"quiet,omitempty"`
 	Told  string `json:"told,omitempty"`
 
+	// OpenLog opens the log of a game when it starts.
+	OpenLog bool `json:"openLog,omitempty"`
+
 	// Snapshots includes snapshots when choosing a Minecraft version.
 	Snapshots bool `json:"snapshots"`
 	// MemoryMB and Loader are given to newly created instances.

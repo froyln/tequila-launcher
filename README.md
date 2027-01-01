@@ -11,7 +11,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Separate instances.** Every instance has its own mods, configs, saves and resource packs.
 - **A world for each one.** Every instance has its own block world as its picture. Pick a landscape and shuffle through its seasons and times of day until you like it, or use a picture or GIF of your own.
 - **Everything in one place.** See all your instances at once, sorted into groups, in the order you like, and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
-- **Press Play and it works.** The launcher gets Minecraft, the right Java and the mod loader by itself, and shows how far it is. If the game crashes, its log opens, and damaged game files can be repaired.
+- **Press Play and it works.** The launcher gets Minecraft, the right Java and the mod loader by itself, and shows how far it is. If the game crashes, Tequila shows its log, says why when it knows, and offers a fix such as more memory or a repair.
 - **Your own Java settings.** Choose the memory, Java, its options and the size of the window for each instance, or leave it all alone.
 - **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D. Type a player's name to see the skins and capes they have worn.
 - **Screenshots.** Browse the pictures from all your instances in one place.
@@ -69,7 +69,7 @@ packaging/build.sh
 1. Start `tequila-launcher`.
 2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading.
 3. Click an instance to select it. What you can do with it is in the side bar, and on a right-click. With the side bar off, Play is on the instance itself.
-4. Choose **Play**. The first time takes a while, as the game is downloaded. **Stop** closes a game, and **Log** shows what it wrote.
+4. Choose **Play**. The first time takes a while, as the game is downloaded. **Stop** closes a game, and **Log** beside it shows what it writes.
 5. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.
 6. To add mods, select an instance and choose **Mods and packs**, then **Add mods**. Pick one and choose **Install**. The same page lists what is installed and looks for updates. Mods need an instance with a mod loader.
 7. For a modpack, choose **Modpacks** in **Discover**, pick one and choose **Install**. It becomes a new instance. For a `.mrpack` or CurseForge `.zip` file on your computer, choose **New instance**, **Import** and then **A modpack file**. If some files may only be downloaded from their own web page, the launcher tells you which ones and opens the pages. Download them there, and it takes them from your Downloads folder by itself. **Mods and packs** shows when there is an update, and lets you choose any other version.

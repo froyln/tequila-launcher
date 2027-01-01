@@ -5,17 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"io"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/widget"
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -264,6 +261,9 @@ func (a *App) start(it *instanceItem) {
 			r.game, r.since = game, time.Now()
 			a.started(in, number)
 			a.follow(in, r)
+			if a.settings.OpenLog && a.modal == nil {
+				a.showLog(in.ID, lang.T("Log of %s", in.Name), false)
+			}
 		}
 	})
 }
@@ -298,7 +298,7 @@ func (a *App) follow(in core.Instance, r *run) {
 			r.over = true
 			a.addTime(in.ID, time.Since(r.since))
 			if err != nil {
-				a.showLog(in.ID, lang.T("%s stopped because of an error", in.Name))
+				a.showLog(in.ID, lang.T("%s stopped because of an error", in.Name), true)
 			}
 		}
 	})
@@ -590,9 +590,39 @@ func (l *library) playButton(gtx layout.Context, a *App, it *instanceItem, do ac
 			return layout.Dimensions{Size: size}
 		}), gap(10),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return l.panel[0].block(gtx, do.name+" "+it.Name, stone, 7, 16, func(gtx layout.Context) layout.Dimensions {
-				return row(gtx, layout.Rigid(do.icon.layout(18, white)), gap(6), layout.Rigid(t.strong(16, white, do.name)))
-			})
+			stop := func(gtx layout.Context) layout.Dimensions {
+				return l.panel[0].block(gtx, do.name+" "+it.Name, stone, 7, 16, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Rigid(do.icon.layout(18, white)), gap(6), layout.Rigid(t.strong(16, white, do.name)))
+				})
+			}
+			if r.game == nil {
+				return stop(gtx)
+			}
+			size := func(s string) image.Point { // of these words
+				gtx := gtx
+				gtx.Constraints.Min = image.Point{}
+				m := op.Record(gtx.Ops)
+				d := t.strong(16, white, s)(gtx)
+				m.Stop()
+				return d.Size
+			}
+			wide := func(s string) int { return size(s).X + gtx.Dp(18+6+2*16) } // of a button
+			// So that both are as tall, also when one has only its picture.
+			gtx.Constraints.Min.Y = size(do.name).Y
+			// Stop keeps the larger part, and without room for its word the log
+			// has only its picture.
+			name, rest := lang.T("Log of %s", it.Name), gtx.Constraints.Max.X-gtx.Dp(8)-wide(lang.T("Log"))
+			words := rest >= wide(do.name) && rest >= wide(lang.T("Log"))
+			return row(gtx, layout.Flexed(1, stop), gap(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !words {
+					d := l.logBeside.block(gtx, name, stone, 7, 11, iconLines.layout(18, white))
+					t.hint(gtx, &l.logBeside, d.Size, name, layout.NE)
+					return d
+				}
+				return l.logBeside.block(gtx, name, stone, 7, 16, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Rigid(iconLines.layout(18, white)), gap(6), layout.Rigid(t.strong(16, white, lang.T("Log"))))
+				})
+			}))
 		}))
 }
 
@@ -602,72 +632,4 @@ func bar(gtx layout.Context, size image.Point, part float32) {
 	if w := int(float32(size.X) * part); w > 0 {
 		sheet(gtx, gold, image.Rect(0, 0, max(w, size.Y), size.Y))
 	}
-}
-
-// showLog opens what the game has written since it was started last.
-func (a *App) showLog(id, head string) {
-	r := a.runs[id]
-	if r == nil || r.game == nil {
-		return
-	}
-	list := &widget.List{}
-	var copied, files, mend, done clickable
-	a.showModal(func(gtx layout.Context) layout.Dimensions {
-		t := a.theme
-		lines, _ := r.game.Log()
-		list.ScrollToEnd = len(lines) > 40 // a short log starts at the top
-		if copied.Clicked(gtx) {
-			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(strings.Join(lines, "\n")))})
-			a.say(lang.T("Log copied. Look through it before you post it, as it can hold your name."))
-		}
-		if files.Clicked(gtx) {
-			a.open(a.dir.GameDir(id))
-		}
-		if done.Clicked(gtx) {
-			a.modal = nil
-		}
-		if mend.Clicked(gtx) {
-			if it := a.library.instance(id); it != nil && a.repair(it) {
-				a.modal = nil
-			}
-		}
-		if !r.over {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(2 * pollEvery)})
-		}
-		return width(820, func(gtx layout.Context) layout.Dimensions {
-			return column(gtx,
-				layout.Rigid(t.strongs(0, 2, heading, white, head)), gap(12),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Max.Y = min(gtx.Dp(420), gtx.Constraints.Max.Y-gtx.Dp(60))
-					gtx.Constraints.Min = gtx.Constraints.Max
-					if len(lines) == 0 {
-						return t.text(body, regular, mist, lang.T("Nothing yet."))(gtx)
-					}
-					return t.list(gtx, list, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
-						fg := mist
-						if s := lines[i]; strings.Contains(s, "/ERROR]") || strings.Contains(s, "/FATAL]") || strings.Contains(s, "Exception") {
-							fg = blush
-						}
-						return layout.Inset{Right: 14, Bottom: 2}.Layout(gtx, t.lines(0, small, regular, fg, lines[i]))
-					})
-				}), gap(16),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = 0
-					return row(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return t.button(gtx, &done, gold, nil, lang.T("Close")) }), gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &copied, stone, &iconCopy, lang.T("Copy"))
-						}), gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return t.button(gtx, &files, stone, &iconFolder, lang.T("Open folder"))
-						}), gap(8),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if !r.over {
-								return layout.Dimensions{}
-							}
-							return t.button(gtx, &mend, stone, nil, lang.T("Repair game files"))
-						}))
-				}))
-		})(gtx)
-	})
 }

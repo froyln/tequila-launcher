@@ -40,7 +40,11 @@ An idle launcher draws nothing. See [Motion](#motion).
 
 `play.go` follows a game from the click to its end. A `run` belongs to an instance and is preparing, running or over. `playAction` gives the main button its meaning: Play, Cancel while preparing, Stop while running, which asks first, and End now if the game does not react. Enter and a double click only ever start a game. While something is being prepared, the step and its share show in the panel and on the tile, and the page is drawn four times a second; otherwise nothing is drawn. Games that were started before the launcher was closed are found again when it opens (`findGames`).
 
-Nothing starts before somebody has signed in, not even the demo, as Mojang asks of launchers. The log can be read from the first line until the launcher closes, and opens by itself after a crash.
+Nothing starts before somebody has signed in, not even the demo, as Mojang asks of launchers. While nobody can sign in at all, Play is grey and the panel says why. Otherwise the navigation shows the active account (`App.account`); a click on it opens a menu to switch, add or manage accounts.
+
+The log (`log.go`) can be read from the first line until the launcher closes. It has a search, and steps through the errors when nothing is searched for. After a crash it opens by itself, at the crash report or else at the first error, with a card above the search that says why, if Tequila is certain, and has a button for the fix: more or less memory, the mods page, Mojang's Java or a repair. While a game runs, a Log button stands beside Stop (only its picture where the word does not fit), in place of the Log action. A setting under Files opens the log when a game starts, unless a dialog is open.
+
+Buttons with only an icon show their name once the mouse rests on them (`theme.hint`).
 
 Messages appear at the bottom right. Ordinary ones leave after six seconds, errors stay until clicked.
 

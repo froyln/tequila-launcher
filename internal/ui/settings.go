@@ -42,7 +42,7 @@ type prefs struct {
 	source                                    choice
 	loader, language                          clickable
 	animate, gifs, snapshots, look, newer     clickable
-	choose                                    clickable
+	choose, openLog                           clickable
 	parts                                     [13]clickable
 	memory                                    stepper
 
@@ -167,7 +167,7 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	if mb := p.memory.update(gtx, s.MemoryMB); mb != s.MemoryMB {
 		s.MemoryMB, save = mb, true
 	}
-	for c, v := range map[*clickable]*bool{&p.animate: &s.Calm, &p.gifs: &s.Frozen, &p.snapshots: &s.Snapshots} {
+	for c, v := range map[*clickable]*bool{&p.openLog: &s.OpenLog, &p.animate: &s.Calm, &p.gifs: &s.Frozen, &p.snapshots: &s.Snapshots} {
 		if c.Clicked(gtx) {
 			*v, save = !*v, true
 		}
@@ -453,6 +453,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			})
 		}
 		setting(lang.T("Tequila %s", web.Version), lang.T("When it starts, it can ask GitHub whether there is a newer version."), check(&p.look, !s.Quiet, lang.T("Look for new versions")))
+		setting(lang.T("Log"), lang.T("What the game writes while it runs."), check(&p.openLog, s.OpenLog, lang.T("Open when a game starts")))
 		setting(lang.T("Data folder"), string(a.dir), func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.folder, stone, &iconFolder, lang.T("Open folder"))
 		})
