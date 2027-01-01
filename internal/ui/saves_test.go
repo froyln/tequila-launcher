@@ -23,6 +23,7 @@ import (
 func TestSaves(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
+	a.settings.Design = "worlds"
 	add := func(name, version string) core.Instance {
 		in, err := a.dir.CreateInstance(core.Instance{Name: name, GameVersion: version, Loader: core.Vanilla, MemoryMB: 4096, Scene: "frost", Seed: 7})
 		if err != nil {

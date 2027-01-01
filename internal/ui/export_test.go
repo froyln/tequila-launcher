@@ -20,6 +20,7 @@ import (
 func TestExport(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
+	a.settings.Design = "worlds"
 	in, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.20.1", Loader: core.Forge, MemoryMB: 4096, Scene: "frost", Seed: 7})
 	if err != nil {
 		t.Fatal(err)

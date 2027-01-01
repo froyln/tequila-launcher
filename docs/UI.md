@@ -66,7 +66,7 @@ A reload keeps the existing `instanceItem` of each instance. Replacing it would 
 
 ### Two designs
 
-`settings.Design` is "worlds" or "minimal", and `App.minimal` asks for it. Both use the same colours, widgets and motion, so a new page works in both without extra code. The minimal one differs in these places:
+`settings.Design` is "minimal", which is the default, or "worlds". `App.minimal` asks for it, and anything but "worlds" is minimal. Both use the same colours, widgets and motion, so a new page works in both without extra code. The minimal one differs in these places:
 
 - The background is plain (`ground`), and the picture in the panel is lower.
 - Instances are small pictures with their names below (`iconTile` in `minimal.go`).

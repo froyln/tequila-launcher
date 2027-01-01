@@ -967,6 +967,7 @@ func TestSnapshot(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
 	a.viewSize = image.Pt(1600, 900)
+	a.settings.Design = "worlds"
 	// Wait for pictures and for the blend between worlds.
 	settle := func() {
 		s.waitFor("pictures", func() bool {

@@ -14,7 +14,7 @@ import (
 // minimal reports whether the user prefers the minimal design. It has the same
 // colours, buttons and motion as the other one, but instances are small icons
 // and the background is plain. Large worlds are not even painted.
-func (a *App) minimal() bool { return a.settings.Design == "minimal" }
+func (a *App) minimal() bool { return a.settings.Design != "worlds" }
 
 // small returns the picture of a world for the panel.
 func (a *App) small(w world, keep bool) *picture {

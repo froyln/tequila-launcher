@@ -23,6 +23,13 @@ func (s *screen) bounds(label string) image.Rectangle {
 	return image.Rectangle{}
 }
 
+func TestMinimalIsDefault(t *testing.T) {
+	s := newScreen(t, 1)
+	if s.app.settings.Design != "minimal" || !s.app.minimal() {
+		t.Fatalf("design %q", s.app.settings.Design)
+	}
+}
+
 // TestNarrowRow checks that a wide control goes below its text rather than
 // crushing it.
 func TestNarrowRow(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 func TestTrash(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
+	a.settings.Design = "worlds"
 	var last core.Instance
 	for _, name := range []string{"Beans", "Create: Above and Beyond, my long winter world"} {
 		in, err := a.dir.CreateInstance(core.Instance{Name: name, GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096, Scene: "frost", Seed: 7})
