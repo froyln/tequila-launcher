@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package soft
 
@@ -408,8 +408,8 @@ func (b *brush) item(c *Canvas, index int32, r image.Rectangle) {
 	}
 	b.clip(index, r)
 	opacity := uint32(it.opacity*65536 + 0.5)
-	if it.solid && it.stretched() && !c.Swap && len(b.masks)+len(b.over) == 0 {
-		b.stretch(it, r, c.Pix[(r.Min.Y-c.Rect.Min.Y)*c.Stride+(r.Min.X-c.Rect.Min.X)*4:], c.Stride)
+	if it.solid && it.stretched() && len(b.masks)+len(b.over) == 0 {
+		b.stretch(it, r, c.Swap, c.Pix[(r.Min.Y-c.Rect.Min.Y)*c.Stride+(r.Min.X-c.Rect.Min.X)*4:], c.Stride)
 		return
 	}
 	source := b.source(it, r)
@@ -421,25 +421,41 @@ func (b *brush) item(c *Canvas, index int32, r image.Rectangle) {
 		pixels := source(y)
 		for _, s := range runs {
 			to, from := c.row(y, s.from, s.to), pixels[(s.from-r.Min.X)*4:(s.to-r.Min.X)*4]
+			i, j := it.full(y, s)
+			if opacity == 65536 && i < j {
+				if c.Swap {
+					swapRow(to[i:j], from[i:j])
+				} else {
+					copy(to[i:j], from[i:j])
+				}
+				b.blendRow(c, to[:i], from, nil, opacity)
+				b.blendRow(c, to[j:], from[j:], nil, opacity)
+				continue
+			}
+			if i >= j {
+				b.blendRow(c, to, from, s.cover, opacity)
+				continue
+			}
 			if c.Swap {
 				b.pixels = grow(b.pixels, len(from))
 				swapRow(b.pixels, from)
 				from = b.pixels
 			}
-			i, j := it.full(y, s)
-			if i >= j {
-				blendRow(to, from, s.cover, opacity)
-				continue
-			}
 			blendRow(to[:i], from, nil, opacity)
-			if opacity == 65536 {
-				copy(to[i:j], from[i:])
-			} else {
-				over(to[i:j], from[i:], opacity>>8)
-			}
+			over(to[i:j], from[i:j], opacity>>8)
 			blendRow(to[j:], from[j:], nil, opacity)
 		}
 	}
+}
+
+// blendRow is for pixels that still have red first.
+func (b *brush) blendRow(c *Canvas, to, from []byte, cover []uint8, opacity uint32) {
+	if c.Swap {
+		b.pixels = grow(b.pixels, len(to))
+		swapRow(b.pixels, from[:len(to)])
+		from = b.pixels
+	}
+	blendRow(to, from, cover, opacity)
 }
 
 // full is the part of a run, in bytes, where a picture hides what is behind it,
@@ -579,13 +595,6 @@ func blendRow(to, from []byte, cover []uint8, opacity uint32) {
 			continue
 		}
 		blend(d, scale(light[s[0]], k), scale(light[s[1]], k), scale(light[s[2]], k), scale(uint32(s[3])*257, k))
-	}
-}
-
-func swapRow(to, from []byte) {
-	for i := 0; i+3 < len(to) && i+3 < len(from); i += 4 {
-		v := binary.LittleEndian.Uint32(from[i:])
-		binary.LittleEndian.PutUint32(to[i:], v&0xff00ff00|v>>16&0xff|v&0xff<<16)
 	}
 }
 

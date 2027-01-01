@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package soft
 
@@ -41,7 +41,7 @@ func (b *brush) source(it *item, r image.Rectangle) func(y int) []byte {
 		line := r.Dx() * 4
 		b.out = grow(b.out, line*r.Dy())
 		out := b.out
-		b.stretch(it, r, out, line)
+		b.stretch(it, r, false, out, line)
 		return func(y int) []byte { return out[(y-r.Min.Y)*line:] }
 	}
 	// Each pixel is a mix of those that it covers, or of the closest ones.
@@ -103,7 +103,7 @@ func (p *Painter) keep(total int) {
 				for y := it.bounds.Min.Y; y < it.bounds.Max.Y; y += tileHeight {
 					r := it.bounds
 					r.Min.Y, r.Max.Y = y, min(y+tileHeight, r.Max.Y)
-					b.stretch(it, r, img.Pix[img.PixOffset(r.Min.X, y):], img.Stride)
+					b.stretch(it, r, false, img.Pix[img.PixOffset(r.Min.X, y):], img.Stride)
 				}
 				brushes.Put(b)
 				p.still = still{it.id, &picture{RGBA: img, solid: true}}
@@ -119,7 +119,7 @@ func (p *Painter) keep(total int) {
 // stretch is for a picture that is much larger on screen, such as the one behind
 // everything. So close to each other, pixels can be mixed as they are stored, and
 // only the two closest ones each way.
-func (b *brush) stretch(it *item, r image.Rectangle, out []byte, stride int) {
+func (b *brush) stretch(it *item, r image.Rectangle, swap bool, out []byte, stride int) {
 	m, img, line := it.from, it.img, r.Dx()*4
 	across := weights(b.across, m.a, m.c, r.Min.X, r.Dx(), img.Rect.Dx(), 1)
 	down := weights(b.down, m.e, m.f, r.Min.Y, r.Dy(), img.Rect.Dy(), 1)
@@ -134,6 +134,9 @@ func (b *brush) stretch(it *item, r image.Rectangle, out []byte, stride int) {
 		have[y&1] = y
 		from := img.Pix[img.PixOffset(img.Rect.Min.X, img.Rect.Min.Y+int(y)):]
 		widen(row, from, across)
+		if swap {
+			swapRow(row, row)
+		}
 		return row
 	}
 	shares := b.shares[:0]

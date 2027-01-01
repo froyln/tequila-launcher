@@ -1,5 +1,3 @@
-//go:build linux
-
 package soft
 
 /*
@@ -19,6 +17,12 @@ static void between(uint8_t *restrict to, int stride, const uint8_t *restrict a,
 static void over(uint8_t *to, const uint8_t *from, int k, int n) {
 	uint16_t a = k, b = 256 - k;
 	for (int i = 0; i < n; i++) to[i] = (uint16_t)(from[i] * a + to[i] * b + 128) >> 8;
+}
+
+static void swap_row(uint8_t *to, const uint8_t *from, int n) {
+	uint32_t *t = (uint32_t *)to;
+	const uint32_t *f = (const uint32_t *)from;
+	for (int i = 0; i < n; i++) t[i] = (f[i] & 0xff00ff00) | (f[i] >> 16 & 0xff) | (f[i] & 0xff) << 16;
 }
 
 typedef struct { int32_t from, to; uint32_t first, mid, last; } weight;
@@ -44,8 +48,8 @@ import "C"
 
 import "unsafe"
 
-// between writes a row for each share, stride bytes after the one before, which is how many parts of 256 are of a.
-// The rest is of b.
+// between writes a row for each share, stride bytes after the one before. A share
+// is how many parts of 256 are of a. The rest is of b.
 func between(to []byte, stride int, a, b []byte, shares []uint16) {
 	_ = to[stride*(len(shares)-1)+len(a)-1]
 	C.between((*C.uint8_t)(&to[0]), C.int(stride), (*C.uint8_t)(&a[0]), (*C.uint8_t)(&b[0]), (*C.uint16_t)(unsafe.Pointer(&shares[0])), C.int(len(shares)), C.int(len(a)))
@@ -63,5 +67,13 @@ func over(to, from []byte, k uint32) {
 	if len(to) > 0 {
 		_ = from[len(to)-1]
 		C.over((*C.uint8_t)(&to[0]), (*C.uint8_t)(&from[0]), C.int(k), C.int(len(to)))
+	}
+}
+
+// swapRow changes the places of red and blue.
+func swapRow(to, from []byte) {
+	if len(from) > 0 {
+		_ = to[len(from)-1]
+		C.swap_row((*C.uint8_t)(&to[0]), (*C.uint8_t)(&from[0]), C.int(len(from)/4))
 	}
 }

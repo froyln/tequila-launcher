@@ -210,7 +210,8 @@ func Run(dir core.Dir) error {
 	}
 	w := new(app.Window)
 	w.Option(app.Title("Tequila"), app.Size(1180, 740), app.MinSize(960, 620))
-	light := soft.Available() // no graphics driver, which takes half of the memory
+	light, bare := soft.Available() // no graphics driver, which takes half of the memory
+	light = light && !bare          // as Gio only draws a title bar with the graphics card
 	var view soft.Window
 	w.Option(app.CustomRenderer(light))
 	a, err := newApp(dir, w.Invalidate)
@@ -295,12 +296,24 @@ func sayOpen() error {
 	}
 	w := new(app.Window)
 	w.Option(app.Title("Tequila"), app.Size(460, 220), app.MinSize(420, 200))
+	light, bare := soft.Available()
+	light = light && !bare // as Gio only draws a title bar with the graphics card
+	var view soft.Window
+	w.Option(app.CustomRenderer(light))
 	var ops op.Ops
 	var done clickable
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case *app.ClosingEvent:
+			view.Close()
+		case app.ViewEvent:
+			if light {
+				if err := view.Attach(e); err != nil {
+					return err
+				}
+			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			if done.Clicked(gtx) {
@@ -311,6 +324,11 @@ func sayOpen() error {
 				return t.button(gtx, &done, gold, nil, lang.T("Close"))
 			})
 			e.Frame(gtx.Ops)
+			if light {
+				if err := view.Frame(gtx.Ops, e.Size, e.Metric.PxPerDp); err != nil {
+					return err
+				}
+			}
 		}
 	}
 }

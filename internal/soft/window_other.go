@@ -1,6 +1,6 @@
-//go:build !linux
+//go:build !linux && !windows
 
-// Package soft draws the window without a graphics card, in Linux only so far.
+// Package soft draws the window without a graphics card, in Linux and Windows.
 package soft
 
 import (
@@ -12,7 +12,7 @@ import (
 )
 
 // Available is false where Gio draws the window.
-func Available() bool { return false }
+func Available() (ok, bare bool) { return false, false }
 
 // Window does nothing here.
 type Window struct{}

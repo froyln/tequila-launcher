@@ -67,19 +67,21 @@ static const struct wl_callback_listener awake_listener = {on_awake};
 // events that Gio, which knows nothing of it, would still wait for.
 static void wake(struct wl_display *d) { wl_callback_add_listener(wl_display_sync(d), &awake_listener, NULL); }
 
-// probe reports if the system takes pictures and draws title bars.
+// probe returns 0 without Wayland, 1 if the system does not take pictures, 2 if it
+// does and 3 if it draws title bars too.
 static int probe(void) {
 	struct wl_display *d = wl_display_connect(NULL);
 	if (!d) return 0;
 	globals g = {0};
 	struct wl_event_queue *q = find_globals(d, &g);
-	int ok = q && g.decorated;
+	int found = 1;
 	if (q) {
+		found = g.decorated ? 3 : 2;
 		wl_shm_destroy(g.shm);
 		wl_event_queue_destroy(q);
 	}
 	wl_display_disconnect(d);
-	return ok;
+	return found;
 }
 
 static void on_release(void *data, struct wl_buffer *b) { ((sheet *)data)->busy = 0; }
@@ -122,24 +124,42 @@ import (
 	"errors"
 	"image"
 	"os"
-	"sync"
 	"unsafe"
 
 	"gioui.org/app"
-	"gioui.org/op"
 )
 
-// Available reports if a window can do without a graphics card. Otherwise Gio
-// draws it: in X11, where the system leaves title bars to the program, as GNOME
-// does, and if TEQUILA_GPU is set. WAYLAND_SOCKET can only be connected to once.
-func Available() bool {
-	return os.Getenv("TEQUILA_GPU") == "" && os.Getenv("WAYLAND_SOCKET") == "" && C.probe() != 0
+// Available reports if a window can do without a graphics card, and if it is
+// bare: the system leaves the title bar to the program, as GNOME does. Gio draws
+// the window otherwise, as it does if TEQUILA_GPU is set. WAYLAND_SOCKET can only
+// be connected to once.
+func Available() (ok, bare bool) {
+	if os.Getenv("TEQUILA_GPU") != "" || os.Getenv("WAYLAND_SOCKET") != "" {
+		return false, false
+	}
+	switch C.probe() {
+	case 0:
+		return usableX11(), false
+	case 1:
+		return false, false
+	case 2:
+		return true, true
+	}
+	return true, false
 }
 
-// Window shows what a Painter draws.
-type Window struct {
-	mu      sync.Mutex
-	painter Painter
+func open(e app.ViewEvent) (surface, error) {
+	switch e := e.(type) {
+	case app.WaylandViewEvent:
+		return openWayland(e)
+	case app.X11ViewEvent:
+		return openX11(e)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+// wayland is a window that shows one of several sheets.
+type wayland struct {
 	display *C.struct_wl_display
 	surface *C.struct_wl_surface
 	queue   *C.struct_wl_event_queue
@@ -154,47 +174,27 @@ type sheet struct {
 	old    []image.Rectangle // what changed since it was drawn
 }
 
-// Attach begins to draw in the window of e.
-func (w *Window) Attach(e app.ViewEvent) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	v, ok := e.(app.WaylandViewEvent)
-	if !ok {
-		return errors.New("the window is not a Wayland window")
-	}
-	if v.Surface == nil { // closed, and nothing of the system may be used any more
-		w.display, w.surface, w.queue, w.globals, w.sheets = nil, nil, nil, nil, nil
-		return nil
-	}
+func openWayland(e app.WaylandViewEvent) (surface, error) {
 	g := (*C.globals)(C.calloc(1, C.sizeof_globals))
-	d := (*C.struct_wl_display)(v.Display)
+	d := (*C.struct_wl_display)(e.Display)
 	q := C.find_globals(d, g)
 	if q == nil {
 		C.free(unsafe.Pointer(g))
-		return errors.New("the system does not take pictures from memory")
+		return nil, errors.New("the system does not take pictures from memory")
 	}
 	C.wake(d)
-	w.display, w.surface, w.queue, w.globals = d, (*C.struct_wl_surface)(v.Surface), q, g
-	return nil
+	return &wayland{display: d, surface: (*C.struct_wl_surface)(e.Surface), queue: q, globals: g}, nil
 }
 
-// Close ends drawing. It has to come before the window closes, as Gio only
-// tells of that when the connection to the system is gone.
-func (w *Window) Close() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.queue == nil {
-		return
-	}
+func (w *wayland) close() {
 	w.drop(true)
 	C.wl_shm_destroy(w.globals.shm)
 	C.wl_event_queue_destroy(w.queue)
 	C.free(unsafe.Pointer(w.globals))
-	w.display, w.surface, w.queue, w.globals = nil, nil, nil, nil
 }
 
 // drop frees sheets that the system has read, or all of them.
-func (w *Window) drop(all bool) {
+func (w *wayland) drop(all bool) {
 	kept := w.sheets[:0]
 	for _, s := range w.sheets {
 		if s.memory.busy != 0 && !all {
@@ -207,39 +207,21 @@ func (w *Window) drop(all bool) {
 	w.sheets = kept
 }
 
-// Rest frees what a window that stays as it is does not need.
-func (w *Window) Rest() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.queue == nil {
-		return
-	}
+func (w *wayland) rest() {
 	C.wl_display_dispatch_queue_pending(w.display, w.queue)
 	w.drop(false)
-	w.painter.Forget()
 }
 
-// Frame draws operations and shows them. perDp is how many pixels a unit of
-// Gio has.
-func (w *Window) Frame(o *op.Ops, size image.Point, perDp float32) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.queue == nil || size.X <= 0 || size.Y <= 0 {
-		return nil
-	}
+func (w *wayland) begin() []image.Rectangle {
 	C.wl_display_dispatch_queue_pending(w.display, w.queue)
-	areas := w.painter.Frame(o, size)
-	if len(areas) > 0 {
-		if err := w.show(areas, size, int(perDp)); err != nil {
-			return err
-		}
-	}
-	// Gio waits for this to draw the next frame, even if nothing changed.
-	C.wl_surface_commit(w.surface)
 	return nil
 }
 
-func (w *Window) show(areas []image.Rectangle, size image.Point, scales int) error {
+// end sends the frame. Gio waits for this to draw the next one, even if nothing
+// changed.
+func (w *wayland) end() { C.wl_surface_commit(w.surface) }
+
+func (w *wayland) show(p *Painter, areas []image.Rectangle, size image.Point, perDp float32) error {
 	window := image.Rectangle{Max: size}
 	bytes := size.X * size.Y * 4
 	var s, last, other *sheet
@@ -285,7 +267,7 @@ func (w *Window) show(areas []image.Rectangle, size image.Point, scales int) err
 			}
 		}
 	}
-	w.painter.Paint(&s.canvas, areas)
+	p.Paint(&s.canvas, areas)
 	for _, v := range w.sheets {
 		if v != s {
 			for _, r := range areas {
@@ -296,9 +278,9 @@ func (w *Window) show(areas []image.Rectangle, size image.Point, scales int) err
 	s.old, s.memory.busy = nil, 1
 	C.wl_surface_attach(w.surface, s.memory.buffer, 0, 0)
 	// Gio's version of the protocol wants these without the scale of the window,
-	// which it does not tell. It is a whole number and not above scales.
+	// which it does not tell. It is a whole number and not above perDp.
 	for _, r := range areas {
-		for k := 1; k <= max(scales, 1); k++ {
+		for k := 1; k <= max(int(perDp), 1); k++ {
 			C.wl_surface_damage(w.surface, C.int32_t(r.Min.X/k), C.int32_t(r.Min.Y/k), C.int32_t((r.Dx()+k-1)/k+1), C.int32_t((r.Dy()+k-1)/k+1))
 		}
 	}

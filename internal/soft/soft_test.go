@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package soft
 
@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"reflect"
 	"testing"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/op"
@@ -207,5 +208,64 @@ func TestChanges(t *testing.T) {
 		if all := draw(o, size, false); !bytes.Equal(all.Pix, kept.Pix) {
 			t.Fatalf("frame %d looks different than when all of it is drawn", frame)
 		}
+	}
+}
+
+// TestLanes compares the functions with and without C.
+func TestLanes(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	random := func(n int) []byte {
+		b := make([]byte, n)
+		r.Read(b)
+		return b
+	}
+	for range 200 {
+		n := 4 * (1 + r.Intn(40))
+		a, b := random(n), random(n)
+		shares := []uint16{uint16(r.Intn(257)), 0, 256}
+		x, y := make([]byte, 3*n+24), make([]byte, 3*n+24)
+		between(x, n+8, a, b, shares)
+		goBetween(y, n+8, a, b, shares)
+		if !bytes.Equal(x, y) {
+			t.Fatal("between differs")
+		}
+		k := uint32(r.Intn(257))
+		x, y = bytes.Clone(a), bytes.Clone(a)
+		over(x, b, k)
+		goOver(y, b, k)
+		if !bytes.Equal(x, y) {
+			t.Fatal("over differs")
+		}
+		swapRow(x, b)
+		goSwapRow(y, b)
+		if !bytes.Equal(x, y) || x[0] != b[2] || x[3] != b[3] {
+			t.Fatal("swapRow differs")
+		}
+		across := make([]weight, n/4)
+		for i := range across {
+			from := r.Intn(n / 4)
+			across[i] = weight{from: int32(from), to: int32(min(from+1, n/4-1)), first: uint32(r.Intn(65537))}
+		}
+		widen(x, a, across)
+		goWiden(y, a, across)
+		if !bytes.Equal(x, y) {
+			t.Fatal("widen differs")
+		}
+	}
+}
+
+// TestPace: one frame is shown at once, and many as often as the screen.
+func TestPace(t *testing.T) {
+	var p pace
+	begun := time.Now()
+	p.wait(100)
+	if d := time.Since(begun); d > 5*time.Millisecond {
+		t.Error("the first frame waited", d)
+	}
+	for range 10 {
+		p.wait(100)
+	}
+	if d := time.Since(begun); d < 95*time.Millisecond {
+		t.Error("10 frames of 10 ms took", d)
 	}
 }

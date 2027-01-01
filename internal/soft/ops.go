@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 // Package soft draws Gio's operations with the processor, and only the parts of
 // the window that changed. A graphics driver costs more memory than all the rest

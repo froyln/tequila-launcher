@@ -49,7 +49,7 @@ Four things keep memory low beyond that:
 
 - Two seconds after the last frame, `rest.go` forgets large pictures that are not on screen, or all of those and the shapes of text while another program is in front, and gives unused memory back to the system.
 - The fonts of the system are only searched once there is text that Barlow has no letters for (`letters.go`). Of a font found that way one weight is kept, as those for Chinese and Japanese take about 20 MB each.
-- On Linux with Wayland, no graphics driver is loaded at all: `internal/soft` reads the operations that Gio has recorded and draws them into memory that it shares with the system. At rest that memory is given back too, so about 30 MB are left of 90. Gio has no public way to read its operations; `TestLayout` and the tests of what is drawn fail if an update of Gio changes them. The window needs a system that draws title bars, which GNOME does not, so there and on X11 Gio draws with the graphics card.
+- On Linux and Windows no graphics driver is loaded at all: `internal/soft` reads the operations that Gio has recorded and draws them into memory that the system copies to the screen. At rest that memory is given back too, so on Linux about 30 MB are left of 90. Gio has no public way to read its operations; `TestLayout` and the tests of what is drawn fail if an update of Gio changes them. On macOS, on a screen without 24-bit colour and with `TEQUILA_GPU=1`, Gio draws with the graphics card.
 - Where the card is used on Linux, `driver_linux.go` loads only the NVIDIA driver when that is the only graphics card. EGL would otherwise load Mesa and LLVM too.
 
 ## Packages
@@ -66,7 +66,7 @@ Four things keep memory low beyond that:
 | `internal/ftb` | Built | Feed The Beast modpacks as a source |
 | `internal/crafty` | Built | Skins and capes a player has worn, from crafty.gg |
 | `internal/scene` | Built | Paints the block world that pictures each instance |
-| `internal/soft` | Built for Wayland | Draws the window without a graphics driver, and only what changed |
+| `internal/soft` | Built for Linux and Windows | Draws the window without a graphics driver, and only what changed |
 | `internal/skin` | Built | Checks skin files and draws the player wearing one, with a cape |
 | `internal/lang` | Built | The texts in other languages |
 | `internal/themes` | Built | Looks that others have made: reading, checking, sharing and the store of them |
@@ -391,7 +391,8 @@ A theme is a look from a stranger, so it is only data and can never run anything
 
 | | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Drawing | OpenGL ES through EGL, or Vulkan | Direct3D 11 | Metal |
+| Drawing | `internal/soft` into shared memory | `internal/soft` through GDI | Metal |
+| With `TEQUILA_GPU=1` | OpenGL ES through EGL, or Vulkan | Direct3D 11 | Metal |
 | Window | Wayland, with X11 as fallback | Win32 | AppKit |
 | cgo | Required | Not required | Required |
 | Build from another system | No | Yes | No |
