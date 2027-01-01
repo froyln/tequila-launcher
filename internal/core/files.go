@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -28,15 +29,20 @@ func (d Dir) Shots(id string) []Shot {
 	dir := filepath.Join(d.GameDir(id), "screenshots")
 	// No folder just means that no screenshot was taken yet.
 	files, _ := os.ReadDir(dir)
-	var list []Shot
+	list := make([]Shot, 0, len(files))
 	for _, f := range files {
-		info, err := f.Info()
-		if err != nil || !info.Mode().IsRegular() || !strings.EqualFold(filepath.Ext(f.Name()), ".png") {
-			continue
+		if !strings.EqualFold(filepath.Ext(f.Name()), ".png") {
+			continue // before Info, which asks the disk
 		}
-		list = append(list, Shot{id, filepath.Join(dir, f.Name()), info.ModTime()})
+		if info, err := f.Info(); err == nil && info.Mode().IsRegular() {
+			list = append(list, Shot{id, dir + string(filepath.Separator) + f.Name(), info.ModTime()})
+		}
 	}
-	slices.SortStableFunc(list, func(a, b Shot) int { return b.Taken.Compare(a.Taken) })
+	// The names are dates, so the files come oldest first, which a stable sort is
+	// slow to turn around.
+	slices.SortFunc(list, func(a, b Shot) int {
+		return cmp.Or(b.Taken.Compare(a.Taken), strings.Compare(a.Path, b.Path))
+	})
 	return list
 }
 

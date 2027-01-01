@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // Store keeps one copy of each mod or pack for all instances, named by its
@@ -27,6 +28,9 @@ func (d Dir) stored(sum string) (string, error) {
 	return filepath.Join(d.Store(), sum[:2], sum), nil
 }
 
+// buffers are kept for HashFile, which is called for hundreds of files in a row.
+var buffers = sync.Pool{New: func() any { return new([256 << 10]byte) }}
+
 // HashFile returns the SHA-1 of a file.
 func HashFile(ctx context.Context, name string) (string, error) {
 	f, err := os.Open(name)
@@ -34,12 +38,13 @@ func HashFile(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	hash, buf := sha1.New(), make([]byte, 256<<10)
+	hash, buf := sha1.New(), buffers.Get().(*[256 << 10]byte)
+	defer buffers.Put(buf)
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		n, err := f.Read(buf)
+		n, err := f.Read(buf[:])
 		hash.Write(buf[:n])
 		if errors.Is(err, io.EOF) {
 			return hex.EncodeToString(hash.Sum(nil)), nil

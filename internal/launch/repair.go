@@ -5,7 +5,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -56,7 +55,7 @@ func discard(ctx context.Context, p *Progress, files []file) error {
 		if sum == "" {
 			continue // nobody knows what it should be
 		}
-		have, err := hashFile(f.path)
+		have, err := core.HashFile(ctx, f.path)
 		if err == nil && strings.EqualFold(have, sum) {
 			continue
 		}
@@ -65,19 +64,6 @@ func discard(ctx context.Context, p *Progress, files []file) error {
 		}
 	}
 	return nil
-}
-
-func hashFile(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha1.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // sum returns the SHA-1 that a file should have. If the list it comes from does

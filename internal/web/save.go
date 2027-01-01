@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/froyln/tequila-launcher/internal/lang"
@@ -29,6 +30,9 @@ var files = func() *http.Client {
 	t.MaxIdleConnsPerHost = Parallel
 	return &http.Client{Transport: t, CheckRedirect: follow}
 }()
+
+// buffers are kept from one file to the next, as there are thousands.
+var buffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
 
 // Save downloads url to path. The file appears there only when it is complete
 // and its SHA-1 matches, if one is given. Got is told about every part that
@@ -101,9 +105,10 @@ func save(ctx context.Context, url string, header map[string]string, path, sum s
 	defer os.Remove(f.Name()) // no effect once renamed
 	defer f.Close()
 	hash := sha1.New()
-	buf := make([]byte, 64<<10)
+	buf := buffers.Get().(*[64 << 10]byte)
+	defer buffers.Put(buf)
 	for {
-		n, err := res.Body.Read(buf)
+		n, err := res.Body.Read(buf[:])
 		if n > 0 {
 			watch.Reset(stall)
 			hash.Write(buf[:n])

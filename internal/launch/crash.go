@@ -3,6 +3,7 @@ package launch
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/froyln/tequila-launcher/internal/lang"
 )
@@ -38,36 +39,39 @@ type sign struct {
 // The signs, with those that say most about the reason first: a game that runs
 // out of memory, for example, often blames some mod as well. Only what is
 // certain is here, as a wrong explanation is worse than none.
-var signs = []sign{
-	{regexp.MustCompile(`OutOfMemoryError: (?:Java heap space|GC overhead limit exceeded)`),
-		"Minecraft ran out of memory. Mods and large worlds need more of it.", MoreMemory},
-	{regexp.MustCompile(`insufficient memory for the Java Runtime Environment|Could not reserve enough space|Cannot allocate memory|os::commit_memory.* failed`),
-		"Your computer did not have as much free memory as this instance asks for. Close other programs, or give it less.", LessMemory},
-	{regexp.MustCompile(`has been compiled by a more recent version of the Java Runtime`), newJava, LookAtMods},
+// They are compiled at the first crash, not at every start.
+var signs = sync.OnceValue(func() []sign {
+	return []sign{
+		{regexp.MustCompile(`OutOfMemoryError: (?:Java heap space|GC overhead limit exceeded)`),
+			"Minecraft ran out of memory. Mods and large worlds need more of it.", MoreMemory},
+		{regexp.MustCompile(`insufficient memory for the Java Runtime Environment|Could not reserve enough space|Cannot allocate memory|os::commit_memory.* failed`),
+			"Your computer did not have as much free memory as this instance asks for. Close other programs, or give it less.", LessMemory},
+		{regexp.MustCompile(`has been compiled by a more recent version of the Java Runtime`), newJava, LookAtMods},
 
-	// What the loaders say before the game starts.
-	{regexp.MustCompile(`[Mm]od '([^']+)' .*(?:requires|depends on) .*(?:which is missing|is missing!)`),
-		"%s needs another mod that is not there. The log says which one.", LookAtMods},
-	{regexp.MustCompile(`[Mm]od '([^']+)' .*(?:requires|is incompatible with|breaks|conflicts with) `),
-		"%s does not go together with the version of Minecraft or of another mod.", LookAtMods},
-	{regexp.MustCompile(`Mod ID: '[^']+', Requested by: '([^']+)', .*\[MISSING\]`),
-		"%s needs another mod that is not there. The log says which one.", LookAtMods},
-	{regexp.MustCompile(`Mod ID: '[^']+', Requested by: '([^']+)', Expected range:`),
-		"%s needs another version of Minecraft or of a mod. The log says which one.", LookAtMods},
-	{regexp.MustCompile(`DuplicateModsFoundException|Found duplicate mods|Found a duplicate mod`),
-		"A mod is there twice. Keep only one of the two files.", LookAtMods},
+		// What the loaders say before the game starts.
+		{regexp.MustCompile(`[Mm]od '([^']+)' .*(?:requires|depends on) .*(?:which is missing|is missing!)`),
+			"%s needs another mod that is not there. The log says which one.", LookAtMods},
+		{regexp.MustCompile(`[Mm]od '([^']+)' .*(?:requires|is incompatible with|breaks|conflicts with) `),
+			"%s does not go together with the version of Minecraft or of another mod.", LookAtMods},
+		{regexp.MustCompile(`Mod ID: '[^']+', Requested by: '([^']+)', .*\[MISSING\]`),
+			"%s needs another mod that is not there. The log says which one.", LookAtMods},
+		{regexp.MustCompile(`Mod ID: '[^']+', Requested by: '([^']+)', Expected range:`),
+			"%s needs another version of Minecraft or of a mod. The log says which one.", LookAtMods},
+		{regexp.MustCompile(`DuplicateModsFoundException|Found duplicate mods|Found a duplicate mod`),
+			"A mod is there twice. Keep only one of the two files.", LookAtMods},
 
-	// Mods that fail while the game starts.
-	{regexp.MustCompile(`Could not execute entrypoint stage '[^']*' due to errors, provided by '([^']+)'`), broken, LookAtMods},
-	{regexp.MustCompile(`Mixin apply for mod ([\w-]+) failed`), broken, LookAtMods},
-	{regexp.MustCompile(`Failed to create mod instance\. ModID: ([\w-]+)`), broken, LookAtMods},
-	{regexp.MustCompile(`Failure message: (.+?) \([\w-]+\) has failed to load correctly`), broken, LookAtMods},
+		// Mods that fail while the game starts.
+		{regexp.MustCompile(`Could not execute entrypoint stage '[^']*' due to errors, provided by '([^']+)'`), broken, LookAtMods},
+		{regexp.MustCompile(`Mixin apply for mod ([\w-]+) failed`), broken, LookAtMods},
+		{regexp.MustCompile(`Failed to create mod instance\. ModID: ([\w-]+)`), broken, LookAtMods},
+		{regexp.MustCompile(`Failure message: (.+?) \([\w-]+\) has failed to load correctly`), broken, LookAtMods},
 
-	{regexp.MustCompile(`GLFW error 6554[23]|Pixel format not accelerated|does not appear to support OpenGL|# C +\[(?:nvoglv|ig\d+icd|ig\w+icd|atio6axx|atioglxx|libnvidia-|libGLX_nvidia|\w*_dri\.so|libgallium)`),
-		"The graphics driver failed or is too old. Install the newest one from the maker of your graphics card.", NoFix},
-	{regexp.MustCompile(`Could not find or load main class|Invalid or corrupt jarfile|zip END header not found|invalid LOC header`),
-		"A file of the game or of a mod is damaged. Repairing fetches those of the game again.", RepairFiles},
-}
+		{regexp.MustCompile(`GLFW error 6554[23]|Pixel format not accelerated|does not appear to support OpenGL|# C +\[(?:nvoglv|ig\d+icd|ig\w+icd|atio6axx|atioglxx|libnvidia-|libGLX_nvidia|\w*_dri\.so|libgallium)`),
+			"The graphics driver failed or is too old. Install the newest one from the maker of your graphics card.", NoFix},
+		{regexp.MustCompile(`Could not find or load main class|Invalid or corrupt jarfile|zip END header not found|invalid LOC header`),
+			"A file of the game or of a mod is damaged. Repairing fetches those of the game again.", RepairFiles},
+	}
+})
 
 const (
 	broken  = "%s failed while the game was starting. It may be made for another version, or not go together with another mod. Update it, or turn it off to see whether that helps."
@@ -78,7 +82,7 @@ const (
 // if there is nothing it is certain about. ownJava is whether the instance runs
 // with a Java that the user chose.
 func Diagnose(lines []string, ownJava bool) (Crash, bool) {
-	for _, s := range signs {
+	for _, s := range signs() {
 		for _, line := range lines {
 			m := s.log.FindStringSubmatch(line)
 			if m == nil {

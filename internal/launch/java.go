@@ -90,7 +90,7 @@ func java(ctx context.Context, d core.Dir, component string, p *Progress) (strin
 		if from.URL == "" && !whole {
 			return "", fmt.Errorf(lang.T("Mojang has no Java for this version of Minecraft on %s %s"), runtime.GOOS, runtime.GOARCH)
 		}
-		have, err := hashFile(list)
+		have, err := core.HashFile(ctx, list)
 		if !whole || from.URL != "" && (err != nil || !strings.EqualFold(have, from.SHA1)) {
 			// Files of another release can have the same size and would be kept. Java
 			// does not start with a mixture.
