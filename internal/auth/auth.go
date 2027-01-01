@@ -18,11 +18,11 @@ import (
 	"github.com/froyln/tequila-launcher/internal/web"
 )
 
-// ClientID is the launcher's registration with Microsoft. It is public, and is
-// set when a release is built:
+// ClientID is the launcher's registration with Microsoft, which Mojang has
+// approved. It is public. A fork needs one of its own:
 //
 //	-ldflags "-X github.com/froyln/tequila-launcher/internal/auth.ClientID=..."
-var ClientID string
+var ClientID = "96815f64-e4dd-4a5f-a945-dd3132a488cd"
 
 // The services, in the order they are asked. Tests replace them.
 var (

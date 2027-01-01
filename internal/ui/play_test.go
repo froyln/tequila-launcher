@@ -77,6 +77,7 @@ func TestPlay(t *testing.T) {
 	a := s.app
 	a.settings.Account, a.settings.AccountID = "", ""
 	defer func(old string) { auth.ClientID = old }(auth.ClientID)
+	auth.ClientID = ""
 	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
 		t.Fatal(err)
 	}
@@ -226,12 +227,13 @@ func TestAccount(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
 	a.settings.Account, a.settings.AccountID = "", ""
+	defer func(old string) { auth.ClientID = old }(auth.ClientID)
+	auth.ClientID = ""
 	s.click("Settings")
 	s.click("Account")
 	if s.has("Sign in") {
 		t.Fatal("offers a sign-in that cannot work")
 	}
-	defer func(old string) { auth.ClientID = old }(auth.ClientID)
 	auth.ClientID = "test"
 	s.frame()
 	if !s.has("Sign in") {
@@ -614,4 +616,17 @@ func TestModWarnings(t *testing.T) {
 	add("berry.jar", `{"id":"berry","depends":{"minecraft":"~1.20"}}`)
 	s.click("Play Beans")
 	s.waitFor("the warning", func() bool { return a.modal != nil })
+}
+
+// A sign-in that fails has to say so, and not wait forever.
+func TestSignInFails(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	defer func(old string) { auth.ClientID = old }(auth.ClientID)
+	auth.ClientID = "" // refused before anything is asked
+	a.signIn(func() { t.Error("goes on without an account") })
+	s.waitFor("the reason", func() bool { return a.toast.bad })
+	if a.modal != nil {
+		t.Error("still waits for the browser")
+	}
 }

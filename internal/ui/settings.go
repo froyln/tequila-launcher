@@ -82,7 +82,7 @@ func (p *prefs) options(a *App) []option {
 	switch p.section.index {
 	case sectionLook:
 		list = add(list, lang.T("Design"), lang.T("Worlds fills the window with pictures. Minimal has small ones on a plain background."), &p.design, &s.Design,
-			[]string{"worlds", "minimal"}, []string{lang.T("Worlds"), lang.T("Minimal")})
+			[]string{"minimal", "worlds"}, []string{lang.T("Minimal"), lang.T("Worlds")})
 		sideBar()
 		list = add(list, lang.T("Tabs"), lang.T("Where the main navigation goes."), &p.tabs, &s.Tabs,
 			[]string{"left", "top", "right"}, []string{lang.T("Left"), lang.T("Top"), lang.T("Right")})

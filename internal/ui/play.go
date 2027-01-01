@@ -449,7 +449,6 @@ func (a *App) signIn(then func()) {
 		})(gtx)
 	})
 	a.async(func() func() {
-		defer cancel()
 		s, err := auth.SignIn(ctx, func(page string) {
 			a.async(func() func() { return func() { a.open(page) } })
 		})
@@ -458,7 +457,9 @@ func (a *App) signIn(then func()) {
 			kept = auth.Save(s.UUID, s.Refresh)
 		}
 		return func() {
-			if ctx.Err() == context.Canceled && err != nil {
+			stopped := ctx.Err() == context.Canceled
+			cancel()
+			if stopped && err != nil {
 				return // Cancel, or another try
 			}
 			a.modal = nil
