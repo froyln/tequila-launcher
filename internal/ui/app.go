@@ -31,6 +31,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
+	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/crafty"
@@ -104,6 +105,8 @@ type App struct {
 	games          map[core.Loader]func(game string) bool // what loaderGames gave, see gamesFor
 	startGame      func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
 	// The account services, and what is asked about players.
+	renew     func(ctx context.Context, uuid string) (auth.Session, error, error)
+	forget    func(uuid string) error
 	fetchWorn func(ctx context.Context, player string) (mojang.Worn, error)
 	fetchPast func(ctx context.Context, player string) (crafty.History, error)
 
@@ -117,6 +120,7 @@ type App struct {
 	wide    bool            // whether the window has room to spare
 	marks   [3]glide        // position and size of the mark on the current tab
 	values  map[string]any
+	heads   map[string]*head                             // by the UUID of the account
 	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
 	pickDir func() (string, error)
 	saveAs  func(name string) (io.WriteCloser, error)
@@ -144,12 +148,12 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, renew: renew, forget: auth.Forget, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
 	th.async = a.async
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}
 	a.local = pictures{app: a, workers: 2, budget: 20 << 20}
-	a.values = map[string]any{}
+	a.values, a.heads = map[string]any{}, map[string]*head{}
 	s, err := dir.LoadSettings()
 	a.settings = s
 	lang.Use(cmp.Or(s.Language, systemLanguage))
@@ -803,6 +807,62 @@ func (a *App) tab(gtx layout.Context, i int) (c *clickable, fg color.NRGBA, acti
 	return c, fg, active
 }
 
+// account says who plays, and leads to the other accounts or to signing in. It is
+// left out while nobody can sign in.
+func (a *App) account(gtx layout.Context, side unit.Dp) layout.Dimensions {
+	name, does := a.settings.Account, lang.T("Account of %s", a.settings.Account)
+	if a.settings.AccountID == "" {
+		if auth.ClientID == "" {
+			return layout.Dimensions{}
+		}
+		name, does = lang.T("Sign in"), lang.T("Sign in with Microsoft")
+	}
+	c := &a.player.nav
+	if c.Clicked(gtx) {
+		if a.settings.AccountID == "" {
+			a.signIn(func() {})
+		} else {
+			a.pickAccount()
+		}
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	fg := mist
+	if c.Hovered() || a.page == pageForm && !a.minimal() {
+		fg = white
+	}
+	return c.layout(gtx, does, pad(10, side, func(gtx layout.Context) layout.Dimensions {
+		return row(gtx, layout.Rigid(a.head(a.settings.AccountID, a.settings.Account, 18, fg)), gap(8), layout.Rigid(a.theme.strong(label, fg, name)))
+	}))
+}
+
+// pickAccount opens the menu of the accounts.
+func (a *App) pickAccount() {
+	list := a.settings.Accounts
+	var names []string
+	chosen := 0
+	for i, who := range list {
+		names = append(names, who.Name)
+		if who.ID == a.settings.AccountID {
+			chosen = i
+		}
+	}
+	names = append(names, lang.T("Add another account"), lang.T("Manage accounts"))
+	a.pickFrom(names, chosen, func(i int) {
+		switch {
+		case i < len(list):
+			a.useAccount(list[i].ID)
+		case i == len(list):
+			a.signIn(func() {})
+		default:
+			a.leave(func() {
+				a.goTo(pageSettings)
+				a.prefs.section.index = sectionAccount
+				a.prefs.list.Position = layout.Position{}
+			})
+		}
+	})
+}
+
 // topBar draws the tabs above the page. With the panel on the left they keep
 // to the right, so that they stay put when it comes and goes.
 func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
@@ -839,6 +899,14 @@ func (a *App) topBar(gtx layout.Context, window int) layout.Dimensions {
 			d := row(gtx, children...)
 			left, right := a.marks[0].to(gtx, float32(mark.Min.X), 20), a.marks[1].to(gtx, float32(mark.Max.X), 20)
 			sheet(gtx, gold, image.Rect(int(left), mark.Min.Y, int(right), mark.Max.Y))
+			if room := gtx.Constraints.Max.X - d.Size.X; room > gtx.Dp(110) {
+				gtx.Constraints.Max.X = min(room-gtx.Dp(12), gtx.Dp(220))
+				m := op.Record(gtx.Ops)
+				who := a.account(gtx, 12)
+				call := m.Stop()
+				defer op.Offset(image.Pt(d.Size.X+room-who.Size.X, (d.Size.Y-who.Size.Y)/2)).Push(gtx.Ops).Pop()
+				call.Add(gtx.Ops)
+			}
 			return d
 		})
 	})
@@ -868,6 +936,12 @@ func (a *App) sideBar(gtx layout.Context) layout.Dimensions {
 		}
 		y += d.Size.Y
 	}
+	m := op.Record(gtx.Ops)
+	who := a.account(gtx, 20)
+	call := m.Stop()
+	low := op.Offset(image.Pt(0, size.Y-who.Size.Y-gtx.Dp(12))).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	low.Pop()
 	at := int(a.marks[2].to(gtx, float32(mark), 20))
 	tall := (y - gtx.Dp(80)) / len(a.tabs)
 	sheet(gtx, gold, image.Rect(0, at+tall/4, gtx.Dp(3), at+tall-tall/4))

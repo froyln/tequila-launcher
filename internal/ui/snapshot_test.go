@@ -162,14 +162,24 @@ func (s *screen) saveDuring(dir, name string) {
 	s.save(dir, name)
 }
 
+// signedIn adds an account with a session, and makes it the active one.
+func signedIn(a *App, name, id string) {
+	a.settings.AddAccount(name, id)
+	a.keepSession(auth.Session{Account: auth.Account{Name: name, UUID: id}, Token: "secret of " + name})
+}
+
 func newScreen(t *testing.T, scale float32) *screen {
 	a, err := newApp(core.Dir(t.TempDir()), func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.viewSize = image.Pt(160, 90) // painting full size would slow the tests
-	a.settings.Account, a.settings.AccountID = "Player", "player"
-	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Player", UUID: "player"}, Token: "secret"}, time.Now()
+	signedIn(a, "Player", "player")
+	// The account services are never asked.
+	a.renew = func(context.Context, string) (auth.Session, error, error) {
+		return auth.Session{}, nil, auth.ErrExpired
+	}
+	a.forget = func(string) error { return nil }
 	a.fetchWorn = func(context.Context, string) (mojang.Worn, error) { return mojang.Worn{}, errors.New("nobody") }
 	a.settings.Downloads = t.TempDir() // not the real one
 	a.loaderGames = func(context.Context, core.Loader) (func(string) bool, error) {
@@ -449,6 +459,8 @@ func TestLayouts(t *testing.T) {
 func TestSkinsAndShots(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
+	// Signed out, a skin or cape is only noted.
+	a.settings.Account, a.settings.AccountID, a.settings.Accounts = "", "", nil
 	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
 	draw.Draw(img, img.Bounds(), image.NewUniform(gold), image.Point{}, draw.Src)
 	var file bytes.Buffer

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/froyln/tequila-launcher/internal/lang"
 )
@@ -17,6 +18,12 @@ const (
 	MinMemory = 1024
 	MaxMemory = 32768
 )
+
+// Account is a player who has signed in.
+type Account struct {
+	Name string `json:"name"`
+	ID   string `json:"id"` // the UUID
+}
 
 // Settings are the user's launcher-wide preferences. Unknown values behave
 // like the default ones.
@@ -70,10 +77,12 @@ type Settings struct {
 	// Player is the name whose skins and capes were looked up last.
 	Player string `json:"player"`
 
-	// Account and AccountID are the name and the UUID of the player who is signed
-	// in. The secret that belongs to them is in the system's keychain.
-	Account   string `json:"account,omitempty"`
-	AccountID string `json:"accountID,omitempty"`
+	// Account and AccountID are the name and the UUID of the active player, one
+	// of Accounts, who have all signed in. The secret that belongs to each is in
+	// the system's keychain.
+	Account   string    `json:"account,omitempty"`
+	AccountID string    `json:"accountID,omitempty"`
+	Accounts  []Account `json:"accounts,omitempty"`
 
 	// Downloads is where the browser puts files, or empty for the usual place.
 	Downloads string `json:"downloads,omitempty"`
@@ -108,6 +117,46 @@ func (s *Settings) UseSkin(file string) {
 	s.Skin, s.RecentSkins = file, recent
 }
 
+// HasAccount reports whether a player is signed in.
+func (s *Settings) HasAccount(id string) bool {
+	return slices.ContainsFunc(s.Accounts, func(a Account) bool { return a.ID == id })
+}
+
+// AddAccount adds a player, or updates their name, and makes them active.
+func (s *Settings) AddAccount(name, id string) {
+	if !s.HasAccount(id) {
+		s.Accounts = append(s.Accounts, Account{name, id})
+	}
+	s.Account, s.AccountID = name, id
+	s.RenameAccount(name, id)
+}
+
+// RenameAccount notes the name that a player goes by now, and reports whether
+// that changed anything.
+func (s *Settings) RenameAccount(name, id string) (changed bool) {
+	for i := range s.Accounts {
+		if s.Accounts[i].ID == id && s.Accounts[i].Name != name {
+			s.Accounts[i].Name, changed = name, true
+		}
+	}
+	if s.AccountID == id && s.Account != name {
+		s.Account, changed = name, true
+	}
+	return changed
+}
+
+// RemoveAccount forgets a player. If they were active, the next one is.
+func (s *Settings) RemoveAccount(id string) {
+	s.Accounts = slices.DeleteFunc(slices.Clone(s.Accounts), func(a Account) bool { return a.ID == id })
+	if s.AccountID != id {
+		return
+	}
+	s.Account, s.AccountID = "", ""
+	if len(s.Accounts) > 0 {
+		s.Account, s.AccountID = s.Accounts[0].Name, s.Accounts[0].ID
+	}
+}
+
 // LoadSettings reads the settings. A missing file gives the defaults. If the
 // file is damaged it returns the defaults together with the error, and puts it
 // aside, as the next change would replace it and all that is in it.
@@ -131,6 +180,10 @@ func (d Dir) LoadSettings() (Settings, error) {
 	}
 	s.MemoryMB = min(max(s.MemoryMB, MinMemory), MaxMemory)
 	s.Scale = min(max(s.Scale, 80), 150)
+	// Older versions knew only one account.
+	if s.AccountID != "" && !s.HasAccount(s.AccountID) {
+		s.Accounts = append(s.Accounts, Account{s.Account, s.AccountID})
+	}
 	return s, nil
 }
 

@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"os"
 	"testing"
 	"time"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
+	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 )
@@ -33,10 +35,11 @@ func TestUnsaved(t *testing.T) {
 		}
 	}
 	ways := map[string]func(){
-		"Escape":  func() { s.press(key.NameEscape) },
-		"Cancel":  func() { s.click("Cancel") },
-		"a tab":   func() { s.click("Skins") },
-		"closing": func() { a.mayClose(); s.frame() },
+		"Escape":      func() { s.press(key.NameEscape) },
+		"Cancel":      func() { s.click("Cancel") },
+		"a tab":       func() { s.click("Skins") },
+		"the account": func() { s.click("Account of Player"); s.click("Manage accounts") },
+		"closing":     func() { a.mayClose(); s.frame() },
 	}
 	for name, leave := range ways {
 		a.goTo(pageLibrary)
@@ -82,6 +85,33 @@ func TestFirstStart(t *testing.T) {
 	s.click("Browse modpacks")
 	if a.page != pageDiscover || a.discover.kindNow(a) != content.Modpack {
 		t.Fatal("does not lead to modpacks")
+	}
+}
+
+// TestNotPlayable tells before the click on Play that nobody can sign in.
+func TestNotPlayable(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	defer func(old string) { auth.ClientID = old }(auth.ClientID)
+	a.settings.Account, a.settings.AccountID, a.settings.Accounts, auth.ClientID = "", "", nil, ""
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return a.slide.at == 100 })
+	if !s.has("Nobody can sign in yet, as Mojang has to approve Tequila first.") || s.has("Sign in with Microsoft") {
+		t.Error("does not say that nobody can play")
+	}
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+		s.save(out, "not-playable")
+	}
+	auth.ClientID = "test"
+	s.frame()
+	if !s.has("Asks you to sign in first.") || !s.has("Sign in with Microsoft") {
+		t.Error("does not say that signing in comes first")
 	}
 }
 

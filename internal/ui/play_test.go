@@ -75,7 +75,7 @@ func (s *screen) played() string {
 func TestPlay(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
-	a.settings.Account, a.settings.AccountID = "", ""
+	a.settings.Account, a.settings.AccountID, a.settings.Accounts = "", "", nil
 	defer func(old string) { auth.ClientID = old }(auth.ClientID)
 	auth.ClientID = ""
 	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
@@ -226,7 +226,7 @@ func TestLocked(t *testing.T) {
 func TestAccount(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
-	a.settings.Account, a.settings.AccountID = "", ""
+	a.settings.Account, a.settings.AccountID, a.settings.Accounts = "", "", nil
 	defer func(old string) { auth.ClientID = old }(auth.ClientID)
 	auth.ClientID = ""
 	s.click("Settings")
@@ -239,8 +239,7 @@ func TestAccount(t *testing.T) {
 	if !s.has("Sign in") {
 		t.Fatal("there is no way to sign in")
 	}
-	a.settings.Account, a.settings.AccountID = "Beans", "0123"
-	a.player.session = auth.Session{Account: auth.Account{Name: "Beans", UUID: "0123"}, Token: "secret"}
+	signedIn(a, "Beans", "0123")
 	s.frame()
 	if !s.has("Sign out") {
 		t.Fatal("there is no way to sign out")
@@ -535,8 +534,7 @@ func TestMissedPlayTime(t *testing.T) {
 func TestModWarnings(t *testing.T) {
 	s := newScreen(t, 1)
 	a := s.app
-	a.settings.Account, a.settings.AccountID = "Beans", "0123"
-	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Beans", UUID: "0123"}, Token: "secret"}, time.Now()
+	signedIn(a, "Beans", "0123")
 	starts := 0
 	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
 		starts++

@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"fmt"
 	"image"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/text"
 	"gioui.org/widget"
 
@@ -138,6 +140,16 @@ var panelParts = [13][2]string{
 }
 
 func (p *prefs) update(gtx layout.Context, a *App) {
+	for id, r := range a.player.rows {
+		if r.use.Clicked(gtx) {
+			a.useAccount(id)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		if r.out.Clicked(gtx) && a.settings.HasAccount(id) {
+			a.signOut(id)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
 	s := &a.settings
 	save := false
 	if p.section.update(gtx, len(sectionNames)) {
@@ -209,9 +221,6 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	}
 	if a.player.in.Clicked(gtx) {
 		a.signIn(func() {})
-	}
-	if a.player.out.Clicked(gtx) {
-		a.signOut()
 	}
 	if p.folder.Clicked(gtx) {
 		a.open(string(a.dir))
@@ -395,18 +404,47 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 		setting(lang.T("CurseForge key"), lang.T("CurseForge only answers programs with a key. Yours is free, and it stays on this computer."),
 			width(300, func(gtx layout.Context) layout.Dimensions { return p.keyField(gtx, t) }))
 	case sectionAccount:
-		switch {
-		case s.AccountID != "":
-			setting(s.Account, lang.T("Signed in with Microsoft. The secret for it lies in your system's keychain."), func(gtx layout.Context) layout.Dimensions {
-				return t.button(gtx, &a.player.out, stone, nil, lang.T("Sign out"))
+		if a.player.rows == nil {
+			a.player.rows = map[string]*accountRow{}
+		}
+		for _, who := range s.Accounts {
+			r := a.player.rows[who.ID]
+			if r == nil {
+				r = new(accountRow)
+				a.player.rows[who.ID] = r
+			}
+			active := who.ID == s.AccountID
+			detail := lang.T("Signed in with Microsoft.")
+			if active {
+				detail = lang.T("Active. Signed in with Microsoft, and the secret for it lies in your system's keychain.")
+			}
+			picture = a.head(who.ID, who.Name, 20, mist)
+			setting(who.Name, detail, func(gtx layout.Context) layout.Dimensions {
+				out := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &r.out, stone, nil, lang.T("Sign out"))
+				})
+				if active {
+					return row(gtx, out)
+				}
+				return row(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &r.use, stone, nil, lang.T("Use"))
+				}), gap(8), out)
 			})
+		}
+		add := func(text string, face color.NRGBA) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &a.player.in, face, &iconPlayer, text)
+			}
+		}
+		switch {
+		case auth.ClientID == "" && len(s.Accounts) > 0:
 		case auth.ClientID == "":
 			setting(lang.T("Not signed in"), lang.T("Signing in is not possible yet: Mojang has to approve Tequila first. Until then Minecraft cannot be started."),
 				func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} })
+		case len(s.Accounts) > 0:
+			setting(lang.T("Another account"), "", add(lang.T("Add account"), stone))
 		default:
-			setting(lang.T("Not signed in"), lang.T("Minecraft needs the Microsoft account that owns it. Your password stays between you and Microsoft."), func(gtx layout.Context) layout.Dimensions {
-				return t.button(gtx, &a.player.in, gold, &iconPlayer, lang.T("Sign in"))
-			})
+			setting(lang.T("Not signed in"), lang.T("Minecraft needs the Microsoft account that owns it. Your password stays between you and Microsoft."), add(lang.T("Sign in"), gold))
 		}
 	case sectionFiles:
 		if a.news != "" {

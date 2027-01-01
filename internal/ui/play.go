@@ -64,13 +64,62 @@ type run struct {
 	stopping bool
 }
 
-// player is the account and the state of signing in.
+// player is the accounts and the state of signing in.
 type player struct {
-	session auth.Session
-	at      time.Time // when the session was made
-	cancel  context.CancelFunc
+	sessions map[string]cached // by UUID
+	cancel   context.CancelFunc
 
-	in, out clickable
+	in   clickable
+	rows map[string]*accountRow // in the settings, by UUID
+	nav  clickable              // in the navigation
+}
+
+// cached is a session that is only kept in memory.
+type cached struct {
+	auth.Session
+	at time.Time // when it was made
+}
+
+type accountRow struct{ use, out clickable }
+
+// sessionFor is for the window goroutine. What it returns gets a session for
+// the account that is active now, on another goroutine: the one in memory while
+// it is young, otherwise a renewed one, and then renewing is called first. keep
+// has to run on the window goroutine afterwards, and kept is as for renew.
+func (a *App) sessionFor() func(ctx context.Context, renewing func()) (s auth.Session, keep func(), kept, err error) {
+	id, have, renew := a.settings.AccountID, a.player.sessions[a.settings.AccountID], a.renew
+	return func(ctx context.Context, renewing func()) (auth.Session, func(), error, error) {
+		keep := func() {}
+		if id != "" && have.UUID == id && time.Since(have.at) < sessionTime {
+			return have.Session, keep, nil, nil
+		}
+		if renewing != nil {
+			renewing()
+		}
+		s, kept, err := renew(ctx, id)
+		if err == nil && s.UUID != id {
+			err = auth.ErrExpired // never play as somebody else
+		}
+		if err != nil {
+			return auth.Session{}, keep, nil, err
+		}
+		return s, func() { a.keepSession(s) }, kept, nil
+	}
+}
+
+// keepSession remembers a session for as long as the launcher runs.
+func (a *App) keepSession(s auth.Session) {
+	if !a.settings.HasAccount(s.UUID) {
+		a.forgetSecret(s.UUID) // signed out meanwhile, and renewing kept a new one
+		return
+	}
+	if a.player.sessions == nil {
+		a.player.sessions = map[string]cached{}
+	}
+	a.player.sessions[s.UUID] = cached{s, time.Now()}
+	if a.settings.RenameAccount(s.Name, s.UUID) {
+		a.saveSettings()
+	}
 }
 
 // active returns the start of an instance that is not over, if there is one.
@@ -125,6 +174,9 @@ func (a *App) end(name string, err error) {
 	}
 }
 
+// playable reports whether anybody is signed in, or could be.
+func (a *App) playable() bool { return a.settings.AccountID != "" || auth.ClientID != "" }
+
 // launch starts an instance, after asking to sign in if nobody has.
 func (l *library) launch(a *App, it *instanceItem) {
 	if a.active(it.ID) != nil {
@@ -134,7 +186,7 @@ func (l *library) launch(a *App, it *instanceItem) {
 		a.start(it)
 		return
 	}
-	if auth.ClientID == "" {
+	if !a.playable() {
 		a.fail(lang.T("Signing in is not possible yet, and Minecraft needs it: Mojang has to approve Tequila first."))
 		return
 	}
@@ -169,7 +221,7 @@ func (a *App) start(it *instanceItem) {
 		a.runs = map[string]*run{}
 	}
 	a.runs[it.ID] = r
-	in, session, fresh := it.Instance, a.player.session, time.Since(a.player.at) < sessionTime
+	in, session := it.Instance, a.sessionFor()
 	account := auth.Account{Name: a.settings.Account, UUID: a.settings.AccountID}
 	a.async(func() func() {
 		defer cancel()
@@ -184,32 +236,24 @@ func (a *App) start(it *instanceItem) {
 				}
 			}
 		}
-		who := launch.Player{Name: account.Name, UUID: account.UUID, Token: session.Token}
-		note, renewed := "", false
+		who := launch.Player{Name: account.Name, UUID: account.UUID}
+		note := ""
+		s, keep, kept, err := session(ctx, func() { r.progress.Begin(lang.T("Signing in"), 0) })
 		switch {
-		case account.UUID == "" || !fresh || session.UUID != account.UUID:
-			r.progress.Begin(lang.T("Signing in"), 0)
-			s, kept, err := renew(ctx, account.UUID)
-			switch {
-			case err == nil:
-				session, renewed = s, true
-				who.Name, who.Token = s.Name, s.Token
-				if kept != nil {
-					note = lang.T("You are signed in, but only until Tequila closes. %s", sentence(kept))
-				}
-			case auth.Down(err):
-				// The account was checked when it signed in, so its own worlds stay open.
-				who.Token = ""
-				note = lang.T("The sign-in services do not answer, so servers will not let you in.")
-			default:
-				return func() { a.notStarted(it, r, err) }
+		case err == nil:
+			who.Name, who.Token = s.Name, s.Token
+			if kept != nil {
+				note = lang.T("You are signed in, but only until Tequila closes. %s", sentence(kept))
 			}
+		case auth.Down(err):
+			// The account was checked when it signed in, so its own worlds stay open.
+			note = lang.T("The sign-in services do not answer, so servers will not let you in.")
+		default:
+			return func() { a.notStarted(it, r, err) }
 		}
 		game, number, err := a.startGame(ctx, a.dir, in, who, &r.progress)
 		return func() {
-			if renewed && a.settings.AccountID == session.UUID {
-				a.player.session, a.player.at = session, time.Now()
-			}
+			keep()
 			if err != nil {
 				a.notStarted(it, r, err)
 				return
@@ -473,9 +517,9 @@ func (a *App) signIn(then func()) {
 				a.fail(lang.T("Could not sign in. %s", sentence(err)))
 				return
 			}
-			a.player.session, a.player.at = s, time.Now()
-			a.settings.Account, a.settings.AccountID = s.Name, s.UUID
+			a.settings.AddAccount(s.Name, s.UUID)
 			a.saveSettings()
+			a.keepSession(s)
 			if kept != nil {
 				a.fail(lang.T("You are signed in, but only until Tequila closes. %s", sentence(kept)))
 			}
@@ -484,13 +528,27 @@ func (a *App) signIn(then func()) {
 	})
 }
 
-func (a *App) signOut() {
-	id := a.settings.AccountID
-	a.settings.Account, a.settings.AccountID = "", ""
-	a.player.session, a.player.at = auth.Session{}, time.Time{}
+// useAccount makes one of the signed-in players the active one.
+func (a *App) useAccount(id string) {
+	for _, who := range a.settings.Accounts {
+		if who.ID == id {
+			a.settings.Account, a.settings.AccountID = who.Name, who.ID
+			a.saveSettings()
+		}
+	}
+}
+
+func (a *App) signOut(id string) {
+	a.settings.RemoveAccount(id)
+	delete(a.player.sessions, id)
 	a.saveSettings()
+	a.forgetSecret(id)
+}
+
+func (a *App) forgetSecret(id string) {
+	forget := a.forget
 	a.async(func() func() {
-		_ = auth.Forget(id) // without a keychain there is nothing to forget
+		_ = forget(id) // without a keychain there is nothing to forget
 		return nil
 	})
 }
@@ -499,9 +557,26 @@ func (a *App) signOut() {
 func (l *library) playButton(gtx layout.Context, a *App, it *instanceItem, do action) layout.Dimensions {
 	t, r := a.theme, a.active(it.ID)
 	if r == nil {
-		return l.panel[0].block(gtx, lang.T("Play %s", it.Name), gold, 7, 16, func(gtx layout.Context) layout.Dimensions {
-			return row(gtx, layout.Rigid(iconPlay.layout(22, umber)), gap(4), layout.Rigid(t.strong(16, umber, lang.T("Play"))))
-		})
+		face, fg, note := gold, umber, ""
+		switch {
+		case !a.playable():
+			face, fg, note = stone, white, lang.T("Nobody can sign in yet, as Mojang has to approve Tequila first.")
+		case a.settings.AccountID == "":
+			note = lang.T("Asks you to sign in first.")
+		}
+		return column(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return l.panel[0].block(gtx, lang.T("Play %s", it.Name), face, 7, 16, func(gtx layout.Context) layout.Dimensions {
+					return row(gtx, layout.Rigid(iconPlay.layout(22, fg)), gap(4), layout.Rigid(t.strong(16, fg, lang.T("Play"))))
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if note == "" {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Top: 6}.Layout(gtx, t.lines(0, small, regular, mist, note))
+			}))
 	}
 	text, part := r.status()
 	return column(gtx,

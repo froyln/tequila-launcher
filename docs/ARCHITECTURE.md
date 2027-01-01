@@ -334,7 +334,7 @@ Not translated are names, what authors wrote about their mods, and values in fil
 
 ### Storing tokens
 
-Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. The name and UUID are in `settings.json`. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs, and never on a command line (see Launching).
+Prism keeps its tokens in `accounts.json` in the data folder, readable by any program the user runs. We store the refresh token in the system keychain: Secret Service on Linux, Credential Manager on Windows, Keychain on macOS. Windows limits a credential to 2,560 bytes, so only the refresh token is stored and the short-lived tokens stay in memory. The names and UUIDs are in `settings.json`, with the active one named apart. Sessions are kept in memory by UUID, and `App.sessionFor` is the one way to get one, so that work which began with one account never uses another. If a Linux system has no Secret Service, the user is told and can stay signed in for the session only; there is no silent fallback to a plain file. Tokens are redacted from logs, and never on a command line (see Launching).
 
 If the services cannot be reached or have problems of their own (`auth.Down`), an account that has signed in before still plays, without a token. Its own worlds open and servers refuse it.
 

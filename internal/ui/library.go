@@ -773,7 +773,7 @@ func (a *App) corner(gtx layout.Context, it *instanceItem, size image.Point, cho
 	defer op.Offset(size.Sub(image.Pt(side+edge, side+edge))).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(image.Pt(side, side))
 	do, face, fg := a.library.playAction(a, it), gold, umber
-	if r != nil {
+	if r != nil || !a.playable() {
 		face, fg = stone, white
 	}
 	it.play.block(gtx, do.name+" "+it.Name, face, 0, 0, do.icon.layout(gtx.Metric.PxToDp(side*7/10), fg))
