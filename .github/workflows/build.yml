@@ -65,6 +65,8 @@ jobs:
       - run: go test ./...
 
       - name: Build
+        env:
+          CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_KEY }} # empty until there is one, and in pull requests from others
         run: packaging/build.sh
 
       - name: Start it

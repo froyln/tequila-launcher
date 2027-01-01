@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"io"
 	"io/fs"
 	"net/http"
@@ -53,8 +54,8 @@ type gallery struct {
 }
 
 type themeCard struct {
-	click, update clickable
-	right         struct{ _ byte } // event tag for the right mouse button
+	click, update, more clickable
+	right               struct{ _ byte } // event tag for the right mouse button
 }
 
 func (g *gallery) card(key string) *themeCard {
@@ -384,6 +385,9 @@ func (g *gallery) update(gtx layout.Context, a *App) {
 			g.apply(a, t.ID)
 			gtx.Execute(op.InvalidateCmd{})
 		}
+		if c.more.Clicked(gtx) {
+			g.openMenu(a, t)
+		}
 		for {
 			ev, ok := gtx.Event(pointer.Filter{Target: &c.right, Kinds: pointer.Press})
 			if !ok {
@@ -412,6 +416,7 @@ type entry struct {
 	state  string
 	active bool
 	update bool
+	more   bool // it has a menu
 }
 
 // rows are the parts of the page, below each other.
@@ -429,7 +434,7 @@ func (g *gallery) rows(a *App) []layout.Widget {
 	have := map[string]bool{}
 	for _, th := range g.installed {
 		have[th.ID] = true
-		e := entry{card: g.card(th.ID), theme: th, state: lang.T("Installed"), active: a.look != nil && a.look.ID == th.ID}
+		e := entry{card: g.card(th.ID), theme: th, state: lang.T("Installed"), active: a.look != nil && a.look.ID == th.ID, more: true}
 		if _, ok := g.newer(th); ok {
 			e.state, e.update = lang.T("Update available"), true
 		}
@@ -547,7 +552,7 @@ func (g *gallery) grid(gtx layout.Context, t *theme, list []entry) layout.Dimens
 
 func (e entry) layout(gtx layout.Context, t *theme) layout.Dimensions {
 	name := lang.T("Theme %s", e.theme.Name)
-	card := func(gtx layout.Context) layout.Dimensions {
+	face := func(gtx layout.Context) layout.Dimensions {
 		return e.card.click.layout(gtx, name, func(gtx layout.Context) layout.Dimensions {
 			semantic.SelectedOp(e.active).Add(gtx.Ops)
 			w, edge := gtx.Constraints.Max.X, gtx.Dp(8)
@@ -593,6 +598,18 @@ func (e entry) layout(gtx layout.Context, t *theme) layout.Dimensions {
 			event.Op(gtx.Ops, &e.card.right)
 			return layout.Dimensions{Size: box.Max}
 		})
+	}
+	// The menu also opens without a right-click, for keyboards and touch.
+	card := func(gtx layout.Context) layout.Dimensions {
+		if !e.more {
+			return face(gtx)
+		}
+		return layout.Stack{Alignment: layout.SE}.Layout(gtx, layout.Stacked(face), layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = image.Point{}
+			return layout.UniformInset(4).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return e.card.more.block(gtx, lang.T("More for %s", e.theme.Name), color.NRGBA{}, 5, 9, t.strong(label, white, "…"))
+			})
+		}))
 	}
 	if !e.update {
 		return card(gtx)

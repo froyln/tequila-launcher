@@ -441,3 +441,18 @@ func TestThemeFromAnyLook(t *testing.T) {
 		}
 	}
 }
+
+// The menu of a theme also opens without the right mouse button.
+func TestThemeMenuButton(t *testing.T) {
+	s := newScreen(t, 1)
+	installFixture(t, s.app.dir, "light")
+	openThemes(s, 1)
+	s.click("More for Light")
+	s.frame()
+	if !s.has("Share as a file") || !s.has("Remove") {
+		t.Error("there is no menu")
+	}
+	if s.app.settings.Theme != "" {
+		t.Error("the theme was put on as well")
+	}
+}
