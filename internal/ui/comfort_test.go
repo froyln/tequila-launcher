@@ -2,8 +2,10 @@ package ui
 
 import (
 	"testing"
+	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
 )
@@ -63,5 +65,36 @@ func TestUnsaved(t *testing.T) {
 	s.waitFor("versions or an error", func() bool { return a.form.version != "" || a.form.err != nil })
 	if a.unsaved() {
 		t.Error("a new form counts as changed")
+	}
+}
+
+// TestHint rests the mouse on a button without words.
+func TestHint(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	openForm(a, nil)
+	s.frame()
+	count := func() (n int) {
+		s.frame()
+		for _, node := range s.router.AppendSemantics(nil) {
+			if node.Desc.Label == "More memory" {
+				n++
+			}
+		}
+		return n
+	}
+	before := count()
+	s.point("More memory", pointer.Move)
+	if count() != before {
+		t.Fatal("the hint does not wait")
+	}
+	time.Sleep(hintAfter)
+	if count() != before+1 {
+		t.Fatal("there is no hint")
+	}
+	s.quiet()
+	s.point("Cancel", pointer.Move)
+	if count() != before {
+		t.Fatal("the hint stays")
 	}
 }

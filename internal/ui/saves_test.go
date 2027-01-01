@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"gioui.org/io/pointer"
 	"gioui.org/x/explorer"
 
 	"github.com/froyln/tequila-launcher/internal/core"
@@ -69,6 +71,11 @@ func TestSaves(t *testing.T) {
 	s.waitFor("the backup", func() bool { return idle() && len(p.backups) == 1 })
 	a.toast = toast{}
 	look("worlds")
+	if os.Getenv("TEQUILA_SNAPSHOT") != "" {
+		s.point("Copy New World", pointer.Move)
+		time.Sleep(hintAfter)
+		look("worlds-hint")
+	}
 	size := s.size
 	s.size, a.settings.Design = image.Pt(960, 620), "minimal"
 	look("worlds-minimal")

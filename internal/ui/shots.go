@@ -342,12 +342,12 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 	if p != nil {
 		contain(gtx, p.img, image.Rect(gtx.Dp(24), gtx.Dp(24), size.X-gtx.Dp(24), size.Y-bar))
 	}
-	button := func(c *clickable, ic *icon, name string, on bool) layout.FlexChild {
+	button := func(c *clickable, ic *icon, name string, on bool, to layout.Direction) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if !on {
 				gtx = gtx.Disabled()
 			}
-			return t.iconButton(shrinkTo(gtx), c, ic, name)
+			return t.iconButtonAt(shrinkTo(gtx), c, ic, name, to)
 		})
 	}
 	within(gtx, image.Rect(0, size.Y-bar, size.X, size.Y), pad(0, 24, func(gtx layout.Context) layout.Dimensions {
@@ -356,8 +356,8 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 		full := gtx.Constraints.Max.Y
 		gtx.Constraints.Min.Y = 0
 		d := row(gtx,
-			button(&s.prev, &iconBack, lang.T("Previous screenshot"), at > 0), gap(6),
-			button(&s.next, &iconNext, lang.T("Next screenshot"), at < len(s.shown)-1), gap(18),
+			button(&s.prev, &iconBack, lang.T("Previous screenshot"), at > 0, layout.NW), gap(6),
+			button(&s.next, &iconNext, lang.T("Next screenshot"), at < len(s.shown)-1, layout.NW), gap(18),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return column(gtx, layout.Rigid(t.strong(label, white, it.name)), layout.Rigid(t.text(small, regular, mist, it.taken())))
 			}),
@@ -367,7 +367,7 @@ func (s *shots) layoutViewer(gtx layout.Context, a *App) {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.button(shrinkTo(gtx), &s.folder, stone, &iconFolder, lang.T("Show in folder"))
 			}), gap(6),
-			button(&s.trash, &iconTrash, lang.T("Move to trash"), true), gap(18),
+			button(&s.trash, &iconTrash, lang.T("Move to trash"), true, layout.NE), gap(18),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return t.button(shrinkTo(gtx), &s.done, stone, &iconClose, lang.T("Close"))
 			}))

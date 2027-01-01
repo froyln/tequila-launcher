@@ -630,7 +630,7 @@ func (c *contents) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &c.back, &iconBack, lang.T("Back to instances"))
+						return t.iconButtonAt(gtx, &c.back, &iconBack, lang.T("Back to instances"), layout.SW)
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return column(gtx, layout.Rigid(t.strong(heading, white, it.Name)), layout.Rigid(t.text(small, medium, mist, describe(it.Instance))))

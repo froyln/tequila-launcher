@@ -236,7 +236,7 @@ func (p *trash) layout(gtx layout.Context, a *App) layout.Dimensions {
 				}
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &p.back, &iconBack, lang.T("Back to settings"))
+						return t.iconButtonAt(gtx, &p.back, &iconBack, lang.T("Back to settings"), layout.SW)
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return column(gtx, layout.Rigid(t.strong(heading, white, lang.T("Trash"))), layout.Rigid(t.text(small, medium, mist, about)))

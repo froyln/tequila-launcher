@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/color"
+	"time"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -24,8 +25,10 @@ import (
 type clickable struct {
 	widget.Clickable
 	byPointer bool
-	live      bool  // it was shown since the last look for clicks
-	sink      glide // 100 while pressed, then back to 0
+	live      bool      // it was shown since the last look for clicks
+	sink      glide     // 100 while pressed, then back to 0
+	over      time.Time // since when the mouse is on it, for its hint
+	hushed    bool      // it was pressed, so the hint is not needed
 }
 
 // Clicked reports whether there was a click. Lists can be much longer than what
@@ -98,12 +101,61 @@ func (t *theme) button(gtx layout.Context, c *clickable, face color.NRGBA, ic *i
 	})
 }
 
+// iconButton has no words, so its name shows once the mouse rests on it.
 func (t *theme) iconButton(gtx layout.Context, c *clickable, ic *icon, name string) layout.Dimensions {
+	return t.iconButtonAt(gtx, c, ic, name, layout.NE)
+}
+
+// iconButtonAt is iconButton with a choice of where its name goes: above (N) or
+// below (S), from its left edge (W) or up to its right one (E).
+func (t *theme) iconButtonAt(gtx layout.Context, c *clickable, ic *icon, name string, to layout.Direction) layout.Dimensions {
 	fg := white
 	if !gtx.Enabled() && !t.covered {
 		fg = alpha(mist, 0x50)
 	}
-	return c.block(gtx, name, stone, 9, 9, ic.layout(18, fg))
+	d := c.block(gtx, name, stone, 9, 9, ic.layout(18, fg))
+	t.hint(gtx, c, d.Size, name, to)
+	return d
+}
+
+const hintAfter = 450 * time.Millisecond
+
+// hint names a button beside it, above everything else. It waits a moment, so
+// that nothing flickers on the way to somewhere else.
+func (t *theme) hint(gtx layout.Context, c *clickable, button image.Point, name string, to layout.Direction) {
+	switch {
+	case !gtx.Enabled() || !c.Hovered():
+		c.over, c.hushed = time.Time{}, false
+		return
+	case c.Pressed():
+		c.hushed = true
+	case c.over.IsZero():
+		c.over = gtx.Now
+	}
+	if c.hushed {
+		return
+	}
+	if at := c.over.Add(hintAfter); gtx.Now.Before(at) {
+		gtx.Execute(op.InvalidateCmd{At: at})
+		return
+	}
+	gtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(300), gtx.Dp(60))}
+	m := op.Record(gtx.Ops)
+	d := pad(4, 9, t.text(small, medium, hollow, name))(gtx)
+	words := m.Stop()
+	at := image.Pt(0, -d.Size.Y-gtx.Dp(4))
+	if to == layout.SE || to == layout.SW {
+		at.Y = button.Y + gtx.Dp(4)
+	}
+	if to == layout.NE || to == layout.SE {
+		at.X = button.X - d.Size.X
+	}
+	m = op.Record(gtx.Ops)
+	off := op.Offset(at).Push(gtx.Ops)
+	sheet(gtx, white, image.Rectangle{Max: d.Size})
+	words.Add(gtx.Ops)
+	off.Pop()
+	op.Defer(gtx.Ops, m.Stop())
 }
 
 // choice is a row of options of which exactly one is selected.

@@ -883,7 +883,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 			fade(gtx, obsidian, image.Rectangle{Max: size}, image.Pt(0, size.Y), image.Pt(0, size.Y/2))
 			gtx.Constraints = layout.Exact(size)
 			layout.NE.Layout(gtx, pad(10, 10, func(gtx layout.Context) layout.Dimensions {
-				return t.iconButton(gtx, &d.close, &iconClose, lang.T("Close details"))
+				return t.iconButtonAt(gtx, &d.close, &iconClose, lang.T("Close details"), layout.SE)
 			}))
 			return layout.Dimensions{Size: size}
 		}),
@@ -903,7 +903,7 @@ func (d *discover) details(gtx layout.Context, a *App) layout.Dimensions {
 								if p.Banner != "" {
 									return layout.Dimensions{} // it is on the picture
 								}
-								return t.iconButton(gtx, &d.close, &iconClose, lang.T("Close details"))
+								return t.iconButtonAt(gtx, &d.close, &iconClose, lang.T("Close details"), layout.SE)
 							}))
 					}),
 					gap(10),

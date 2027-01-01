@@ -208,7 +208,7 @@ func (p *exports) layout(gtx layout.Context, a *App) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return row(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return t.iconButton(gtx, &p.back, &iconBack, lang.T("Back to instances"))
+						return t.iconButtonAt(gtx, &p.back, &iconBack, lang.T("Back to instances"), layout.SW)
 					}), gap(14),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return column(gtx, layout.Rigid(t.strong(heading, white, lang.T("Export %s", p.it.Name))),
