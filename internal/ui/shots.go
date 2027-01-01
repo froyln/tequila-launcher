@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -127,7 +129,20 @@ func loadShot(path string, size image.Point, crop bool) (image.Image, error) {
 
 func (a *App) shot(path string, side int) *picture {
 	return a.local.get(shotName(path, side), side > tileSide, func() (image.Image, error) {
-		return loadShot(path, image.Pt(side, side*9/16), side == tileSide)
+		load := func() (image.Image, error) {
+			return loadShot(path, image.Pt(side, side*9/16), side == tileSide)
+		}
+		if side != tileSide {
+			return load()
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		// ponytail: small pictures of deleted screenshots stay until the cache is
+		// cleared. Remove the oldest ones if that ever takes much space.
+		sum := sha1.Sum(fmt.Append(nil, path, info.Size(), info.ModTime().UnixNano()))
+		return kept(filepath.Join(a.dir.Cache(), "shots", hex.EncodeToString(sum[:])+".jpg"), load)
 	})
 }
 

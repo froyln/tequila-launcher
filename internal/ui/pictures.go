@@ -195,6 +195,11 @@ func shrink(src image.Image, size image.Point, crop bool) image.Image {
 	} else {
 		size = b.Size()
 	}
+	// Without transparency both formats hold the same bytes. Screenshots of the
+	// game come in this one.
+	if p, ok := src.(*image.NRGBA); ok && p.Opaque() {
+		src = &image.RGBA{Pix: p.Pix, Stride: p.Stride, Rect: p.Rect}
+	}
 	// Averaging most of a large picture first is many times faster.
 	if p, ok := src.(*image.RGBA); ok && w >= 4*size.X && h >= 4*size.Y {
 		return shrink(halve(p), size, crop)
@@ -341,26 +346,36 @@ func (a *App) thumb(w world, keep bool) *picture {
 func (a *App) paint(w world, size image.Point, samples int, keep bool) *picture {
 	name := fmt.Sprintf("%s-%08x-%d-v%d.jpg", scene.Get(w.scene).ID, w.seed, size.X, scene.Version)
 	return a.worlds.get(name, size.X > 320, func() (image.Image, error) {
-		path := filepath.Join(a.dir.Cache(), "worlds", name)
-		if keep {
-			if f, err := os.Open(path); err == nil {
-				defer f.Close()
-				if img, err := jpeg.Decode(f); err == nil {
-					return img, nil
-				}
+		draw := func() (image.Image, error) {
+			img := scene.Render(scene.Get(w.scene), uint64(w.seed), size.X, size.Y, samples)
+			if size == a.viewSize {
+				debug.FreeOSMemory() // painting needs far more memory than the result
 			}
+			return img, nil
 		}
-		img := scene.Render(scene.Get(w.scene), uint64(w.seed), size.X, size.Y, samples)
-		if size == a.viewSize {
-			debug.FreeOSMemory() // painting needs far more memory than the result
+		if !keep {
+			return draw()
 		}
-		if keep {
-			var buf bytes.Buffer
-			if jpeg.Encode(&buf, img, &jpeg.Options{Quality: 92}) == nil {
-				// Only a cache: if this fails it is painted again next time.
-				_ = core.WriteFile(path, buf.Bytes())
-			}
-		}
-		return img, nil
+		return kept(filepath.Join(a.dir.Cache(), "worlds", name), draw)
 	})
+}
+
+// kept returns the picture stored at path, or else makes it and stores it there.
+func kept(path string, draw func() (image.Image, error)) (image.Image, error) {
+	if f, err := os.Open(path); err == nil {
+		defer f.Close()
+		if img, err := jpeg.Decode(f); err == nil {
+			return img, nil
+		}
+	}
+	img, err := draw()
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if jpeg.Encode(&buf, img, &jpeg.Options{Quality: 92}) == nil {
+		// Only a cache: if this fails it is made again next time.
+		_ = core.WriteFile(path, buf.Bytes())
+	}
+	return img, nil
 }

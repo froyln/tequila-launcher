@@ -143,7 +143,7 @@ On a plain background `lift` makes these surfaces lighter, because no picture se
 
 `App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. Only the form shows a world in full size, so no other page paints or keeps a large one. `App.see` loads the picture and falls back to the world if a file is gone.
 
-The user's pictures and screenshots are kept at the width of the place they are shown in: a tile, the panel or the whole window. Only those that can be a backdrop also get a version out of focus.
+The user's pictures and screenshots are kept at the width of the place they are shown in: a tile, the panel or the whole window. Only those that can be a backdrop also get a version out of focus. Tiles of screenshots are also stored in `cache/shots`, named by the path, size and time of the file, as reading a whole screenshot takes about a hundred milliseconds.
 
 `pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon out of focus.
 

@@ -93,7 +93,7 @@ tequila-launcher/
   capes/                   capes the user chose
   pictures/                pictures and GIFs the user chose, named by their content
   trash/                   whatever was removed, below the time
-  cache/                   version manifest and painted worlds, safe to delete
+  cache/                   version manifest, painted worlds and small screenshots, safe to delete
   assets/                  shared, content-addressed by SHA-1 (Mojang layout)
   libraries/               shared, Maven layout
   versions/                version JSON and client jars, one more folder per installed mod loader
