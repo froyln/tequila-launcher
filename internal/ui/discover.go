@@ -406,8 +406,8 @@ func (d *discover) fit(a *App, it *instanceItem) {
 	d.recall(a)
 }
 
-// find opens the page to look for something for an instance, by name if that is
-// known.
+// find opens the page to look for something, by name if that is known. Without
+// an instance it need not fit any.
 func (d *discover) find(a *App, it *instanceItem, kind content.Kind, name string) {
 	if !d.opened {
 		d.open(a)
@@ -417,7 +417,9 @@ func (d *discover) find(a *App, it *instanceItem, kind content.Kind, name string
 	}
 	d.kind.index, d.wanted = slices.Index(d.source(a).Kinds(), kind), nil
 	d.query.SetText(name)
-	d.fit(a, it)
+	if it != nil {
+		d.fit(a, it)
+	}
 	d.restart(a)
 	a.goTo(pageDiscover)
 }

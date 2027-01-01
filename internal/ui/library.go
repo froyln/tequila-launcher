@@ -39,10 +39,11 @@ const (
 // library is the main page: all instances, and the selected one in the
 // panel beside them.
 type library struct {
-	items    []*instanceItem
-	selected string // instance ID
-	loaded   bool
-	turn     int // of the last reload
+	browse, bring clickable // beside first, while there are no instances
+	items         []*instanceItem
+	selected      string // instance ID
+	loaded        bool
+	turn          int // of the last reload
 
 	search widget.Editor
 	create clickable
@@ -332,6 +333,14 @@ func (l *library) update(gtx layout.Context, a *App) {
 		gtx.Execute(op.InvalidateCmd{})
 		return
 	}
+	if l.browse.Clicked(gtx) {
+		a.discover.find(a, nil, content.Modpack, "")
+		return
+	}
+	if l.bring.Clicked(gtx) {
+		a.openImport()
+		return
+	}
 	if l.pack.Clicked(gtx) {
 		if j := a.installing(); j != nil {
 			a.stopPack(j)
@@ -600,7 +609,17 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	if len(l.items) == 0 {
 		return t.message(gtx, lang.T("Start digging"), lang.T("An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one."), func(gtx layout.Context) layout.Dimensions {
-			return t.button(gtx, &l.first, gold, &iconPlus, lang.T("Make an instance"))
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X // as wide as each other
+			return column(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &l.first, gold, &iconPlus, lang.T("Make an instance"))
+				}), gap(8),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &l.browse, stone, &iconSearch, lang.T("Browse modpacks"))
+				}), gap(8),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return t.button(gtx, &l.bring, stone, &iconFolder, lang.T("Import from another launcher"))
+				}))
 		})
 	}
 	space := gtx.Dp(12)

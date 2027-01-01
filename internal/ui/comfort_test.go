@@ -7,6 +7,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
+	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 )
 
@@ -65,6 +66,22 @@ func TestUnsaved(t *testing.T) {
 	s.waitFor("versions or an error", func() bool { return a.form.version != "" || a.form.err != nil })
 	if a.unsaved() {
 		t.Error("a new form counts as changed")
+	}
+}
+
+func TestFirstStart(t *testing.T) {
+	s := newScreen(t, 1)
+	a := s.app
+	a.places = func() []string { return nil }
+	a.sites = []content.Source{packSite{}}
+	s.click("Import from another launcher")
+	if a.page != pageImport {
+		t.Fatal("does not lead to the import")
+	}
+	s.click("Instances")
+	s.click("Browse modpacks")
+	if a.page != pageDiscover || a.discover.kindNow(a) != content.Modpack {
+		t.Fatal("does not lead to modpacks")
 	}
 }
 
