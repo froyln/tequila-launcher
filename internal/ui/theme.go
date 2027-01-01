@@ -305,9 +305,40 @@ func radius(gtx layout.Context, size image.Point) int {
 	return min(r, size.X/2, size.Y/2)
 }
 
-// rounded is the shape of controls, cards and pictures.
-func rounded(gtx layout.Context, r image.Rectangle) clip.Op {
-	return clip.UniformRRect(r, radius(gtx, r.Size())).Op(gtx.Ops)
+// round is the shape of controls, cards and pictures.
+func round(gtx layout.Context, r image.Rectangle) clip.RRect {
+	return clip.UniformRRect(r, radius(gtx, r.Size()))
+}
+
+func rounded(gtx layout.Context, r image.Rectangle) clip.Op { return outline(round(gtx, r)) }
+
+// outlines are the shapes that were drawn before. Gio keeps what it made for the
+// graphics card of a path, but only knows one again that was recorded once and
+// not anew for every frame.
+var outlines = map[clip.RRect]clip.PathSpec{}
+
+func outlineOf(rr clip.RRect) clip.PathSpec {
+	p, ok := outlines[rr]
+	if !ok {
+		if len(outlines) > 400 { // many sizes, as of a window that is being resized
+			clear(outlines)
+		}
+		p = rr.Path(new(op.Ops))
+		outlines[rr] = p
+	}
+	return p
+}
+
+func outline(rr clip.RRect) clip.Op {
+	if rr == (clip.RRect{Rect: rr.Rect}) {
+		return clip.Rect(rr.Rect).Op() // much cheaper than a path
+	}
+	return clip.Outline{Path: outlineOf(rr)}.Op()
+}
+
+// border is a line along the edge of a shape, half of it on each side.
+func border(rr clip.RRect, width int) clip.Op {
+	return clip.Stroke{Path: outlineOf(rr), Width: float32(width)}.Op()
 }
 
 // sheet fills a rounded rectangle.
@@ -319,8 +350,7 @@ func sheet(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
 // has the keyboard. Nothing else has a border.
 func frame(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
 	w := gtx.Dp(px)
-	path := clip.UniformRRect(r.Inset(w/2), max(radius(gtx, r.Size())-w/2, 0)).Path(gtx.Ops)
-	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: path, Width: float32(w)}.Op())
+	paint.FillShape(gtx.Ops, c, border(clip.UniformRRect(r.Inset(w/2), max(radius(gtx, r.Size())-w/2, 0)), w))
 }
 
 // panel draws w on a dark sheet that lets a little of the world through.

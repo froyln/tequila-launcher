@@ -304,10 +304,10 @@ func (t *theme) box(gtx layout.Context, c *clickable, on bool, name, shown strin
 				}
 				round := min(cornerControls*5/8, 6)
 				box := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(unit.Dp(round)))
-				paint.FillShape(gtx.Ops, face, box.Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, face, outline(box))
 				if !on { // an empty one needs an edge to be seen
 					in := clip.UniformRRect(image.Rectangle{Max: size}.Inset(1), gtx.Dp(unit.Dp(max(round-1, 0))))
-					paint.FillShape(gtx.Ops, alpha(mist, 0x60), clip.Stroke{Path: in.Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+					paint.FillShape(gtx.Ops, alpha(mist, 0x60), border(in, gtx.Dp(1)))
 				}
 				if on {
 					defer op.Offset(image.Pt(gtx.Dp(1), gtx.Dp(1))).Push(gtx.Ops).Pop()

@@ -950,7 +950,7 @@ func (s *skins) tile(gtx layout.Context, a *App, it *lookItem) layout.Dimensions
 			return m.Render(25*math.Pi/180, 200, 300, true), nil
 		})
 		if p != nil {
-			cover(gtx, p.img, size)
+			p.draw(gtx, clip.RRect{Rect: image.Rectangle{Max: size}}, 0.5)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"gioui.org/op/clip"
 	"image"
 	"image/color"
 	"image/draw"
@@ -86,5 +87,25 @@ func TestShotKept(t *testing.T) {
 	write(blue, at.Add(time.Minute))
 	if show(); len(files()) != 2 {
 		t.Errorf("an old picture was used: %v", files())
+	}
+}
+
+// What is scaled here has to look as if the graphics card had cropped it and cut
+// its corners.
+func TestFitted(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 300, 100))
+	for x := range 300 {
+		for y := range 100 {
+			src.SetRGBA(x, y, color.RGBA{R: uint8(x / 100 * 100), A: 255}) // three squares
+		}
+	}
+	for focus, want := range map[float32]uint8{0: 0, 0.5: 100, 1: 200} {
+		got := fitted(src, clip.RRect{Rect: image.Rect(0, 0, 50, 50), NW: 10}, focus)
+		if c := got.RGBAAt(25, 25); c != (color.RGBA{R: want, A: 255}) {
+			t.Errorf("focus %v shows %v, not %d", focus, c, want)
+		}
+		if got.RGBAAt(0, 0).A != 0 || got.RGBAAt(10, 10).A != 255 || got.RGBAAt(49, 0).A != 255 {
+			t.Error("only the top left corner should be clear")
+		}
 	}
 }

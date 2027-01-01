@@ -278,15 +278,14 @@ func (s *shots) tile(gtx layout.Context, a *App, it *shotItem, size image.Point,
 	t := a.theme
 	return it.click.layout(gtx, lang.T("Screenshot from %s", it.taken()), func(gtx layout.Context) layout.Dimensions {
 		box := image.Rectangle{Max: size}
-		area := rounded(gtx, box).Push(gtx.Ops)
-		fill(gtx, obsidian, box)
 		if p := a.shot(it.Path, tileSide); p != nil {
-			cover(gtx, p.img, size)
+			p.draw(gtx, round(gtx, box), 0.5)
+		} else {
+			sheet(gtx, obsidian, box)
 		}
 		if it.click.Hovered() {
-			fill(gtx, alpha(white, 0x18), box)
+			sheet(gtx, alpha(white, 0x18), box)
 		}
-		area.Pop()
 		defer op.Offset(image.Pt(gtx.Dp(2), size.Y+gtx.Dp(6))).Push(gtx.Ops).Pop()
 		gtx.Constraints = layout.Constraints{Max: image.Pt(size.X-gtx.Dp(4), gtx.Constraints.Max.Y)}
 		d := column(gtx,

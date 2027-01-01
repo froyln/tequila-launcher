@@ -47,7 +47,7 @@ Gio only draws when something changes, so an idle launcher uses no CPU.
 
 Three things keep memory low beyond that:
 
-- Two seconds after the last frame, `rest.go` forgets large pictures that are not on screen, or all of those while another program is in front, and gives unused memory back to the system.
+- Two seconds after the last frame, `rest.go` forgets large pictures that are not on screen, or all of those and the shapes of text while another program is in front, and gives unused memory back to the system.
 - The fonts of the system are only searched once there is text that Barlow has no letters for (`letters.go`). Of a font found that way one weight is kept, as those for Chinese and Japanese take about 20 MB each.
 - On Linux, `driver_linux.go` loads only the NVIDIA driver when that is the only graphics card. EGL would otherwise load Mesa and LLVM too.
 

@@ -315,8 +315,6 @@ func (p *trash) line(gtx layout.Context, a *App, it *trashItem) layout.Dimension
 func (it *trashItem) picture(gtx layout.Context, a *App) layout.Dimensions {
 	size := image.Pt(gtx.Dp(64), gtx.Dp(36))
 	box := image.Rectangle{Max: size}
-	defer rounded(gtx, box).Push(gtx.Ops).Pop()
-	fill(gtx, pebble, box)
 	symbol, focus := &iconLines, float32(0.5)
 	var p *picture
 	switch {
@@ -331,9 +329,10 @@ func (it *trashItem) picture(gtx layout.Context, a *App) layout.Dimensions {
 		symbol = &iconPlayer
 	}
 	if p != nil {
-		coverAt(gtx, p.img, size, focus)
+		p.draw(gtx, round(gtx, box), focus)
 		return layout.Dimensions{Size: size}
 	}
+	sheet(gtx, pebble, box)
 	gtx.Constraints = layout.Exact(size)
 	return layout.Center.Layout(gtx, symbol.layout(18, mist))
 }

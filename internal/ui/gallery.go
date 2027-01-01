@@ -630,7 +630,7 @@ func miniature(gtx layout.Context, t themes.Theme, size image.Point) {
 		box(words, image.Rect(r.Min.X+r.Dx()/4, mid-h/2, r.Max.X-r.Dx()/4, mid+h-h/2), 0)
 	}
 	whole := image.Rectangle{Max: size}
-	defer clip.UniformRRect(whole, card).Push(gtx.Ops).Pop()
+	defer outline(clip.UniformRRect(whole, card)).Push(gtx.Ops).Pop()
 	box(c.Window, whole, 0)
 	// The navigation, where the theme would like it.
 	var x0, y0, x1 float32 = 0, 0, 160

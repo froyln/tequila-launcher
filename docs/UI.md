@@ -75,7 +75,7 @@ A reload keeps the existing `instanceItem` of each instance. Replacing it would 
 - The background is plain (`ground`), and the picture in the panel is lower.
 - Instances are small pictures with their names below (`iconTile` in `minimal.go`).
 - The form stands in the middle, as no world is shown beside it.
-- Worlds are painted at 800 by 450 instead of the size of the screen, which takes less time and memory.
+- The form shows the world at 800 by 450 at most, instead of the size of the screen, which takes less time and memory.
 
 ## Worlds
 
@@ -166,11 +166,19 @@ The themes page (`gallery.go`) draws each theme as a little launcher in its own 
 
 ## Pictures and memory
 
-`App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. Only the form shows a world in full size, so no other page paints or keeps a large one. `App.see` loads the picture and falls back to the world if a file is gone.
+`App.sight` decides what the panel shows: the instance's own picture, else what Settings says, which is its world, its newest screenshot or one picture for all. Only the form shows a world in full size, so no other page paints or keeps a large one. A panel up to 320 pixels wide makes do with the picture of the tile, so that selecting an instance paints nothing. `App.see` loads the picture and falls back to the world if a file is gone.
 
 The user's pictures and screenshots are kept at the width of the place they are shown in: a tile, the panel or the whole window. Only those that can be a backdrop also get a version out of focus. Tiles of screenshots are also stored in `cache/shots`, named by the path, size and time of the file, as reading a whole screenshot takes about a hundred milliseconds.
 
 `pictures.go` loads images in the background and drops the least recently used ones above a budget: 20 MB each for worlds and the user's own files, 16 MB for downloads. Pictures on screen are never dropped, so the budget can be exceeded for a moment. Downloads are checked for size before decoding, then cropped and shrunk to what is shown. Projects without a picture get their icon out of focus.
+
+### What a frame costs
+
+Gio draws with the graphics card, but not everything is cheap for it. Three things are kept in mind:
+
+- **Scaled pictures.** For every picture that is not shown pixel by pixel, and for every shape that cuts something, Gio fills a mask as large as the area. `picture.draw` therefore scales and crops a picture once, rounds its corners in the picture itself, and keeps the result with it. While the window is being resized, and for large areas, the graphics card does it. Do not push a rounded clip around more than it has to cut: each line of text inside takes a mask of its own.
+- **Shapes.** Gio keeps what it made of a path only if it meets the same recording again. So rounded shapes come from `outline` and `border`, which record each one once, and not from `clip.UniformRRect(...).Push(gtx.Ops)`.
+- **Peaks.** The buffers of Gio and of the driver stay as large as the fullest frame ever needed. Layers as large as the window (`paint.PushOpacity`) are avoided: the blurred backdrop is shaded and blended on 40 by 22 pixels (`hazed`). Discover gives at most `freshCards` cards their text in one frame.
 
 ## Tests
 

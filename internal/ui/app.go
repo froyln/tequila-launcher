@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -29,6 +30,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
+	"golang.org/x/image/draw"
 
 	"github.com/froyln/tequila-launcher/internal/auth"
 	"github.com/froyln/tequila-launcher/internal/content"
@@ -72,6 +74,7 @@ type App struct {
 	web      pictures // downloaded
 	local    pictures // the user's own files
 	viewSize image.Point
+	size     image.Point // of the window, in the last frame
 	backdrop backdrop
 
 	library  library
@@ -121,31 +124,32 @@ type App struct {
 	fetchWorn     func(ctx context.Context, player string) (mojang.Worn, error)
 	fetchPast     func(ctx context.Context, player string) (crafty.History, error)
 
-	latest  func(context.Context) string // only in the real window, as it asks GitHub
-	news    string                       // a newer version of the launcher
-	toast   toast
-	enter   glide           // slides a page in
-	slide   glide           // how far the panel is open, in percent
-	slideOn page            // the page whose panel that is
-	panel   image.Rectangle // where the panel was drawn last
-	wide    bool            // whether the window has room to spare
-	marks   [3]glide        // position and size of the mark on the current tab
-	values  map[string]any
-	heads   map[string]*head                             // by the UUID of the account
-	pick    func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
-	pickDir func() (string, error)
-	saveAs  func(name string) (io.WriteCloser, error)
-	places  func() []string // where other launchers may be
-	imports *imports
-	trash   trash
-	exports *exports
-	saves   saves
-	picking bool
-	away    bool // another window has the focus
-	turns   int  // see turn
-	leaving bool // the user wants to close whatever is going on
-	quit    func()
-	movie   *movie
+	latest      func(context.Context) string // only in the real window, as it asks GitHub
+	news        string                       // a newer version of the launcher
+	toast       toast
+	enter       glide           // slides a page in
+	slide       glide           // how far the panel is open, in percent
+	slideOn     page            // the page whose panel that is
+	panel       image.Rectangle // where the panel was drawn last
+	panelPixels int             // how wide it is
+	wide        bool            // whether the window has room to spare
+	marks       [3]glide        // position and size of the mark on the current tab
+	values      map[string]any
+	heads       map[string]*head                             // by the UUID of the account
+	pick        func(kinds ...string) (io.ReadCloser, error) // asks the user for a file
+	pickDir     func() (string, error)
+	saveAs      func(name string) (io.WriteCloser, error)
+	places      func() []string // where other launchers may be
+	imports     *imports
+	trash       trash
+	exports     *exports
+	saves       saves
+	picking     bool
+	away        bool // another window has the focus
+	turns       int  // see turn
+	leaving     bool // the user wants to close whatever is going on
+	quit        func()
+	movie       *movie
 
 	invalidate func()
 	drawing    sync.Mutex // held for every frame, as rest runs on another goroutine
@@ -496,12 +500,19 @@ func (a *App) layout(gtx layout.Context) layout.Dimensions {
 	a.values["calm"] = a.settings.Calm
 	gtx.Values = a.values
 	size := gtx.Constraints.Max
+	if a.size != size {
+		if a.size != (image.Point{}) {
+			a.values["resized"] = gtx.Now
+		}
+		a.size = size
+	}
 	// A larger interface, as far as the window has room for it.
 	scale := float32(a.settings.Scale) / 100
 	scale = min(scale, max(float32(size.X)/float32(gtx.Dp(940)), 1), max(float32(size.Y)/float32(gtx.Dp(610)), 1))
 	gtx.Metric.PxPerDp *= scale
 	gtx.Metric.PxPerSp *= scale
 	a.wide = size.X >= gtx.Dp(1180)
+	a.panelPixels = gtx.Dp(a.panelWidth())
 	a.dress(a.look)
 	a.theme.setFont(fontName)
 	if a.page != pageSettings || a.prefs.section.index != sectionThemes {
@@ -604,11 +615,13 @@ func (a *App) layoutPanel(gtx layout.Context) layout.Dimensions {
 // backdrop is the picture behind everything. Changing it blends the old one
 // into the new one.
 type backdrop struct {
-	now, old scenery
-	changed  time.Time
-	last     sight
-	tag      struct{ _ byte } // event tag for the pointer
-	mouse    f32.Point        // where it was pressed last
+	now, old  scenery
+	changed   time.Time
+	last      sight
+	hazed     hazed
+	hazeImage paint.ImageOp
+	tag       struct{ _ byte } // event tag for the pointer
+	mouse     f32.Point        // where it was pressed last
 }
 
 // sight says what to show, and scenery is the picture of it.
@@ -673,15 +686,76 @@ func (a *App) see(s sight) scenery {
 		}
 	}
 	if a.minimal() || a.page != pageForm { // only the form shows a world in full
-		return scenery{picture: a.small(s.world, s.keep), focus: scene.Landmark(uint64(s.world.seed))}
+		return scenery{picture: a.small(s.world, s.keep, a.panelPixels), focus: scene.Landmark(uint64(s.world.seed))}
 	}
 	return scenery{picture: a.view(s.world, s.keep), focus: scene.Landmark(uint64(s.world.seed))}
+}
+
+// blending returns how far the picture has taken the place of the one before.
+func (b *backdrop) blending(gtx layout.Context) float32 {
+	if calm(gtx) {
+		return 1
+	}
+	return min(float32(gtx.Now.Sub(b.changed))/float32(blend), 1)
+}
+
+// haze is a hint of the picture behind the pages: far out of focus, and nearly as
+// dark as what lies around it. All of that, and the change from one picture to the
+// next, is worked out on a handful of pixels. On the graphics card it took three
+// layers as large as the window, and another one that stayed in its memory.
+func (b *backdrop) haze(gtx layout.Context, size image.Point) {
+	h := hazed{b.old.picture, b.now.picture, b.blending(gtx), obsidian, hollow}
+	if h.t < 1 {
+		again(gtx)
+	} else {
+		b.old, h.old = scenery{}, nil
+	}
+	if h != b.hazed {
+		b.hazed, b.hazeImage = h, paint.NewImageOp(h.paint())
+	}
+	cover(gtx, b.hazeImage, size)
+}
+
+// hazed is what a haze is made of.
+type hazed struct {
+	old, now       *picture
+	t              float32
+	behind, shadow color.NRGBA
+}
+
+func (h hazed) paint() *image.RGBA {
+	// The same as the shadow at 94 % over the picture. Light is what is mixed, as
+	// Gio does, and not the numbers that stand for it.
+	var shade [3][256]uint8
+	light := func(v uint8) float64 { return math.Pow(float64(v)/255, 2.2) }
+	for i, s := range [3]uint8{h.shadow.R, h.shadow.G, h.shadow.B} {
+		for v := range shade[i] {
+			shade[i][v] = uint8(math.Pow(light(uint8(v))*0.063+light(s)*0.937, 1/2.2)*255 + 0.5)
+		}
+	}
+	small := image.NewRGBA(image.Rect(0, 0, 40, 22))
+	draw.Draw(small, small.Rect, image.NewUniform(h.behind), image.Point{}, draw.Src)
+	if h.old != nil && h.old.soft != nil {
+		draw.Draw(small, small.Rect, h.old.soft, image.Point{}, draw.Over)
+	}
+	if h.now != nil && h.now.soft != nil {
+		part := image.NewUniform(color.Alpha{A: uint8(h.t * 255)})
+		draw.DrawMask(small, small.Rect, h.now.soft, image.Point{}, part, image.Point{}, draw.Over)
+	}
+	smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))
+	draw.CatmullRom.Scale(smooth, smooth.Rect, small, small.Rect, draw.Src, nil)
+	for i := range smooth.Pix {
+		if i%4 < 3 {
+			smooth.Pix[i] = shade[i%4][smooth.Pix[i]]
+		}
+	}
+	return smooth
 }
 
 // blended draws the picture, and the one before it while they change places.
 func (a *App) blended(gtx layout.Context, draw func(scenery)) {
 	b := &a.backdrop
-	if t := float32(gtx.Now.Sub(b.changed)) / float32(blend); t < 1 && !calm(gtx) {
+	if t := b.blending(gtx); t < 1 {
 		draw(b.old)
 		o := paint.PushOpacity(gtx.Ops, t)
 		draw(b.now)
@@ -693,13 +767,14 @@ func (a *App) blended(gtx layout.Context, draw func(scenery)) {
 	draw(b.now)
 }
 
-// sharp draws the picture in focus.
-func (a *App) sharp(gtx layout.Context, size image.Point, middle bool) {
+// sharp draws the picture in focus, cut into shape.
+func (a *App) sharp(gtx layout.Context, shape clip.RRect, middle bool) {
+	size := shape.Rect.Size()
 	a.blended(gtx, func(v scenery) {
 		if v.picture == nil {
 			return
 		}
-		img, focus := v.img, v.focus
+		focus := v.focus
 		if middle {
 			if focus < 0.5 { // the form covers the left, so the building goes right
 				w := float32(size.X)
@@ -710,10 +785,12 @@ func (a *App) sharp(gtx layout.Context, size image.Point, middle bool) {
 		}
 		if v.gif != "" && v.picture == a.backdrop.now.picture {
 			if f, ok := a.play(gtx, v.gif); ok {
-				img = f
+				defer outline(shape).Push(gtx.Ops).Pop()
+				coverAt(gtx, f, size, focus)
+				return
 			}
 		}
-		coverAt(gtx, img, size, focus)
+		v.picture.draw(gtx, shape, focus)
 	})
 }
 
@@ -746,18 +823,12 @@ func (a *App) layoutBackdrop(gtx layout.Context) {
 	switch {
 	case a.page == pageForm && !a.minimal():
 		fill(gtx, obsidian, all)
-		a.sharp(gtx, size, true)
+		a.sharp(gtx, clip.RRect{Rect: all}, true)
 	case a.minimal() || a.settings.Plain:
 		fill(gtx, ground, all)
 		return
 	default:
-		fill(gtx, obsidian, all)
-		a.blended(gtx, func(v scenery) {
-			if v.picture != nil {
-				cover(gtx, v.soft, size)
-				fill(gtx, alpha(hollow, 0xef), all)
-			}
-		})
+		b.haze(gtx, size)
 	}
 	if a.settings.Tabs == "top" {
 		fade(gtx, alpha(hollow, 0xf8), image.Rect(0, 0, size.X, gtx.Dp(130)), image.Point{}, image.Pt(0, gtx.Dp(130)))
@@ -771,8 +842,9 @@ func (a *App) layoutCard(gtx layout.Context) layout.Dimensions {
 	d := a.layoutPanel(gtx)
 	call := m.Stop()
 	r := image.Rectangle{Max: d.Size}
-	defer clip.UniformRRect(r, gtx.Dp(unit.Dp(cardEdge))).Push(gtx.Ops).Pop()
-	fill(gtx, alpha(obsidian, opacity(0xff)), r)
+	// Everything in it keeps inside by itself. To cut it would take a pass over
+	// the card for every line of text.
+	paint.FillShape(gtx.Ops, alpha(obsidian, opacity(0xff)), outline(clip.UniformRRect(r, gtx.Dp(unit.Dp(cardEdge)))))
 	call.Add(gtx.Ops)
 	return d
 }

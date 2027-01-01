@@ -404,12 +404,11 @@ func (p *saves) line(gtx layout.Context, a *App, it *instanceItem, s *save) layo
 				size := image.Pt(gtx.Dp(40), gtx.Dp(40))
 				if isWorld {
 					if pic := a.worldIcon(s.path); pic != nil {
-						defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
-						return coverAt(gtx, pic.img, size, 0.5)
+						pic.draw(gtx, round(gtx, image.Rectangle{Max: size}), 0.5)
+						return layout.Dimensions{Size: size}
 					}
 				}
-				defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
-				fill(gtx, pebble, image.Rectangle{Max: size})
+				sheet(gtx, pebble, image.Rectangle{Max: size})
 				gtx.Constraints = layout.Exact(size)
 				return layout.Center.Layout(gtx, iconWorld.layout(20, mist))
 			}), gap(12),

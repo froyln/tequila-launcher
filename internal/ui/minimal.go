@@ -16,9 +16,13 @@ import (
 // and the background is plain. Large worlds are not even painted.
 func (a *App) minimal() bool { return a.settings.Design != "worlds" }
 
-// small returns the picture of a world for the panel.
-func (a *App) small(w world, keep bool) *picture {
+// small returns the picture of a world for the panel, or for what else is some
+// pixels wide. Up to the size of the quick one there is no need to paint another.
+func (a *App) small(w world, keep bool, wide int) *picture {
 	quick := a.thumb(w, keep)
+	if wide <= 320 {
+		return quick
+	}
 	if p := a.paint(w, image.Pt(800, 450), 3, keep); p != nil {
 		return p
 	}

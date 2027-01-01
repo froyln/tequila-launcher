@@ -6,6 +6,7 @@ import (
 
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -87,24 +88,44 @@ func agave(size unit.Dp, c color.NRGBA) layout.Widget {
 			right bool
 			color color.NRGBA
 		}{{'a', false, shift(c, 0.45)}, {'b', false, c}, {'b', true, shift(c, -0.18)}, {'a', true, shift(c, -0.42)}} {
-			var p clip.Path
-			p.Begin(gtx.Ops)
-			for y, half := range mark {
-				for x := range len(half) {
-					if half[x] != tone.cell {
-						continue
+			paint.FillShape(gtx.Ops, tone.color, squares(squareKey{tone.cell, tone.right, cell}, func(put func(x, y int)) {
+				for y, half := range mark {
+					for x := range len(half) {
+						switch {
+						case half[x] != tone.cell:
+						case tone.right:
+							put(15-x, y)
+						default:
+							put(x, y)
+						}
 					}
-					at := image.Pt(x, y)
-					if tone.right {
-						at.X = 15 - x
-					}
-					square(&p, at.Mul(cell), cell)
 				}
-			}
-			paint.FillShape(gtx.Ops, tone.color, clip.Outline{Path: p.End()}.Op())
+			}))
 		}
 		return layout.Dimensions{Size: image.Pt(16*cell, 15*cell)}
 	}
+}
+
+type squareKey struct {
+	what  byte
+	right bool
+	cell  int
+}
+
+var squareShapes = map[squareKey]clip.PathSpec{}
+
+// squares is a shape made of squares, which draw puts. Like outlines, it is made
+// only once.
+func squares(key squareKey, draw func(put func(x, y int))) clip.Op {
+	shape, ok := squareShapes[key]
+	if !ok {
+		var p clip.Path
+		p.Begin(new(op.Ops))
+		draw(func(x, y int) { square(&p, image.Pt(x, y).Mul(key.cell), key.cell) })
+		shape = p.End()
+		squareShapes[key] = shape
+	}
+	return clip.Outline{Path: shape}.Op()
 }
 
 func square(p *clip.Path, at image.Point, side int) {
@@ -134,31 +155,31 @@ var pixelName = [7][9]string{
 func wordmark(c color.NRGBA) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		cell := max(1, gtx.Dp(2))
-		wide := 0
-		squares := func(off int, c color.NRGBA) {
-			var p clip.Path
-			p.Begin(gtx.Ops)
+		wide := -cell
+		for _, letter := range pixelName {
+			wide += (len(letter[6]) + 1) * cell
+		}
+		name := squares(squareKey{what: 'T', cell: cell}, func(put func(x, y int)) {
 			x := 0
 			for _, letter := range pixelName {
 				for y, cells := range letter {
 					for i, on := range cells {
-						if on != '#' {
-							continue
+						if on == '#' {
+							put(x+i, y)
 						}
-						square(&p, image.Pt(x+i, y).Mul(cell).Add(image.Pt(off, off)), cell)
 					}
 				}
 				x += len(letter[6]) + 1
 			}
-			wide = (x - 1) * cell
-			paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
-		}
+		})
 		shadow := color.NRGBA{R: c.R / 4, G: c.G / 4, B: c.B / 4, A: c.A}
 		if !bright(c) { // dark text of a light theme has a light one
 			shadow = shift(c, 0.75)
 		}
-		squares(cell, shadow)
-		squares(0, c)
+		off := op.Offset(image.Pt(cell, cell)).Push(gtx.Ops)
+		paint.FillShape(gtx.Ops, shadow, name)
+		off.Pop()
+		paint.FillShape(gtx.Ops, c, name)
 		size := image.Pt(wide+cell, 7*cell)
 		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 		semantic.LabelOp("Tequila").Add(gtx.Ops)

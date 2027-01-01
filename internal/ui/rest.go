@@ -19,16 +19,20 @@ func (a *App) rest() {
 	for _, c := range []*pictures{&a.worlds, &a.web, &a.local} {
 		c.forget(a.away)
 	}
+	away := a.away
+	if away {
+		a.theme.reshape() // it holds on to the last thousand lines of text
+	}
 	a.drawing.Unlock()
-	giveBack()
+	giveBack(away)
 }
 
 // giveBack gives memory that is no longer needed back to the system. Go would keep
 // it for minutes, as a program at rest never collects garbage.
-func giveBack() {
+func giveBack(all bool) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	if m.TotalAlloc-rested > 1<<20 {
+	if all || m.TotalAlloc-rested > 1<<20 {
 		debug.FreeOSMemory()
 		rested = m.TotalAlloc
 	}

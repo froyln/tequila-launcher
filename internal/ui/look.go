@@ -149,11 +149,10 @@ func hairline(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
 }
 
 func stroke(gtx layout.Context, c color.NRGBA, r image.Rectangle, round int) {
-	w := max(gtx.Dp(1), 1)
-	path := clip.Stroke{Path: clip.UniformRRect(r, round).Path(gtx.Ops), Width: float32(2 * w)}
+	shape := clip.UniformRRect(r, round)
 	// Half of the stroke is outside, and cut off.
-	defer clip.UniformRRect(r, round).Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, c, path.Op())
+	defer outline(shape).Push(gtx.Ops).Pop()
+	paint.FillShape(gtx.Ops, c, border(shape, 2*max(gtx.Dp(1), 1)))
 }
 
 // bevel gives a shape a light edge at the top and left and a dark one at the
@@ -164,7 +163,7 @@ func bevel(gtx layout.Context, r image.Rectangle, round int, sunken bool) {
 	if sunken {
 		light, dark = dark, light
 	}
-	defer clip.UniformRRect(r, round).Push(gtx.Ops).Pop()
+	defer outline(clip.UniformRRect(r, round)).Push(gtx.Ops).Pop()
 	fill(gtx, light, image.Rect(r.Min.X, r.Min.Y, r.Max.X-w, r.Min.Y+w))
 	fill(gtx, light, image.Rect(r.Min.X, r.Min.Y+w, r.Min.X+w, r.Max.Y-w))
 	fill(gtx, dark, image.Rect(r.Min.X, r.Max.Y-w, r.Max.X, r.Max.Y))
@@ -298,7 +297,7 @@ func (a *App) wallpaper(gtx layout.Context, size image.Point) bool {
 func dp(gtx layout.Context, v float32) int { return gtx.Dp(unit.Dp(v)) }
 
 func fillRound(gtx layout.Context, c themes.Color, r image.Rectangle, round int) {
-	paint.FillShape(gtx.Ops, color.NRGBA(c), clip.UniformRRect(r, round).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, color.NRGBA(c), outline(clip.UniformRRect(r, round)))
 }
 
 func rgbaOf(c themes.Color, a uint8) color.NRGBA { return alpha(color.NRGBA(c), a) }

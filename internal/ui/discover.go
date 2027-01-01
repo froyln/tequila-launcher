@@ -12,6 +12,7 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/text"
 	"gioui.org/widget"
 
@@ -30,6 +31,7 @@ const pageSize = 30
 // discover searches the sites with mods and modpacks, and shows the versions
 // of the chosen project.
 type discover struct {
+	fresh  int // cards that came into view in this frame
 	opened bool
 	stale  bool // something outside the page changed what it should show
 	query  widget.Editor
@@ -74,8 +76,15 @@ type discover struct {
 
 type projectItem struct {
 	content.Project
-	click clickable
+	click  clickable
+	drawn  int          // the last frame that had its text
+	shaper *text.Shaper // and what shaped it, which a new font replaces
 }
+
+// freshCards is how many cards may come into view in one frame. The shapes of all
+// their letters have to be made, and a whole window of them at once would be a
+// frame one can see, and leave buffers of that size behind.
+const freshCards = 12
 
 var kindNames = map[content.Kind]string{
 	content.Mod: "Mods", content.Modpack: "Modpacks", content.ResourcePack: "Resource packs",
@@ -781,6 +790,7 @@ func (d *discover) results(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	children := []layout.FlexChild{
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			d.fresh = 0
 			dims := t.grid(gtx, &d.list, len(d.hits), 290, func(gtx layout.Context, i int) layout.Dimensions {
 				return d.card(gtx, a, d.hits[i])
 			})
@@ -811,7 +821,7 @@ func (d *discover) banner(gtx layout.Context, a *App, p *projectItem, size image
 	}
 	fill(gtx, shift(c, -0.45), image.Rectangle{Max: size})
 	if pic := a.remote(p.Banner, bannerPixels); pic != nil {
-		cover(gtx, pic.img, size)
+		pic.draw(gtx, clip.RRect{Rect: image.Rectangle{Max: size}}, 0.5)
 	}
 }
 
@@ -822,15 +832,15 @@ func (d *discover) icon(gtx layout.Context, a *App, p *projectItem, side int) la
 // projectIcon draws the icon of a project, or its colour until it is there.
 func projectIcon(gtx layout.Context, a *App, address string, c uint32, side int) layout.Dimensions {
 	size := image.Pt(side, side)
-	defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
+	box := image.Rectangle{Max: size}
 	if pic := a.remote(address, iconPixels); pic != nil {
-		cover(gtx, pic.img, size)
+		pic.draw(gtx, round(gtx, box), 0.5)
 	} else {
 		face := pebble
 		if c != 0 {
 			face = rgb(c)
 		}
-		fill(gtx, face, image.Rectangle{Max: size})
+		sheet(gtx, face, box)
 	}
 	return layout.Dimensions{Size: size}
 }
@@ -847,6 +857,14 @@ func (d *discover) card(gtx layout.Context, a *App, p *projectItem) layout.Dimen
 			face = pebble
 		}
 		sheet(gtx, face, all)
+		if p.drawn < a.web.frame-1 || p.shaper != t.shaper {
+			if d.fresh == freshCards {
+				again(gtx)
+				return layout.Dimensions{Size: size}
+			}
+			d.fresh++
+		}
+		p.drawn, p.shaper = a.web.frame, t.shaper
 		gtx.Constraints = layout.Exact(size)
 		pad(14, 14, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,

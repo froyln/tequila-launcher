@@ -727,8 +727,6 @@ func (l *library) tile(gtx layout.Context, a *App, it *instanceItem) layout.Dime
 // instancePicture draws the picture of an instance in a rounded shape.
 func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.Point, chosen bool) {
 	r := image.Rectangle{Max: size}
-	defer rounded(gtx, r).Push(gtx.Ops).Pop()
-	fill(gtx, pebble, r)
 	p, focus := (*picture)(nil), float32(0.5)
 	bad := it.Picture == ""
 	if !bad {
@@ -737,19 +735,21 @@ func (a *App) instancePicture(gtx layout.Context, it *instanceItem, size image.P
 	if bad {
 		p = a.thumb(it.world, true)
 		if a.settings.Tiles == "huge" && !a.minimal() {
-			p = a.small(it.world, true)
+			p = a.small(it.world, true, size.X)
 		}
 		if size.X < size.Y*3/2 {
 			focus = scene.Landmark(uint64(it.world.seed)) // a narrow part should have the building
 		}
 	}
 	if p != nil {
-		coverAt(gtx, p.img, size, focus)
+		p.draw(gtx, round(gtx, r), focus)
+	} else {
+		sheet(gtx, pebble, r)
 	}
 	if chosen {
 		frame(gtx, gold, r)
 	} else if it.click.Hovered() {
-		fill(gtx, alpha(white, 0x18), r)
+		sheet(gtx, alpha(white, 0x18), r)
 	}
 }
 
@@ -850,9 +850,8 @@ func (l *library) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 	call := m.Stop()
 	// In a low window the picture makes room, so that all actions can be reached.
 	top.Y = max(min(top.Y, size.Y-d.Size.Y), 0)
-	area := clip.Rect{Max: top}.Push(gtx.Ops)
-	a.sharp(gtx, top, false)
-	area.Pop()
+	edge := gtx.Dp(unit.Dp(cardEdge))
+	a.sharp(gtx, clip.RRect{Rect: image.Rectangle{Max: top}, NW: edge, NE: edge}, false)
 	defer op.Offset(image.Pt(0, top.Y)).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
 	return layout.Dimensions{Size: image.Pt(size.X, top.Y+d.Size.Y)}

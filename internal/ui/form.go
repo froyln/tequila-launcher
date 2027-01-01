@@ -619,10 +619,11 @@ func (f *instanceForm) worlds(gtx layout.Context) layout.Dimensions {
 			return c.layout(gtx, scene.All[i].Name, func(gtx layout.Context) layout.Dimensions {
 				chosen := i == f.scene && f.picture == ""
 				semantic.SelectedOp(chosen).Add(gtx.Ops)
-				defer rounded(gtx, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
-				fill(gtx, hollow, image.Rectangle{Max: size})
+				shape := round(gtx, image.Rectangle{Max: size})
 				if p := f.app.thumb(world{scene.All[i].ID, f.seed}, false); p != nil {
-					coverAt(gtx, p.img, size, scene.Landmark(uint64(f.seed)))
+					p.draw(gtx, shape, scene.Landmark(uint64(f.seed)))
+				} else {
+					sheet(gtx, hollow, shape.Rect)
 				}
 				if chosen {
 					frame(gtx, gold, image.Rectangle{Max: size})

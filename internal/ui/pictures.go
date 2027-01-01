@@ -5,18 +5,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gioui.org/layout"
-	"gioui.org/op"
 	"hash/fnv"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
+	"time"
 
+	"gioui.org/f32"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/x/explorer"
 	"golang.org/x/image/draw"
@@ -43,7 +48,9 @@ type pictures struct {
 
 type picture struct {
 	img   paint.ImageOp
-	soft  paint.ImageOp // out of focus, for the backdrop
+	pix   *image.RGBA // the same
+	fits  []fit
+	soft  *image.RGBA // out of focus and tiny, for the backdrop
 	ready bool
 	bad   bool // could not be loaded
 	bytes int
@@ -76,15 +83,16 @@ func (c *pictures) get(name string, soft bool, load func() (image.Image, error))
 		p := &picture{ready: true}
 		if err == nil {
 			b := img.Bounds()
-			p.img, p.bytes = paint.NewImageOp(img), b.Dx()*b.Dy()*4
-		}
-		if err == nil && soft {
-			b := img.Bounds()
-			blurred := image.NewRGBA(image.Rect(0, 0, 40, 22))
-			draw.BiLinear.Scale(blurred, blurred.Bounds(), img, b, draw.Src, nil)
-			smooth := image.NewRGBA(image.Rect(0, 0, 160, 88))
-			draw.CatmullRom.Scale(smooth, smooth.Bounds(), blurred, blurred.Bounds(), draw.Src, nil)
-			p.soft = paint.NewImageOp(smooth)
+			pix, ok := img.(*image.RGBA)
+			if !ok || b.Min != (image.Point{}) {
+				pix = image.NewRGBA(image.Rectangle{Max: b.Size()})
+				draw.Draw(pix, pix.Rect, img, b.Min, draw.Src)
+			}
+			p.img, p.pix, p.bytes = paint.NewImageOp(pix), pix, len(pix.Pix)
+			if soft {
+				p.soft = image.NewRGBA(image.Rect(0, 0, 40, 22))
+				draw.BiLinear.Scale(p.soft, p.soft.Rect, pix, pix.Rect, draw.Src, nil)
+			}
 		}
 		return func() {
 			c.loading--
@@ -102,6 +110,101 @@ func (c *pictures) get(name string, soft bool, load func() (image.Image, error))
 		}
 	})
 	return nil
+}
+
+// fit is a picture in the very size and shape that it is shown in.
+type fit struct {
+	shape clip.RRect
+	focus float32
+	img   paint.ImageOp
+}
+
+// draw fills a shape with the picture. Gio needs a pass over the whole area for
+// every picture that it scales, and another one to cut it into shape. So both
+// are done here, once, and what is left for each frame is to copy a rectangle.
+func (p *picture) draw(gtx layout.Context, shape clip.RRect, focus float32) {
+	at, size := shape.Rect.Min, shape.Rect.Size()
+	shape.Rect = image.Rectangle{Max: size}
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	for _, f := range p.fits {
+		if f.shape == shape && f.focus == focus {
+			f.img.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			return
+		}
+	}
+	// While the window is being resized every frame would need new ones, and one
+	// that is larger than the picture would only take memory.
+	resized, _ := gtx.Values["resized"].(time.Time)
+	wait := resized.Add(settled).Sub(gtx.Now)
+	if len(p.fits) == 0 {
+		wait = 0 // a window also gets its size in steps when it opens
+	}
+	if area := size.X * size.Y; area < 1 || area > min(p.pix.Rect.Dx()*p.pix.Rect.Dy(), largeFit) || wait > 0 {
+		if wait > 0 {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(wait)})
+		}
+		defer outline(shape).Push(gtx.Ops).Pop()
+		coverAt(gtx, p.img, size, focus)
+		return
+	}
+	if len(p.fits) == 3 { // a tile, the panel, and the tile while there is no panel
+		p.fits = slices.Delete(p.fits, 0, 1)
+	}
+	p.fits = append(p.fits, fit{shape, focus, paint.NewImageOp(fitted(p.pix, shape, focus))})
+	f := p.fits[len(p.fits)-1]
+	f.img.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+// largeFit is the area from which a picture is left to the graphics card.
+const largeFit = 1 << 18
+
+// settled is how long the window has to keep its size.
+const settled = 150 * time.Millisecond
+
+// fitted scales and crops a picture as coverAt does, and makes its corners clear.
+func fitted(src *image.RGBA, shape clip.RRect, focus float32) *image.RGBA {
+	size, whole := shape.Rect.Size(), src.Rect.Size()
+	w, h := float32(whole.X), float32(whole.Y)
+	scale := max(float32(size.X)/w, float32(size.Y)/h)
+	part := f32.Pt(float32(size.X)/scale, float32(size.Y)/scale)
+	left := min(max(w*focus-part.X/2, 0), w-part.X)
+	top := (h - part.Y) / 2
+	dst := image.NewRGBA(image.Rectangle{Max: size})
+	from := image.Rect(int(left+0.5), int(top+0.5), int(left+part.X+0.5), int(top+part.Y+0.5)).Intersect(src.Rect)
+	draw.BiLinear.Scale(dst, dst.Rect, src, from, draw.Src, nil)
+	corner := func(r int, right, bottom bool) {
+		r = min(r, size.X, size.Y)
+		for y := range r {
+			for x := range r {
+				dx, dy := float64(r)-float64(x)-0.5, float64(r)-float64(y)-0.5
+				seen := min(float64(r)-math.Hypot(dx, dy)+0.5, 1)
+				if seen == 1 {
+					continue
+				}
+				seen = max(seen, 0)
+				at := image.Pt(x, y)
+				if right {
+					at.X = size.X - 1 - x
+				}
+				if bottom {
+					at.Y = size.Y - 1 - y
+				}
+				pix := dst.Pix[dst.PixOffset(at.X, at.Y):][:4]
+				light := math.Pow(seen, 1/2.2) // as Gio blends light, not numbers
+				for i := range 3 {
+					pix[i] = uint8(float64(pix[i]) * light)
+				}
+				pix[3] = uint8(float64(pix[3]) * seen)
+			}
+		}
+	}
+	corner(shape.NW, false, false)
+	corner(shape.NE, true, false)
+	corner(shape.SW, false, true)
+	corner(shape.SE, true, true)
+	return dst
 }
 
 func (c *pictures) bad(name string) bool {
@@ -266,7 +369,7 @@ func (a *App) ownPicture(gtx layout.Context, file string, size image.Point) {
 		defer op.Offset(size.Sub(image.Pt(side, side)).Div(2)).Push(gtx.Ops).Pop()
 		iconPicture.layout(20, mist)(gtx)
 	case p != nil:
-		coverAt(gtx, p.img, size, 0.5)
+		p.draw(gtx, clip.RRect{Rect: image.Rectangle{Max: size}}, 0.5)
 	}
 }
 
@@ -362,7 +465,7 @@ func (a *App) thumb(w world, keep bool) *picture {
 
 func (a *App) paint(w world, size image.Point, samples int, keep bool) *picture {
 	name := fmt.Sprintf("%s-%08x-%d-v%d.jpg", scene.Get(w.scene).ID, w.seed, size.X, scene.Version)
-	return a.worlds.get(name, size.X > 320, func() (image.Image, error) {
+	return a.worlds.get(name, true, func() (image.Image, error) {
 		draw := func() (image.Image, error) {
 			img := scene.Render(scene.Get(w.scene), uint64(w.seed), size.X, size.Y, samples)
 			if size == a.viewSize {
