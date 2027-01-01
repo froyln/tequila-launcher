@@ -23,7 +23,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
-	"github.com/froyln/tequila-launcher/internal/crafty"
 	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/skin"
@@ -58,6 +57,7 @@ type skins struct {
 	pastNote string
 	lastID   int
 
+	lookTurn int
 	selected *lookItem // a skin
 	cape     *lookItem // nil for none
 	noCape   clickable
@@ -86,6 +86,8 @@ type lookItem struct {
 	data  []byte // only if it is not saved
 	id    int    // names its picture, see key
 	click clickable
+
+	slim *bool // the body it was worn with, if known
 }
 
 // key names the item's picture in the cache. File names would not do, as a new
@@ -264,22 +266,24 @@ func (s *skins) lookUp(a *App, player string) {
 		return
 	}
 	s.busy, s.pastErr, s.pastNote = true, nil, ""
+	last := a.turn(&s.lookTurn)
+	fetchWorn, fetchPast := a.fetchWorn, a.fetchPast
 	a.async(func() func() {
-		var now []byte
+		var now mojang.Worn
 		var nowErr error
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			now, nowErr = mojang.FetchSkin(context.Background(), player)
+			now, nowErr = fetchWorn(context.Background(), player)
 		}()
-		h, err := crafty.Fetch(context.Background(), player)
+		h, err := fetchPast(context.Background(), player)
 		<-done
 		var past, capes []*lookItem
 		if nowErr == nil {
-			past = append(past, &lookItem{name: player, note: lang.T("Worn now"), data: now})
+			past = append(past, &lookItem{name: player, note: lang.T("Worn now"), data: now.Skin, slim: &now.Slim})
 		}
 		for _, t := range h.Skins {
-			if _, err := skin.Decode(t.PNG); err != nil || nowErr == nil && bytes.Equal(t.PNG, now) {
+			if _, err := skin.Decode(t.PNG); err != nil || nowErr == nil && bytes.Equal(t.PNG, now.Skin) {
 				continue
 			}
 			it := &lookItem{name: player, data: t.PNG}
@@ -288,12 +292,21 @@ func (s *skins) lookUp(a *App, player string) {
 			}
 			past = append(past, it)
 		}
+		wornNow, _ := skin.DecodeCape(now.Cape) // nil without one
+		seen := false
 		for _, t := range h.Capes {
-			if _, err := skin.DecodeCape(t.PNG); err == nil {
+			if c, err := skin.DecodeCape(t.PNG); err == nil {
 				capes = append(capes, &lookItem{name: t.Name, note: t.About, data: t.PNG})
+				seen = seen || wornNow != nil && c.SamePicture(wornNow)
 			}
 		}
+		if nowErr == nil && wornNow != nil && !seen {
+			capes = append([]*lookItem{{name: lang.T("Worn now"), data: now.Cape}}, capes...)
+		}
 		return func() {
+			if !last() {
+				return
+			}
 			s.busy, s.who = false, player
 			s.past, s.capes = past, capes
 			switch {

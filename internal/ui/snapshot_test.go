@@ -35,6 +35,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
 	"github.com/froyln/tequila-launcher/internal/launch"
+	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -169,6 +170,7 @@ func newScreen(t *testing.T, scale float32) *screen {
 	a.viewSize = image.Pt(160, 90) // painting full size would slow the tests
 	a.settings.Account, a.settings.AccountID = "Player", "player"
 	a.player.session, a.player.at = auth.Session{Account: auth.Account{Name: "Player", UUID: "player"}, Token: "secret"}, time.Now()
+	a.fetchWorn = func(context.Context, string) (mojang.Worn, error) { return mojang.Worn{}, errors.New("nobody") }
 	a.settings.Downloads = t.TempDir() // not the real one
 	a.loaderGames = func(context.Context, core.Loader) (func(string) bool, error) {
 		return func(string) bool { return true }, nil

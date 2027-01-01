@@ -33,10 +33,12 @@ import (
 
 	"github.com/froyln/tequila-launcher/internal/content"
 	"github.com/froyln/tequila-launcher/internal/core"
+	"github.com/froyln/tequila-launcher/internal/crafty"
 	"github.com/froyln/tequila-launcher/internal/lang"
 	"github.com/froyln/tequila-launcher/internal/launch"
 	"github.com/froyln/tequila-launcher/internal/migrate"
 	"github.com/froyln/tequila-launcher/internal/mods"
+	"github.com/froyln/tequila-launcher/internal/mojang"
 	"github.com/froyln/tequila-launcher/internal/scene"
 )
 
@@ -101,6 +103,9 @@ type App struct {
 	loaderGames    func(context.Context, core.Loader) (func(game string) bool, error)
 	games          map[core.Loader]func(game string) bool // what loaderGames gave, see gamesFor
 	startGame      func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error)
+	// The account services, and what is asked about players.
+	fetchWorn func(ctx context.Context, player string) (mojang.Worn, error)
+	fetchPast func(ctx context.Context, player string) (crafty.History, error)
 
 	latest  func(context.Context) string // only in the real window, as it asks GitHub
 	news    string                       // a newer version of the launcher
@@ -139,7 +144,7 @@ func newApp(dir core.Dir, invalidate func()) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
+	a := &App{dir: dir, theme: th, invalidate: invalidate, viewSize: image.Pt(1600, 900), loaderVersions: launch.LoaderVersions, loaderGames: launch.Games, games: map[core.Loader]func(string) bool{}, startGame: startGame, fetchWorn: mojang.FetchWorn, fetchPast: crafty.Fetch, repairGame: launch.Repair, getMods: mods.Install, getPack: mods.InstallPack, movePack: mods.UpdatePack, getPackFile: mods.InstallPackFile, makeExport: mods.ExportPack, places: migrate.Places}
 	th.async = a.async
 	a.worlds = pictures{app: a, workers: 1, budget: 20 << 20}
 	a.web = pictures{app: a, workers: 6, budget: 16 << 20}

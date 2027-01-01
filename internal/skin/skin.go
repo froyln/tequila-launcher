@@ -76,6 +76,35 @@ func DecodeCape(data []byte) (*Cape, error) {
 	return &Cape{tex}, nil
 }
 
+// SamePicture reports whether two capes look alike, however their files are
+// written.
+func (c *Cape) SamePicture(d *Cape) bool { return same(c.tex, d.tex) }
+
+// SamePicture reports whether two skins have the same pixels. The body is not
+// compared.
+func (s *Skin) SamePicture(t *Skin) bool { return same(s.tex, t.tex) }
+
+// same compares two pictures. The colour of what cannot be seen does not count.
+func same(a, b *image.NRGBA) bool {
+	if a.Rect != b.Rect {
+		return false
+	}
+	for i := 0; i < len(a.Pix); i += 4 {
+		if a.Pix[i+3] != b.Pix[i+3] || a.Pix[i+3] != 0 && !bytes.Equal(a.Pix[i:i+3], b.Pix[i:i+3]) {
+			return false
+		}
+	}
+	return true
+}
+
+// Head is the face of the player with the hat over it, eight pixels wide.
+func (s *Skin) Head() *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	draw.Draw(img, img.Rect, s.tex, image.Pt(8, 8), draw.Src)
+	draw.Draw(img, img.Rect, s.tex, image.Pt(40, 8), draw.Over)
+	return img
+}
+
 // Picture shows the side of the cape that others see, with every pixel
 // enlarged n times.
 func (c *Cape) Picture(n int) *image.NRGBA {
