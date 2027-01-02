@@ -55,7 +55,7 @@ type library struct {
 	heads  map[string]*clickable // group headings
 	lines  []line                // what the last frame showed
 
-	panel, menu [10]clickable    // the same actions beside the grid and on right-click
+	panel, menu [11]clickable    // the same actions beside the grid and on right-click
 	logBeside   clickable        // the Log button beside Stop
 	empty       struct{ _ byte } // event tag for the space around the tiles
 	leaving     *instanceItem    // still in the panel while it slides out
@@ -263,14 +263,15 @@ type action struct {
 }
 
 // actionIDs name the actions in the settings, in the order of actions.
-var actionIDs = [10]string{"Play", "Mods and packs", "Worlds", "Edit", "Open folder", "Screenshots", "Duplicate", "Export modpack", "Log", "Move to trash"}
+var actionIDs = [11]string{"Play", "Mods and packs", "Worlds", "Edit", "Change group", "Open folder", "Screenshots", "Duplicate", "Export modpack", "Log", "Move to trash"}
 
-func (l *library) actions(a *App, it *instanceItem) [10]action {
-	return [10]action{
+func (l *library) actions(a *App, it *instanceItem) [11]action {
+	return [11]action{
 		l.playAction(a, it),
 		{lang.T("Mods and packs"), "Ctrl+M", &iconCube, func() { a.openContents(it) }},
 		{lang.T("Worlds"), "", &iconWorld, func() { a.openSaves(it) }},
 		{lang.T("Edit"), "F2", &iconPencil, func() { openForm(a, &it.Instance) }},
+		{lang.T("Change group"), "", &iconGroup, func() { l.chooseGroup(a, it) }},
 		{lang.T("Open folder"), "Ctrl+O", &iconFolder, func() { a.open(a.dir.GameDir(it.ID)) }},
 		{lang.T("Screenshots"), "", &iconPicture, func() {
 			a.shots.search.SetText(it.Name)
@@ -469,16 +470,16 @@ func (l *library) update(gtx layout.Context, a *App) {
 	case key.NameF2:
 		act = 3
 	case key.NameDeleteForward:
-		act = 9
+		act = 10
 	}
 	if chord(gtx, "M") {
 		act = 1
 	}
 	if chord(gtx, "O") {
-		act = 4
+		act = 5
 	}
 	if chord(gtx, "D") {
-		act = 6
+		act = 7
 	}
 	if act == 0 && it != nil {
 		l.launch(a, it) // never Stop, which is easy to hit by mistake

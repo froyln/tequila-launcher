@@ -136,7 +136,7 @@ packaging/build.sh
 ## Use
 
 1. Start `tequila-launcher`.
-2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading.
+2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading. To make one later or to move an instance, right-click it and choose **Change group**.
 3. Click an instance to select it. What you can do with it is in the side bar, and on a right-click. With the side bar off, Play is on the instance itself.
 4. Choose **Play**. The first time takes a while, as the game is downloaded. **Stop** closes a game, and **Log** beside it shows what it writes.
 5. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.

@@ -32,6 +32,7 @@ var (
 	iconClosed  = icon{icons.NavigationChevronRight}
 	iconCube    = icon{icons.ActionDashboard}
 	iconFolder  = icon{icons.FileFolderOpen}
+	iconGroup   = icon{icons.ActionLabel}
 	iconTrash   = icon{icons.ActionDelete}
 	iconDice    = icon{icons.PlacesCasino}
 	iconGet     = icon{icons.FileFileDownload}
