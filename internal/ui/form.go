@@ -85,7 +85,7 @@ func openForm(a *App, old *core.Instance) {
 	f := &instanceForm{app: a, old: old, seed: n, scene: int(n % uint32(len(scene.All))), scenes: make([]clickable, len(scene.All))}
 	f.mb = a.settings.MemoryMB
 	f.loader = core.Loaders[max(slices.Index(core.Loaders, a.settings.Loader), 0)]
-	f.groups = a.library.groups()
+	f.groups = a.library.groups(a.settings.Groups)
 	f.picks = make([]clickable, len(f.groups))
 	f.name.SingleLine, f.name.MaxLen = true, 80
 	f.group.SingleLine, f.group.MaxLen = true, 40
@@ -107,6 +107,13 @@ func openForm(a *App, old *core.Instance) {
 	f.load()
 	a.goTo(pageForm)
 	a.form = f
+}
+
+// openFormIn shows the form for a new instance in a group.
+func openFormIn(a *App, group string) {
+	openForm(a, nil)
+	a.form.group.SetText(group)
+	a.form.before = a.form.state()
 }
 
 // state is everything the user can change, to tell whether they did.

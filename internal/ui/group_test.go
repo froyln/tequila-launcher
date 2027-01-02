@@ -46,7 +46,7 @@ func TestChangeGroup(t *testing.T) {
 		for _, size := range []image.Point{was, image.Pt(960, 620)} {
 			s.size = size
 			s.frame()
-			s.waitFor("pictures", func() bool { return a.worlds.loading == 0 })
+			s.waitFor("pictures", func() bool { return a.worlds.loading == 0 && (a.slide.at == 0 || a.slide.at == 100) })
 			s.save(out, name+"-"+strconv.Itoa(size.X))
 		}
 		s.size = was

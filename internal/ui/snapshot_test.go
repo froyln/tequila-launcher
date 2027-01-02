@@ -812,7 +812,7 @@ func TestGroups(t *testing.T) {
 		}
 		return all
 	}
-	l.arrange(l.sorted(a), 5, 2, nil)
+	l.arrange(l.sorted(a), 5, 2, nil, nil)
 	if got := names(); got != "ABC/DE" {
 		t.Errorf("five columns: %s", got)
 	}
@@ -826,11 +826,11 @@ func TestGroups(t *testing.T) {
 	if l.current().Name != "C" {
 		t.Errorf("left went to %s", l.current().Name)
 	}
-	l.arrange(l.sorted(a), 2, 2, nil)
+	l.arrange(l.sorted(a), 2, 2, nil, nil)
 	if got := names(); got != "AB/C/DE" {
 		t.Errorf("two columns: %s", got)
 	}
-	l.arrange(l.sorted(a), 5, 2, []string{"One"})
+	l.arrange(l.sorted(a), 5, 2, nil, []string{"One"})
 	if got := names(); got != "CDE" {
 		t.Errorf("closed: %s", got)
 	}

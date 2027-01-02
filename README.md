@@ -17,7 +17,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 - **Separate instances.** Every instance has its own mods, configs, saves and resource packs.
 - **A world for each one.** Every instance has its own block world as its picture. Pick a landscape and shuffle through its seasons and times of day until you like it, or use a picture or GIF of your own.
-- **Everything in one place.** See all your instances at once, sorted into groups, in the order you like, and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
+- **Everything in one place.** See all your instances at once, and search them. Drag them into groups and into the order you like. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
 - **Press Play and it works.** The launcher gets Minecraft, the right Java and the mod loader by itself, and shows how far it is. If the game crashes, Tequila shows its log, says why when it knows, and offers a fix such as more memory or a repair.
 - **Your own Java settings.** Choose the memory, Java, its options and the size of the window for each instance, or leave it all alone.
 - **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D, a cape as an elytra too. Wear them in the game with a click. Type a player's name to see the skins and capes they have worn.
@@ -136,8 +136,8 @@ packaging/build.sh
 ## Use
 
 1. Start `tequila-launcher`.
-2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading. To make one later or to move an instance, right-click it and choose **Change group**.
-3. Click an instance to select it. What you can do with it is in the side bar, and on a right-click. With the side bar off, Play is on the instance itself.
+2. Choose **New instance**, then pick a name, a world, a mod loader and a Minecraft version. A group is optional and keeps related instances under one heading. Right-click an empty place to make a group, and the name of one to rename or delete it.
+3. Click an instance to select it. Drag it to change the order or its group, and drag the name of a group to move that. What you can do with it is in the side bar, and on a right-click. With the side bar off, Play is on the instance itself.
 4. Choose **Play**. The first time takes a while, as the game is downloaded. **Stop** closes a game, and **Log** beside it shows what it writes.
 5. In **Discover**, choose a site and search it. CurseForge asks for a key, which is free: **Get a key** opens the page where you sign in and copy it.
 6. To add mods, select an instance and choose **Mods and packs**, then **Add mods**. Pick one and choose **Install**. The same page lists what is installed and looks for updates. Click on several mods to turn them on or off or update them together. Mods need an instance with a mod loader.

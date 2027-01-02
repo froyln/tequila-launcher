@@ -18,6 +18,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
@@ -62,6 +63,13 @@ type library struct {
 	lastIn      f32.Point        // where the click that opened the panel was
 	second      struct{ _ byte } // event tag for the click after that
 	openAt      time.Time        // the panel waits for a possible second click
+
+	drag carried     // what the mouse is moving
+	goal spot        // where it would go
+	cell int         // the width of a column and the space after it
+	tall []int       // the height of each line on screen
+	size image.Point // of the grid
+	show string      // a new group to scroll to
 }
 
 type instanceItem struct {
@@ -83,6 +91,7 @@ type line struct {
 	at      int // the column it starts in
 	items   []*instanceItem
 	cols    []int  // the column of each item
+	bare    []int  // the columns where a group without instances starts
 	heads   []line // headings of groups that share the line
 }
 
@@ -121,6 +130,11 @@ func (l *library) reload(a *App) {
 				}
 			}
 			l.items, l.loaded = items, true
+			// A group stays when its last instance leaves.
+			if all := l.groups(a.settings.Groups); len(all) > len(a.settings.Groups) {
+				a.settings.Groups = all
+				a.saveSettings()
+			}
 			if err != nil {
 				a.fail(err.Error())
 			}
@@ -146,23 +160,24 @@ func (l *library) current() *instanceItem {
 	return nil
 }
 
-// groups returns the names of all groups in use, sorted.
-func (l *library) groups() []string {
+// groups returns the names of all groups: those that are known, in the user's
+// order, and then any others in use.
+func (l *library) groups(known []string) []string {
 	var names []string
 	for _, it := range l.items {
-		if it.Group != "" && !slices.Contains(names, it.Group) {
+		if it.Group != "" && !slices.Contains(known, it.Group) && !slices.Contains(names, it.Group) {
 			names = append(names, it.Group)
 		}
 	}
 	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
-	return names
+	return append(slices.Clone(known), names...)
 }
 
 // arrange sorts the instances that match the search into lines. Headings
 // appear once there is a group. Searching looks inside closed groups too.
-func (l *library) arrange(all []*instanceItem, cols, least int, closed []string) {
+func (l *library) arrange(all []*instanceItem, cols, least int, known, closed []string) {
 	text := strings.ToLower(strings.TrimSpace(l.search.Text()))
-	groups := l.groups()
+	groups := l.groups(known)
 	l.lines = l.lines[:0]
 	used := cols // of the last line
 	for _, g := range append(groups, "") {
@@ -172,8 +187,8 @@ func (l *library) arrange(all []*instanceItem, cols, least int, closed []string)
 				in = append(in, it)
 			}
 		}
-		if len(in) == 0 {
-			continue
+		if len(in) == 0 && (text != "" || g == "" && (l.drag.it == nil || !l.drag.on || len(groups) == 0)) {
+			continue // while an instance is moved, it can also leave its group
 		}
 		head, shut := line{heading: true, group: g, count: len(in)}, false
 		if len(groups) > 0 {
@@ -187,6 +202,9 @@ func (l *library) arrange(all []*instanceItem, cols, least int, closed []string)
 					l.lines[n-1].items = append(l.lines[n-1].items, it)
 					l.lines[n-1].cols = append(l.lines[n-1].cols, used+i)
 				}
+				if len(in) == 0 {
+					l.lines[n-1].bare = append(l.lines[n-1].bare, used)
+				}
 				used += need
 				continue
 			}
@@ -197,6 +215,9 @@ func (l *library) arrange(all []*instanceItem, cols, least int, closed []string)
 			}
 			if len(in) <= cols {
 				used = max(len(in), least)
+			}
+			if len(in) == 0 {
+				l.lines = append(l.lines, line{bare: []int{0}})
 			}
 		}
 		for some := range slices.Chunk(in, cols) {
@@ -214,7 +235,7 @@ func (l *library) move(dx, dy int) {
 	var rows []int // indices of lines holding instances
 	r, c := -1, 0
 	for i, ln := range l.lines {
-		if ln.heading {
+		if len(ln.items) == 0 {
 			continue
 		}
 		for j, it := range ln.items {
@@ -399,21 +420,7 @@ func (l *library) update(gtx layout.Context, a *App) {
 		}
 	}
 
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &l.empty, Kinds: pointer.Press})
-		if !ok {
-			break
-		}
-		on := func(it *instanceItem) bool { return it.click.Hovered() }
-		heading := false
-		for _, c := range l.heads {
-			heading = heading || c.Hovered()
-		}
-		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonPrimary && !heading && !slices.ContainsFunc(l.items, on) {
-			l.selected = ""
-			gtx.Execute(op.InvalidateCmd{})
-		}
-	}
+	l.pointed(gtx, a)
 
 	l.search.SingleLine, l.search.Submit = true, true
 	for {
@@ -431,6 +438,11 @@ func (l *library) update(gtx layout.Context, a *App) {
 		gtx.Execute(key.FocusCmd{Tag: &l.search})
 	}
 	if pressed(gtx, key.NameEscape) != "" {
+		if l.drag.on {
+			l.drag = carried{}
+			gtx.Execute(op.InvalidateCmd{})
+			return
+		}
 		if l.search.Len() == 0 {
 			l.selected = ""
 		}
@@ -523,23 +535,27 @@ func (l *library) layout(gtx layout.Context, a *App) layout.Dimensions {
 	layout.Inset{Top: 12, Left: 24, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return column(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if len(l.items) == 0 {
+				if l.bareAll(a) {
 					return layout.Dimensions{} // the message below has the only button needed
 				}
 				return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return l.toolbar(gtx, a) })
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+				area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 				event.Op(gtx.Ops, &l.empty)
-				return l.grid(gtx, a)
+				l.size = gtx.Constraints.Max
+				d := l.grid(gtx, a)
+				area.Pop()
+				l.carry(gtx, a) // its line can be in the margin
+				return d
 			}))
 	})
 	return layout.Dimensions{Size: size}
 }
 
 var (
-	orders     = []string{"name", "played", "time", "new", "version"}
-	orderNames = []string{"Name", "Last played", "Most played", "Newest", "Version"}
+	orders     = []string{"name", "played", "time", "new", "version", "own"}
+	orderNames = []string{"Name", "Last played", "Most played", "Newest", "Version", "My order"}
 )
 
 func (l *library) order(a *App) int { return max(slices.Index(orders, a.settings.Sort), 0) }
@@ -557,6 +573,12 @@ func (l *library) sorted(a *App) []*instanceItem {
 		slices.SortStableFunc(list, func(x, y *instanceItem) int { return y.Created.Compare(x.Created) })
 	case "version":
 		slices.SortStableFunc(list, func(x, y *instanceItem) int { return content.CompareGames(y.GameVersion, x.GameVersion) })
+	case "own":
+		at := make(map[string]int, len(a.settings.Order))
+		for i, id := range a.settings.Order {
+			at[id] = i - len(a.settings.Order) // new ones are 0, and so the last
+		}
+		slices.SortStableFunc(list, func(x, y *instanceItem) int { return cmp.Compare(at[x.ID], at[y.ID]) })
 	}
 	return list
 }
@@ -613,12 +635,15 @@ func (a *App) tileWidth() unit.Dp {
 	return 168
 }
 
+// bareAll reports whether there is nothing to show yet.
+func (l *library) bareAll(a *App) bool { return len(l.items) == 0 && len(a.settings.Groups) == 0 }
+
 func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	t := a.theme
 	if j := a.installing(); j != nil && len(l.items) == 0 {
 		return t.message(gtx, j.verb()+" "+j.pack, lang.T("It shows up here when it is done."), func(gtx layout.Context) layout.Dimensions { return l.packButton(gtx, a, j) })
 	}
-	if len(l.items) == 0 {
+	if l.bareAll(a) {
 		return t.message(gtx, lang.T("Start digging"), lang.T("An instance is its own copy of Minecraft, with its own version, mods and worlds. Make your first one."), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X // as wide as each other
 			return column(gtx,
@@ -637,12 +662,22 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(a.tileWidth())+space), 1)
 	w := gtx.Constraints.Max.X/cols - space // leaves room before the scrollbar
 	// A heading needs room for its name, however small the tiles are.
-	l.arrange(l.sorted(a), cols, min((gtx.Dp(190)+w+space-1)/(w+space), cols), a.settings.Collapsed)
+	l.arrange(l.sorted(a), cols, min((gtx.Dp(190)+w+space-1)/(w+space), cols), a.settings.Groups, a.settings.Collapsed)
+	l.cell, l.tall = w+space, append(l.tall[:0], make([]int, len(l.lines))...)
+	if l.show != "" {
+		for i, ln := range l.lines {
+			if p := l.list.Position; slices.ContainsFunc(append(ln.heads, ln), func(h line) bool { return h.heading && h.group == l.show }) && (i < p.First || i+1 >= p.First+p.Count) {
+				l.list.ScrollTo(i)
+			}
+		}
+		l.show = ""
+	}
 	if len(l.lines) == 0 {
 		return t.message(gtx, lang.T("Nothing matches"), lang.T("No instance has that name, version or loader."), nil)
 	}
-	return t.list(gtx, &l.list, len(l.lines), func(gtx layout.Context, i int) layout.Dimensions {
+	return t.list(gtx, &l.list, len(l.lines), func(gtx layout.Context, i int) (d layout.Dimensions) {
 		ln := l.lines[i]
+		defer func() { l.tall[i] = d.Size.Y }()
 		if ln.heading {
 			for _, h := range ln.heads {
 				off := op.Offset(image.Pt(h.at*(w+space), 0)).Push(gtx.Ops)
@@ -656,7 +691,20 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 			gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 			for i, it := range ln.items {
 				off := op.Offset(image.Pt(ln.cols[i]*(w+space), 0)).Push(gtx.Ops)
-				size.Y = max(size.Y, l.tile(gtx, a, it).Size.Y)
+				if l.drag.on && l.drag.it == it {
+					faint := paint.PushOpacity(gtx.Ops, 0.35)
+					size.Y = max(size.Y, l.tile(gtx, a, it).Size.Y)
+					faint.Pop()
+				} else {
+					size.Y = max(size.Y, l.tile(gtx, a, it).Size.Y)
+				}
+				off.Pop()
+			}
+			for _, col := range ln.bare {
+				off := op.Offset(image.Pt(col*(w+space), 0)).Push(gtx.Ops)
+				gtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(220), gtx.Dp(60))}
+				d := layout.Inset{Top: 2, Left: 28, Bottom: 10}.Layout(gtx, t.text(small, regular, mist, lang.T("Drag instances here")))
+				size.Y = max(size.Y, d.Size.Y)
 				off.Pop()
 			}
 			return layout.Dimensions{Size: size}
@@ -685,6 +733,10 @@ func (l *library) heading(gtx layout.Context, a *App, ln line) layout.Dimensions
 	if c.Hovered() {
 		fg = white
 	}
+	if l.drag.on && l.goal.ok && l.goal.group == ln.group {
+		fg = gold // what is being moved goes here
+	}
+	gtx.Constraints.Min.X = 0 // or it would lie over those beside it
 	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return c.layout(gtx, lang.T("Group %s", name), pad(4, 0, func(gtx layout.Context) layout.Dimensions {
 			return row(gtx, layout.Rigid(arrow.layout(18, mist)), gap(10),

@@ -38,6 +38,10 @@ type Layout struct {
 type Settings struct {
 	// Collapsed holds the names of instance groups shown closed.
 	Collapsed []string `json:"collapsed"`
+	// Groups are the instance groups in the user's order, and Order the IDs of
+	// the instances in it. Either can lack some that exist.
+	Groups []string `json:"groups,omitempty"`
+	Order  []string `json:"order,omitempty"`
 	// Selected is the instance shown when the launcher opens.
 	Selected string `json:"selected"`
 
@@ -50,7 +54,8 @@ type Settings struct {
 	// Tiles is the size of instances in the grid: "tiny", "small",
 	// "medium", "large" or "huge".
 	Tiles string `json:"tiles"`
-	// Sort is the order of instances: "name", "new" or "version".
+	// Sort is the order of instances: "name", "played", "time", "new",
+	// "version" or "own", which is Order.
 	Sort string `json:"sort"`
 	// ShotSort is the order of screenshots: "instance", "new" or "old".
 	ShotSort string `json:"shotSort"`
