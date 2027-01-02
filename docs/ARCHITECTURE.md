@@ -106,7 +106,7 @@ tequila-launcher/
   java/                    Java runtimes from Mojang
 ```
 
-The root is `$XDG_DATA_HOME/tequila-launcher` (normally `~/.local/share`) on Linux, `%LOCALAPPDATA%` on Windows and `~/Library/Application Support` on macOS. `TEQUILA_HOME` replaces it completely.
+The root is `$XDG_DATA_HOME/tequila-launcher` (normally `~/.local/share`) on Linux, `%LOCALAPPDATA%` on Windows and `~/Library/Application Support` on macOS. A folder `tequila-data` beside the program, or beside `Tequila.app`, is used in its place, which makes the launcher portable: nothing in the data folder says where it is, apart from a Java that the user chose by hand. Sign-ins are in the keychain of each computer and do not travel. `TEQUILA_HOME` goes before both.
 
 Rules:
 
@@ -402,7 +402,7 @@ Paths are always built with `path/filepath`. File name rules follow the strictes
 
 ### Packaging
 
-`packaging/build.sh` builds for the system it runs on, and GitHub runs it after each push. It takes the version from the `User-Agent` in `internal/web`. The icon is `icon.svg`; `icon.ico` and `icon-macos.png`, which has the margin that macOS expects, are made from it. The name of the desktop file has to stay that of the program, as Linux desktops use it to find the icon of a window. The Mac app only has an ad hoc signature, and the Windows program none.
+`packaging/build.sh` builds for the system it runs on, and GitHub runs it after each push. It takes the version from the `User-Agent` in `internal/web`. The icon is `icon.svg`; `icon.ico` and `icon-macos.png`, which has the margin that macOS expects, are made from it. The name of the desktop file has to stay that of the program, as Linux desktops use it to find the icon of a window. For Linux and Windows it also makes portable packages, which are the program with a `tequila-data` folder beside it. The Mac app only has an ad hoc signature, and the Windows program none.
 
 ## Sources
 

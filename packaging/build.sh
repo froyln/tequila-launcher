@@ -29,6 +29,13 @@ licenses=$work/licenses.txt
 	cat internal/ui/fonts/OFL.txt
 } >"$licenses"
 
+# The portable ones come with the folder that makes them keep everything beside
+# the program. It is not empty, as some programs leave empty folders out.
+portable=$work/Tequila
+mkdir -p "$portable/tequila-data"
+cp LICENSE "$licenses" "$portable/"
+echo "Tequila keeps your instances, mods and settings in this folder. Move it together with the program." >"$portable/tequila-data/README.txt"
+
 case "$(uname -s)" in
 Linux)
 	arch=$(go env GOARCH)
@@ -40,6 +47,9 @@ Linux)
 	cp packaging/$name.desktop "$root/share/applications/"
 	cp packaging/icon.svg "$root/share/icons/hicolor/scalable/apps/$name.svg"
 	tar czf "dist/$name-$version-linux-$arch.tar.gz" --owner=0 --group=0 -C "$work" $name
+
+	cp "$root/bin/$name" "$portable/"
+	tar czf "dist/$name-$version-linux-$arch-portable.tar.gz" --owner=0 --group=0 -C "$work" Tequila
 
 	if command -v dpkg-deb >/dev/null; then
 		mkdir -p "$work/deb/DEBIAN"
@@ -82,6 +92,8 @@ Darwin)
 	(cd packaging && windres -O coff -i resource.rc -o "../$resource")
 	build "-H windowsgui" "dist/Tequila-$version-windows-$(go env GOARCH).exe"
 	cp "$licenses" "dist/Tequila-$version-windows-licenses.txt"
+	cp "dist/Tequila-$version-windows-$(go env GOARCH).exe" "$portable/Tequila.exe"
+	powershell -NoProfile -Command "Compress-Archive -Path '$(cygpath -w "$portable")' -DestinationPath 'dist/Tequila-$version-windows-$(go env GOARCH)-portable.zip'"
 	rm "$resource" packaging/resource.rc
 	;;
 esac

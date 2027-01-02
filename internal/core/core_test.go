@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -322,5 +323,30 @@ func TestCopyLinks(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(world, "level.dat")); string(data) != "old" {
 		t.Error("the copy still has the world of the original")
+	}
+}
+
+func TestPortable(t *testing.T) {
+	root := t.TempDir()
+	for _, program := range []string{"tequila-launcher", "Tequila.app/Contents/MacOS/tequila-launcher"} {
+		at := filepath.Join(root, filepath.FromSlash(program))
+		if d := portable(at); d != "" {
+			t.Errorf("%s without a folder beside it uses %s", program, d)
+		}
+	}
+	data := filepath.Join(root, portableName)
+	if err := os.WriteFile(data, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := portable(filepath.Join(root, "tequila-launcher")); d != "" {
+		t.Errorf("took a file for the folder: %s", d)
+	}
+	if err := errors.Join(os.Remove(data), os.Mkdir(data, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	for _, program := range []string{"tequila-launcher", "Tequila.app/Contents/MacOS/tequila-launcher"} {
+		if d := portable(filepath.Join(root, filepath.FromSlash(program))); d != Dir(data) {
+			t.Errorf("%s uses %q", program, d)
+		}
 	}
 }

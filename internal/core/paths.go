@@ -24,11 +24,38 @@ const lockName = "launcher.lock"
 
 func (d Dir) settings() string { return filepath.Join(string(d), "settings.json") }
 
-// DefaultDir returns the data folder for this system. TEQUILA_HOME replaces it.
+// portableName is a folder that makes the launcher portable when it is beside the
+// program: everything is kept in there, such as on a USB stick.
+const portableName = "tequila-data"
+
+// portable returns the folder beside a program, or nothing if there is none. On
+// macOS the program is what the Finder shows as one, which is a folder.
+func portable(program string) Dir {
+	at := filepath.Dir(program)
+	if app := filepath.Dir(filepath.Dir(at)); filepath.Base(at) == "MacOS" && filepath.Ext(app) == ".app" {
+		at = filepath.Dir(app)
+	}
+	at = filepath.Join(at, portableName)
+	if info, err := os.Stat(at); err != nil || !info.IsDir() {
+		return ""
+	}
+	return Dir(at)
+}
+
+// DefaultDir returns the data folder: what TEQUILA_HOME says, one beside the
+// program, or the usual one for this system.
 func DefaultDir() (Dir, error) {
 	if p := os.Getenv("TEQUILA_HOME"); p != "" {
 		abs, err := filepath.Abs(p)
 		return Dir(abs), err
+	}
+	if program, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(program); err == nil {
+			program = real
+		}
+		if d := portable(program); d != "" {
+			return d, nil
+		}
 	}
 	var base string
 	switch runtime.GOOS {
