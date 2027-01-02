@@ -13,14 +13,20 @@ import (
 var (
 	user32            = windows.NewLazySystemDLL("user32.dll")
 	gdi32             = windows.NewLazySystemDLL("gdi32.dll")
-	dwmFlush          = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmFlush")
+	dwmapi            = windows.NewLazySystemDLL("dwmapi.dll")
+	dwmFlush          = dwmapi.NewProc("DwmFlush")
+	dwmSetAttribute   = dwmapi.NewProc("DwmSetWindowAttribute")
 	getDC             = user32.NewProc("GetDC")
+	postMessage       = user32.NewProc("PostMessageW")
 	getUpdateRect     = user32.NewProc("GetUpdateRect")
 	getDeviceCaps     = gdi32.NewProc("GetDeviceCaps")
 	setDIBitsToDevice = gdi32.NewProc("SetDIBitsToDevice")
 )
 
-const vRefresh = 116 // for GetDeviceCaps
+const (
+	vRefresh   = 116 // for GetDeviceCaps
+	ncActivate = 0x86
+)
 
 // bitmapInfo is BITMAPINFOHEADER.
 type bitmapInfo struct {
@@ -56,8 +62,24 @@ func open(e app.ViewEvent) (surface, error) {
 	if dc == 0 {
 		return nil, err
 	}
+	darkTitle(v.HWND)
 	rate, _, _ := getDeviceCaps.Call(dc, vRefresh)
 	return &win32{window: v.HWND, dc: dc, rate: float64(rate), canvas: Canvas{Swap: true}}, nil
+}
+
+// darkTitle makes the title bar of a window dark, like what is below it. An
+// old Windows that cannot do so leaves it as it is.
+func darkTitle(window uintptr) {
+	on := int32(1)
+	for _, name := range []uintptr{20, 19} { // DWMWA_USE_IMMERSIVE_DARK_MODE, and what it was before Windows 10 2004
+		if failed, _, _ := dwmSetAttribute.Call(window, name, uintptr(unsafe.Pointer(&on)), unsafe.Sizeof(on)); failed == 0 {
+			// The window is on screen already, and Windows 10 only paints the bar
+			// again when the focus changes. Waiting for an answer would block both.
+			postMessage.Call(window, ncActivate, 0, 0)
+			postMessage.Call(window, ncActivate, 1, 0)
+			return
+		}
+	}
 }
 
 // begin works as Gio waits for the frame while the system wants it painted.
