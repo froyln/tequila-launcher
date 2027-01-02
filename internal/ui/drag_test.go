@@ -149,6 +149,28 @@ func TestDrag(t *testing.T) {
 		t.Errorf("saved %+v, %v", saved, err)
 	}
 
+	// Each group below the last, as in Prism, and back.
+	menu(space)
+	s.click("Groups below each other")
+	heads := 0
+	for _, ln := range l.lines {
+		if ln.heading {
+			heads++
+		}
+	}
+	if heads != 3 || a.settings.GroupLayout != "below" {
+		t.Errorf("%d lines with a heading, %q", heads, a.settings.GroupLayout)
+	}
+	picture("drag-below")
+	drag("D", spotOn("Group Mods", 0.5))
+	want("D into Mods", "Farm: A B C/Mods: D/:")
+	lift("D", spotOn("Group Farm", 0.5))
+	s.at(spotOn("Group Other instances", 0.5), pointer.Move)
+	s.at(spotOn("Group Other instances", 0.5), pointer.Release)
+	want("D out of Mods", "Farm: A B C/Mods:/: D")
+	menu(space)
+	s.click("Groups side by side")
+
 	// Groups have an order, too, and keep it without their instances.
 	drag("Group Mods", spotOn("Group Farm", 0.5))
 	want("Mods first", "Mods:/Farm: A B C/: D")

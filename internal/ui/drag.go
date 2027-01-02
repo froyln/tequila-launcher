@@ -288,6 +288,16 @@ func (l *library) spaceMenu(a *App, group string) {
 			action{name: lang.T("Rename group"), icon: &iconPencil, do: func() { l.renameGroup(a, group) }},
 			action{name: lang.T("Delete group"), icon: &iconTrash, do: func() { l.deleteGroup(a, group) }})
 	}
+	if len(l.groups(a.settings.Groups)) > 0 {
+		to, name := "below", lang.T("Groups below each other")
+		if a.settings.GroupLayout == to {
+			to, name = "beside", lang.T("Groups side by side")
+		}
+		do = append(do, action{name: name, icon: &iconLines, do: func() {
+			a.settings.GroupLayout = to
+			a.saveSettings()
+		}})
+	}
 	clicks := make([]clickable, len(do))
 	a.showMenu(func(gtx layout.Context) layout.Dimensions {
 		children := make([]layout.FlexChild, len(do))

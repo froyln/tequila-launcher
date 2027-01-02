@@ -39,14 +39,14 @@ type prefs struct {
 	section choice
 	list    widget.List
 
-	design, tabs, tiles, scale, accent, shade, plain choice
-	side, width, picture                             choice
-	source                                           choice
-	loader, language                                 clickable
-	animate, gifs, snapshots, look, newer            clickable
-	choose, openLog, themes, auto, restart, closeIt  clickable
-	parts                                            [14]clickable
-	memory                                           stepper
+	design, tabs, tiles, groups, scale, accent, shade, plain choice
+	side, width, picture                                     choice
+	source                                                   choice
+	loader, language                                         clickable
+	animate, gifs, snapshots, look, newer                    clickable
+	choose, openLog, themes, auto, restart, closeIt          clickable
+	parts                                                    [14]clickable
+	memory                                                   stepper
 
 	key            widget.Editor
 	keySet         bool
@@ -92,6 +92,8 @@ func (p *prefs) options(a *App) []option {
 			[]string{"left", "top", "right"}, []string{lang.T("Left"), lang.T("Top"), lang.T("Right")})
 		list = add(list, lang.T("Instance size"), lang.T("Smaller ones show more at once."), &p.tiles, &s.Tiles,
 			[]string{"tiny", "small", "medium", "large", "huge"}, []string{lang.T("Tiny"), lang.T("Small"), lang.T("Medium"), lang.T("Large"), lang.T("Huge")})
+		list = add(list, lang.T("Groups"), lang.T("How groups of instances are laid out."), &p.groups, &s.GroupLayout,
+			[]string{"beside", "below"}, []string{lang.T("Side by side"), lang.T("One below the other")})
 		list = append(list, option{lang.T("Interface size"), lang.T("Text, buttons and pictures. A small window limits it."), &p.scale,
 			[]string{"90", "100", "115", "130", "150"}, []string{"90%", "100%", "115%", "130%", "150%"},
 			func() string { return strconv.Itoa(s.Scale) }, func(v string) { s.Scale, _ = strconv.Atoi(v) }})

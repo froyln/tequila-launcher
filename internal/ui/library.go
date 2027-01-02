@@ -662,7 +662,11 @@ func (l *library) grid(gtx layout.Context, a *App) layout.Dimensions {
 	cols := max((gtx.Constraints.Max.X)/(gtx.Dp(a.tileWidth())+space), 1)
 	w := gtx.Constraints.Max.X/cols - space // leaves room before the scrollbar
 	// A heading needs room for its name, however small the tiles are.
-	l.arrange(l.sorted(a), cols, min((gtx.Dp(190)+w+space-1)/(w+space), cols), a.settings.Groups, a.settings.Collapsed)
+	least := min((gtx.Dp(190)+w+space-1)/(w+space), cols)
+	if a.settings.GroupLayout == "below" {
+		least = cols // no room beside any
+	}
+	l.arrange(l.sorted(a), cols, least, a.settings.Groups, a.settings.Collapsed)
 	l.cell, l.tall = w+space, append(l.tall[:0], make([]int, len(l.lines))...)
 	if l.show != "" {
 		for i, ln := range l.lines {
@@ -738,11 +742,16 @@ func (l *library) heading(gtx layout.Context, a *App, ln line) layout.Dimensions
 	}
 	gtx.Constraints.Min.X = 0 // or it would lie over those beside it
 	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return c.layout(gtx, lang.T("Group %s", name), pad(4, 0, func(gtx layout.Context) layout.Dimensions {
+		d := c.layout(gtx, lang.T("Group %s", name), pad(4, 0, func(gtx layout.Context) layout.Dimensions {
 			return row(gtx, layout.Rigid(arrow.layout(18, mist)), gap(10),
 				layout.Rigid(t.strong(17, fg, name)), gap(10),
 				layout.Rigid(t.text(small, medium, mist, strconv.Itoa(ln.count))), gap(12))
 		}))
+		if a.settings.GroupLayout == "below" {
+			y := d.Size.Y / 2
+			fill(gtx, alpha(mist, 0x30), image.Rect(d.Size.X, y, max(gtx.Constraints.Max.X-gtx.Dp(12), d.Size.X), y+max(gtx.Dp(1), 1)))
+		}
+		return d
 	})
 }
 

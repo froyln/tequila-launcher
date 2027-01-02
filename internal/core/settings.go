@@ -42,6 +42,9 @@ type Settings struct {
 	// the instances in it. Either can lack some that exist.
 	Groups []string `json:"groups,omitempty"`
 	Order  []string `json:"order,omitempty"`
+	// GroupLayout puts small groups "beside" each other, or each one "below" the
+	// last.
+	GroupLayout string `json:"groupLayout"`
 	// Selected is the instance shown when the launcher opens.
 	Selected string `json:"selected"`
 
@@ -191,7 +194,7 @@ func (s *Settings) RemoveAccount(id string) {
 // file is damaged it returns the defaults together with the error, and puts it
 // aside, as the next change would replace it and all that is in it.
 func (d Dir) LoadSettings() (Settings, error) {
-	def := Settings{Design: "minimal", Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", Sort: "name", ShotSort: "instance",
+	def := Settings{Design: "minimal", Loader: Vanilla, Scale: 100, Panel: "right", Tabs: "top", Tiles: "medium", GroupLayout: "beside", Sort: "name", ShotSort: "instance",
 		PanelWidth: "medium", PanelPicture: "world"}
 	s := def
 	err := ReadJSON(d.settings(), &s)
