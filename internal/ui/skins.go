@@ -74,6 +74,7 @@ type skins struct {
 	slim     bool // the body of the player in the panel
 	bodySet  bool // the user has chosen it
 	body     choice
+	back     choice // what is worn there, the cape or its elytra
 
 	selected *lookItem // a skin
 	cape     *lookItem // nil for none
@@ -410,6 +411,7 @@ func (s *skins) dress() {
 	}
 	worn := *m
 	worn.Cape = s.worn
+	worn.Elytra = s.back.index == 1 && s.worn != nil && s.worn.HasElytra()
 	if s.base != nil {
 		worn.Slim = s.slim
 	}
@@ -685,6 +687,10 @@ func (s *skins) updateSkin(gtx layout.Context, a *App) {
 }
 
 func (s *skins) updateCape(gtx layout.Context, a *App) {
+	if s.back.update(gtx, 2) {
+		s.dress()
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if !s.use.Clicked(gtx) || s.wearing {
 		return
 	}
@@ -1065,6 +1071,11 @@ func (s *skins) layoutPanel(gtx layout.Context, a *App) layout.Dimensions {
 		}
 		if used {
 			button, can = lang.T("In use"), false
+		}
+		if s.worn != nil && s.worn.HasElytra() {
+			body = func(gtx layout.Context) layout.Dimensions {
+				return s.back.layout(gtx, t, lang.T("Cape"), lang.T("Elytra"))
+			}
 		}
 	} else {
 		it := s.selected

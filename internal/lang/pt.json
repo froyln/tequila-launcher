@@ -922,5 +922,7 @@
 	"Turn on": "Ativar",
 	"Update (%s)": "Atualizar (%s)",
 	"Keep them on": "Deixar ativados",
-	"%s, as %s cannot do without them.": "%s, pois %s precisa deles."
+	"%s, as %s cannot do without them.": "%s, pois %s precisa deles.",
+	"Cape": "Capa",
+	"Elytra": "Élitros"
 }

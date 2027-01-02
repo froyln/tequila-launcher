@@ -922,5 +922,7 @@
 	"Turn on": "オンにする",
 	"Update (%s)": "更新（%s）",
 	"Keep them on": "オンのまま",
-	"%s, as %s cannot do without them.": "%s。%s に必要なためです。"
+	"%s, as %s cannot do without them.": "%s。%s に必要なためです。",
+	"Cape": "マント",
+	"Elytra": "エリトラ"
 }

@@ -922,5 +922,7 @@
 	"Turn on": "启用",
 	"Update (%s)": "更新（%s）",
 	"Keep them on": "保持启用",
-	"%s, as %s cannot do without them.": "%s，因为 %s 依赖它们。"
+	"%s, as %s cannot do without them.": "%s，因为 %s 依赖它们。",
+	"Cape": "披风",
+	"Elytra": "鞘翅"
 }

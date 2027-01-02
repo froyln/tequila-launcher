@@ -525,6 +525,45 @@ func TestSkinsAndShots(t *testing.T) {
 	if a.settings.Cape != "bean-con.png" {
 		t.Fatalf("the cape in use is %q", a.settings.Cape)
 	}
+	if s.has("Elytra") {
+		t.Fatal("offers an elytra that the cape does not have")
+	}
+
+	// Most come with a picture for the elytra, which hangs in the same place.
+	wings := image.NewNRGBA(image.Rect(0, 0, 64, 32))
+	draw.Draw(wings, image.Rect(1, 1, 11, 17), image.NewUniform(brick), image.Point{}, draw.Src)
+	draw.Draw(wings, image.Rect(24, 0, 44, 2), image.NewUniform(brick), image.Point{}, draw.Src)
+	draw.Draw(wings, image.Rect(22, 2, 46, 22), image.NewUniform(brick), image.Point{}, draw.Src)
+	draw.Draw(wings, image.Rect(38, 6, 42, 18), image.NewUniform(gold), image.Point{}, draw.Src)
+	cape.Reset()
+	if err := png.Encode(&cape, wings); err != nil {
+		t.Fatal(err)
+	}
+	k.capes = append(k.capes, &lookItem{name: "Winged", data: cape.Bytes()})
+	s.frame()
+	s.click("Winged")
+	s.waitFor("the switch", func() bool { return s.has("Elytra") })
+	if k.model.Elytra {
+		t.Fatal("starts with the elytra")
+	}
+	s.click("Elytra")
+	if !k.model.Elytra || k.cape.name != "Winged" {
+		t.Fatal("does not show the elytra")
+	}
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		s.waitFor("pictures", func() bool { return a.worlds.loading == 0 && a.local.loading == 0 && k.drawn.smooth })
+		s.save(out, "elytra")
+		was := s.size
+		s.size = image.Pt(960, 620)
+		s.frame()
+		s.waitFor("the player to rest", func() bool { return k.drawn.smooth })
+		s.save(out, "elytra-small")
+		s.size = was
+	}
+	s.click("Cape")
+	if k.model.Elytra {
+		t.Fatal("does not go back to the cape")
+	}
 	s.click("No cape")
 	s.click("Wear no cape")
 	if a.settings.Cape != "" || k.model.Cape != nil {

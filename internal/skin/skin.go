@@ -22,7 +22,9 @@ type Skin struct {
 	Slim bool
 	// Cape is worn on the back, unless it is nil.
 	Cape *Cape
-	tex  *image.NRGBA
+	// Elytra shows the wings that belong to the cape in its place.
+	Elytra bool
+	tex    *image.NRGBA
 }
 
 // Decode reads a skin file and checks that the game would accept it.
@@ -74,6 +76,23 @@ func DecodeCape(data []byte) (*Cape, error) {
 	tex := image.NewNRGBA(image.Rectangle{Max: src.Bounds().Size()})
 	draw.Draw(tex, tex.Bounds(), src, src.Bounds().Min, draw.Src)
 	return &Cape{tex}, nil
+}
+
+// wing is where the elytra begins in the file of a cape.
+var wing = image.Pt(22, 0)
+
+// HasElytra reports whether the cape comes with a picture for the elytra.
+// Files that somebody has drawn often lack it.
+func (c *Cape) HasElytra() bool {
+	k := c.tex.Rect.Dx() / 64
+	for y := range 22 * k {
+		for x := wing.X * k; x < (wing.X+24)*k; x++ {
+			if c.tex.NRGBAAt(x, y).A >= 128 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SamePicture reports whether two capes look alike, however their files are
@@ -170,6 +189,17 @@ type part struct {
 	uv       image.Point
 	outer    bool // the second layer, which may have holes
 	cape     bool // faces backwards and has a texture of its own
+	wing     int8 // not 0 for the two wings of an elytra, see furled
+}
+
+// furled turns a direction from the axes of the body to those of a wing, as
+// it hangs down the back of somebody who stands. The one on the right, with -1,
+// mirrors the one on the left.
+func furled(v vec, side int8) vec {
+	const s, c = 0.25881904510252074, 0.9659258262890683 // 15 degrees
+	x := v[0] * float64(side)
+	x, y := x*c+v[1]*s, -x*s+v[1]*c
+	return vec{x, y*c + v[2]*s, -y*s + v[2]*c}
 }
 
 func (s *Skin) parts() []part {
@@ -193,7 +223,14 @@ func (s *Skin) parts() []part {
 	add(4, 12, -2, arm, 12, 4, 0.25, image.Pt(32, 48), image.Pt(48, 48))
 	add(-4, 0, -2, 4, 12, 4, 0.25, image.Pt(0, 16), image.Pt(0, 32))
 	add(0, 0, -2, 4, 12, 4, 0.25, image.Pt(16, 48), image.Pt(0, 48))
-	if s.Cape != nil {
+	switch {
+	case s.Cape != nil && s.Elytra:
+		// From where the wing is fixed, and grown by one on all sides.
+		left := part{min: vec{-11, -21, -3}, max: vec{1, 1, 1}, size: [3]int{10, 20, 2}, uv: wing, outer: true, wing: 1}
+		right := left
+		right.wing = -1
+		out = append(out, left, right)
+	case s.Cape != nil:
 		out = append(out, part{min: vec{-5, 8, -3.6}, max: vec{5, 24, -2.6}, size: [3]int{10, 16, 1}, outer: true, cape: true})
 	}
 	return out
@@ -228,9 +265,9 @@ func (s *Skin) texel(p *part, hit vec, axis int, positive bool) color.NRGBA {
 	default:
 		u, v = 2*d+w+at(0, true), d+at(1, true)
 	}
-	if p.cape {
+	if p.cape || p.wing != 0 {
 		k := s.Cape.tex.Rect.Dx() / 64
-		return s.Cape.tex.NRGBAAt(u*k+k/2, v*k+k/2)
+		return s.Cape.tex.NRGBAAt((p.uv.X+u)*k+k/2, (p.uv.Y+v)*k+k/2)
 	}
 	return s.tex.NRGBAAt(p.uv.X+u, p.uv.Y+v)
 }
@@ -248,16 +285,27 @@ func (s *Skin) Render(yaw float64, w, h int, smooth bool) *image.RGBA {
 		y, z := v[1]*cp+v[2]*sp, -v[1]*sp+v[2]*cp
 		return vec{v[0]*cy - z*sy, y, v[0]*sy + z*cy}
 	}
-	const distance, tall = 90.0, 38.0
+	const distance = 90.0
+	tall := 38.0
+	if s.Cape != nil && s.Elytra { // the wings need room at the sides, however the player turns
+		tall = max(tall, 37*float64(h)/float64(w))
+	}
 	eye := turn(vec{0, 0, distance})
 	eye[1] += 16
 	scale := tall / float64(h) / distance
+	var wingEye [2]vec // of the right wing and the left one
+	for i, side := range []int8{-1, 1} {
+		wingEye[i] = furled(vec{eye[0] - 5*float64(side), eye[1] - 24, eye[2] + 2}, side)
+	}
 
 	trace := func(px, py float64) (color.NRGBA, bool) {
 		dir := turn(vec{(px - float64(w)/2) * scale, (float64(h)/2 - py) * scale, -1})
 		best, found := math.Inf(1), color.NRGBA{}
 		for i := range parts {
-			p := &parts[i]
+			p, eye, dir := &parts[i], eye, dir
+			if p.wing != 0 {
+				eye, dir = wingEye[(p.wing+1)/2], furled(dir, p.wing)
+			}
 			near, far := math.Inf(-1), math.Inf(1)
 			nearAxis, farAxis := 0, 0
 			for a := range 3 {

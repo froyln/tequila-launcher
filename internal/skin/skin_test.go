@@ -123,3 +123,61 @@ func TestCape(t *testing.T) {
 		t.Error("accepted a skin as a cape")
 	}
 }
+
+func TestElytra(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 128, 64)) // with more pixels than usual
+	red, blue := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 0, 255, 255}
+	draw.Draw(img, image.Rect(2, 2, 22, 34), image.NewUniform(red), image.Point{}, draw.Src)
+	plain, err := DecodeCape(encode(t, img))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.HasElytra() {
+		t.Error("found an elytra where there is none")
+	}
+	// The side that others see: blue where the wings meet, red further out.
+	draw.Draw(img, image.Rect(72, 4, 82, 44), image.NewUniform(red), image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(82, 4, 92, 44), image.NewUniform(blue), image.Point{}, draw.Src)
+	c, err := DecodeCape(encode(t, img))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.HasElytra() {
+		t.Fatal("the elytra was not found")
+	}
+	s := Blank()
+	s.Cape, s.Elytra = c, true
+	const w, h = 360, 360
+	back := s.Render(math.Pi, w, h, false)
+	wide := 0
+	for x := range w / 2 {
+		l, r := back.RGBAAt(x, h*6/10), back.RGBAAt(w-1-x, h*6/10)
+		if l != r {
+			t.Fatalf("the wings differ %d pixels from the edge: %v and %v", x, l, r)
+		}
+		if l.A != 0 && wide == 0 {
+			wide = w/2 - x
+			if l.R < 200 || l.B != 0 {
+				t.Errorf("the outer edge is %v", l)
+			}
+		}
+	}
+	if c := back.RGBAAt(w/2-8, h*6/10); c.B < 200 || c.R != 0 {
+		t.Errorf("where the wings meet it is %v", c)
+	}
+	if arms := 8 * h / 38; wide <= arms {
+		t.Errorf("the wings reach %d pixels to the side, which is not beyond the arms with %d", wide, arms)
+	}
+	// In a narrow picture they fit as well.
+	for yaw := 0.0; yaw < 2*math.Pi; yaw += 0.2 {
+		img := s.Render(yaw, 130, 220, false)
+		for y := range 220 {
+			if img.RGBAAt(0, y).A != 0 || img.RGBAAt(129, y).A != 0 {
+				t.Fatalf("turned by %.1f the wings are cut off", yaw)
+			}
+		}
+	}
+	if f := s.Render(0, w, h, false).RGBAAt(w/2, h/2); f.R == 0 || f.B == 0 {
+		t.Errorf("the wings cover the front: %v", f)
+	}
+}
