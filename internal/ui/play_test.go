@@ -743,3 +743,84 @@ func TestCrashHelp(t *testing.T) {
 		t.Fatal("the mods did not open")
 	}
 }
+
+// TestCloseOnPlay has the launcher close once a game runs, but never when that
+// would lose something.
+func TestCloseOnPlay(t *testing.T) {
+	defer func(old time.Duration) { closeAfter = old }(closeAfter)
+	closeAfter = 50 * time.Millisecond
+	s := newScreen(t, 1)
+	a := s.app
+	if _, err := a.dir.CreateInstance(core.Instance{Name: "Beans", GameVersion: "1.21.1", Loader: core.Fabric, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	a.library.reload(a)
+	s.waitFor("the instance", func() bool { return len(a.library.items) == 1 })
+	id := a.library.items[0].ID
+	closed := 0
+	a.quit = func() { closed++ }
+	var game *fakeGame
+	a.startGame = func(context.Context, core.Dir, core.Instance, launch.Player, *launch.Progress) (process, string, error) {
+		game = newFakeGame()
+		return game, "", nil
+	}
+	s.click("Beans")
+	s.waitFor("the panel", func() bool { return s.has("Play Beans") })
+	start := func() {
+		t.Helper()
+		s.click("Play Beans")
+		s.waitFor("the game", func() bool { r := a.active(id); return r != nil && r.game != nil })
+	}
+	rest := func() {
+		for end := time.Now().Add(4 * closeAfter); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			s.frame()
+		}
+	}
+
+	if out := os.Getenv("TEQUILA_SNAPSHOT"); out != "" {
+		a.goTo(pageSettings)
+		s.frame()
+		a.prefs.section.clicks[sectionFiles].Click()
+		for _, size := range []image.Point{{1180, 740}, {960, 620}} {
+			s.size = size
+			rest()
+			s.save(out, "close-setting-"+strconv.Itoa(size.X))
+		}
+		s.size = image.Pt(1180, 740)
+		a.goTo(pageLibrary)
+		rest()
+	}
+
+	start()
+	rest()
+	if closed != 0 {
+		t.Fatal("closed without being asked to")
+	}
+	s.played()
+
+	a.settings.CloseOnPlay = true
+	start()
+	a.jobs = map[string]*job{"other": {cancel: func() {}}}
+	rest()
+	if closed != 0 {
+		t.Fatal("closed during a download")
+	}
+	a.jobs = nil
+	s.played()
+
+	start()
+	game.end(errors.New("exit status 1"))
+	s.waitFor("the crash", func() bool { return a.modal != nil })
+	rest()
+	if closed != 0 {
+		t.Fatal("closed over a crash")
+	}
+	s.click("Close")
+
+	start()
+	s.waitFor("the launcher to close", func() bool { return closed == 1 })
+	if !game.Running() {
+		t.Error("the game closed too")
+	}
+	s.played()
+}

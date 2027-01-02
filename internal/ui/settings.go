@@ -44,7 +44,7 @@ type prefs struct {
 	source                                           choice
 	loader, language                                 clickable
 	animate, gifs, snapshots, look, newer            clickable
-	choose, openLog, themes, auto, restart           clickable
+	choose, openLog, themes, auto, restart, closeIt  clickable
 	parts                                            [14]clickable
 	memory                                           stepper
 
@@ -187,7 +187,7 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 	if mb := p.memory.update(gtx, s.MemoryMB); mb != s.MemoryMB {
 		s.MemoryMB, save = mb, true
 	}
-	for c, v := range map[*clickable]*bool{&p.openLog: &s.OpenLog, &p.animate: &s.Calm, &p.gifs: &s.Frozen, &p.snapshots: &s.Snapshots} {
+	for c, v := range map[*clickable]*bool{&p.openLog: &s.OpenLog, &p.closeIt: &s.CloseOnPlay, &p.animate: &s.Calm, &p.gifs: &s.Frozen, &p.snapshots: &s.Snapshots} {
 		if c.Clicked(gtx) {
 			*v, save = !*v, true
 		}
@@ -512,6 +512,7 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			setting(lang.T("Automatic updates"), lang.T("New versions are installed while you use Tequila. They are there the next time you open it."), check(&p.auto, s.AutoUpdate, lang.T("Update by itself")))
 		}
 		setting(lang.T("Log"), lang.T("What the game writes while it runs."), check(&p.openLog, s.OpenLog, lang.T("Open when a game starts")))
+		setting(lang.T("While you play"), lang.T("Your play time still counts, but Tequila has to be open to tell you why a game crashed."), check(&p.closeIt, s.CloseOnPlay, lang.T("Close Tequila when a game starts")))
 		setting(lang.T("Data folder"), string(a.dir), func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.folder, stone, &iconFolder, lang.T("Open folder"))
 		})

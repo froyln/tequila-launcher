@@ -351,23 +351,15 @@ func (a *App) mayClose() bool {
 		})
 		return false
 	}
-	var preparing []*run
-	for _, r := range a.runs {
-		if !r.over && r.game == nil {
-			preparing = append(preparing, r)
-		}
-	}
-	waiting := len(a.jobs)
-	if j := a.jobs[updateKey]; j != nil && j.silent { // it is done at the next start
-		waiting--
-	}
-	if a.leaving || waiting == 0 && len(preparing) == 0 {
+	if a.leaving || !a.working() {
 		return true
 	}
 	a.ask(lang.T("Close Tequila now?"), lang.T("Something is still being downloaded, installed or copied. It stops if you close, and you can start it again later."), lang.T("Keep going"), lang.T("Close"), func() {
 		a.leaving = true
-		for _, r := range preparing {
-			r.cancel()
+		for _, r := range a.runs {
+			if !r.over && r.game == nil {
+				r.cancel()
+			}
 		}
 		for _, j := range a.jobs {
 			j.cancel()
@@ -375,6 +367,20 @@ func (a *App) mayClose() bool {
 		a.quit()
 	})
 	return false
+}
+
+// working reports whether something is under way that ends with the launcher.
+func (a *App) working() bool {
+	for _, r := range a.runs {
+		if !r.over && r.game == nil { // still getting ready
+			return true
+		}
+	}
+	n := len(a.jobs)
+	if j := a.jobs[updateKey]; j != nil && j.silent { // it is done at the next start
+		n--
+	}
+	return n > 0
 }
 
 // refresh reads again what the user may have changed outside the launcher.

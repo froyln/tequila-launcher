@@ -146,7 +146,7 @@ packaging/build.sh
 9. To look after your worlds, right-click an instance and choose **Worlds**. Backups go where Minecraft puts its own, and those are listed too.
 10. To share an instance, right-click it and choose **Export modpack**. Mark what goes in and choose where to save the file. Mods and packs that Modrinth has become links, and the others go into the file.
 11. In **Skins**, add skins and choose one. **From a player** and **Capes** look up what a player has worn. In **Screenshots**, look through what you captured.
-12. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files.
+12. **Settings** has the layout, what the side bar shows, your own picture or GIF for it, defaults for new instances, and your files. Under **Files**, Tequila can also close by itself when a game starts.
 
 ### Keyboard
 

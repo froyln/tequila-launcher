@@ -119,6 +119,8 @@ type Settings struct {
 
 	// OpenLog opens the log of a game when it starts.
 	OpenLog bool `json:"openLog,omitempty"`
+	// CloseOnPlay closes the launcher soon after a game starts.
+	CloseOnPlay bool `json:"closeOnPlay,omitempty"`
 
 	// Snapshots includes snapshots when choosing a Minecraft version.
 	Snapshots bool `json:"snapshots"`

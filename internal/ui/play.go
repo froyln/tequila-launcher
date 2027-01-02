@@ -264,6 +264,26 @@ func (a *App) start(it *instanceItem) {
 			if a.settings.OpenLog && a.modal == nil {
 				a.showLog(in.ID, lang.T("Log of %s", in.Name), false)
 			}
+			if a.settings.CloseOnPlay && kept == nil { // or the sign-in would be lost
+				a.closeSoon(r)
+			}
+		}
+	})
+}
+
+// closeAfter is how long a game has to run before the launcher closes, as many
+// that cannot work end at once.
+var closeAfter = 5 * time.Second
+
+// closeSoon closes the launcher once a game runs well, unless the user has
+// begun something else in the meantime.
+func (a *App) closeSoon(r *run) {
+	a.async(func() func() {
+		time.Sleep(closeAfter)
+		return func() {
+			if !r.over && !r.stopping && a.settings.CloseOnPlay && !a.working() && !a.unsaved() {
+				a.quit()
+			}
 		}
 	})
 }
