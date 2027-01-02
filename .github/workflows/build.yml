@@ -9,6 +9,11 @@ on:
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Make a draft of a release from it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -112,3 +117,29 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 14
+
+  # Nobody sees the draft until somebody publishes it by hand, which also makes the tag.
+  release:
+    if: inputs.release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tequila-launcher-*
+          path: dist
+          merge-multiple: true
+
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's|^const Version = "\(.*\)"|\1|p' internal/web/web.go)
+          cd dist
+          sha256sum -- * >checksums.txt
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Tequila $version" --generate-notes ./*
