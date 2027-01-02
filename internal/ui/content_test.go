@@ -724,7 +724,7 @@ func TestSeveralMods(t *testing.T) {
 
 	// Iris stays on and needs Sodium.
 	height := func() int { // below the header, as the page may still slide in
-		s.waitFor("the page to rest", func() bool { return a.slide.at == 0 || a.slide.at == 100 })
+		s.waitFor("the page to rest", func() bool { return a.enter.at == 0 && (a.slide.at == 0 || a.slide.at == 100) })
 		return s.bounds("Select Sodium").Min.Y - s.bounds("Open folder").Min.Y
 	}
 	before := height()
