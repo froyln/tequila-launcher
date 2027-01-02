@@ -15,6 +15,20 @@ key=${CURSEFORGE_KEY:+-X github.com/froyln/tequila-launcher/internal/curseforge.
 
 build() { go build -trimpath -ldflags "-s -w $1 $key" -o "$2" ./cmd/$name; }
 
+# The licences of everything that ends up in the program ask to come along.
+licenses=$work/licenses.txt
+{
+	echo "Tequila is under the GNU GPL 3.0. It contains the following."
+	for module in $(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}' ./cmd/$name | sort -u); do
+		printf '\n\n==== %s\n\n' "$module"
+		cat "$(go list -m -f '{{.Dir}}' "$module")/LICENSE"
+	done
+	printf '\n\n==== Go\n\n'
+	cat "$(go env GOROOT)/LICENSE" 2>/dev/null || echo "https://go.dev/LICENSE" # some distributions keep it elsewhere
+	printf '\n\n==== Fonts\n\n'
+	cat internal/ui/fonts/OFL.txt
+} >"$licenses"
+
 case "$(uname -s)" in
 Linux)
 	arch=$(go env GOARCH)
@@ -22,6 +36,7 @@ Linux)
 	mkdir -p "$root"/{bin,share/applications,share/icons/hicolor/scalable/apps,share/doc/$name}
 	build "" "$root/bin/$name"
 	cp LICENSE "$root/share/doc/$name/copyright"
+	cp "$licenses" "$root/share/doc/$name/"
 	cp packaging/$name.desktop "$root/share/applications/"
 	cp packaging/icon.svg "$root/share/icons/hicolor/scalable/apps/$name.svg"
 	tar czf "dist/$name-$version-linux-$arch.tar.gz" --owner=0 --group=0 -C "$work" $name
@@ -51,7 +66,7 @@ Darwin)
 	mkdir -p "$app/Contents/"{MacOS,Resources} "$work/icon.iconset"
 	build "" "$app/Contents/MacOS/$name"
 	sed "s/VERSION/$version/" packaging/Info.plist >"$app/Contents/Info.plist"
-	cp LICENSE "$app/Contents/Resources/"
+	cp LICENSE "$licenses" "$app/Contents/Resources/"
 	for size in 16 32 128 256 512; do
 		sips -z $size $size packaging/icon-macos.png --out "$work/icon.iconset/icon_${size}x$size.png" >/dev/null
 		sips -z $((size * 2)) $((size * 2)) packaging/icon-macos.png --out "$work/icon.iconset/icon_${size}x$size@2x.png" >/dev/null
@@ -66,6 +81,7 @@ Darwin)
 	sed "s/VERSION_COMMAS/${version//./,},0/; s/VERSION_TEXT/\"$version\"/" packaging/windows.rc >packaging/resource.rc
 	(cd packaging && windres -O coff -i resource.rc -o "../$resource")
 	build "-H windowsgui" "dist/Tequila-$version-windows-$(go env GOARCH).exe"
+	cp "$licenses" "dist/Tequila-$version-windows-licenses.txt"
 	rm "$resource" packaging/resource.rc
 	;;
 esac
