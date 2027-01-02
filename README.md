@@ -2,9 +2,16 @@
 
 A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macOS. It is a single native program with no embedded browser, so it opens quickly and leaves your memory to the game.
 
-![The launcher showing all instances, with the selected one on the right](docs/images/play.jpg)
+![The launcher showing all instances, with the selected one on the right](docs/images/instances.jpg)
 
 > **First release.** Tequila is new, so keep a backup of worlds you care about, and [tell us](https://github.com/froyln/tequila-launcher/issues) what goes wrong. Playing needs a Microsoft account that owns the game.
+
+| | |
+| --- | --- |
+| [![Modpacks from Modrinth, with the versions of the chosen one](docs/images/discover.jpg)](docs/images/discover.jpg) | [![The mods of an instance, three of them selected to update together](docs/images/mods.jpg)](docs/images/mods.jpg) |
+| **Discover** mods, modpacks, shaders and more | **Mods** on, off or updated, many at once |
+| [![A collection of skins, one of them turned around in 3D](docs/images/skins.jpg)](docs/images/skins.jpg) | [![Three capes, one of them shown as an elytra](docs/images/elytra.jpg)](docs/images/elytra.jpg) |
+| **Skins** that you wear with a click | **Capes**, also as an elytra |
 
 ## Features
 
@@ -14,14 +21,15 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Press Play and it works.** The launcher gets Minecraft, the right Java and the mod loader by itself, and shows how far it is. If the game crashes, Tequila shows its log, says why when it knows, and offers a fix such as more memory or a repair.
 - **Your own Java settings.** Choose the memory, Java, its options and the size of the window for each instance, or leave it all alone.
 - **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D, a cape as an elytra too. Wear them in the game with a click. Type a player's name to see the skins and capes they have worn.
+- **Several accounts.** Sign in with more than one Microsoft account and change between them.
 - **Screenshots.** Browse the pictures from all your instances in one place.
-- **Two designs.** Fill the window with worlds, or switch to a minimal one with small icons on a plain background.
+- **Two designs.** A minimal one with small icons on a plain background, or [one that fills the window with worlds](docs/images/worlds.jpg).
 - **Your layout.** Put the side bar and the tabs on the side you like or turn the side bar off, choose what it shows, pick one of five instance sizes, and set the colour, background and size of the interface.
-- **Themes.** Change colours, corners, buttons, font and background with a theme: install one from the community, import a file, or make your own and share it.
+- **Themes.** Change colours, corners, buttons, font and background with a theme: install one from the [community](#themes), import a file, or make your own and share it.
 - **Your language.** English, Spanish, Portuguese, Chinese or Japanese, the same as your system or as you choose.
 - **Any version.** Pick from every Minecraft release, snapshot and beta, with Fabric, Quilt, Forge, NeoForge, Cleanroom, Legacy Fabric, Ornithe, Babric, Rift, LiteLoader or no mod loader. Leave the version of the loader to the launcher, or choose it yourself.
 - **Modrinth, CurseForge and FTB.** Search mods, modpacks, resource packs, shaders and data packs. Filter by category, Minecraft version and mod loader, or by what fits one of your instances.
-- **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs, shaders and data packs off and on, remove them, or update them all at once, those you added by hand as well if Modrinth has them. Data packs go into the world you choose.
+- **Mods in one click.** Install a mod and what it needs comes with it. Turn mods, resource packs, shaders and data packs off and on, or remove them. Select several to do it together, or update them all at once, those you added by hand as well if Modrinth has them. Data packs go into the world you choose.
 - **Warned before it crashes.** Tequila reads your mods, those you added by hand as well, and tells you before the game starts if one is missing, there twice, or made for another loader or Minecraft version. A click looks for the one that is missing.
 - **Modpacks.** Install a pack from Modrinth, CurseForge or FTB and get an instance that is ready to play, or use a pack file that you already have. Update it later without losing the settings you changed.
 - **Bring your instances.** Copy them from Prism Launcher, MultiMC or the Modrinth App with their worlds, mods and settings. The originals stay as they are.
@@ -30,7 +38,19 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Play time.** See how long you have played each instance and when you last did, and sort by it. The hours from Prism Launcher, MultiMC and the Modrinth App come along when you import.
 - **Shared mods.** Instances with the same mods keep one copy together, which saves space and downloads. **Settings**, **Files** does the same for instances that you already have.
 - **Safe removal.** What you remove goes to the trash, so a misclick does not cost you a world. Put it back with a click, or delete it for good to free the space.
-- **Portable if you want it.** Keep all launcher data in any folder you choose.
+- **Light.** Nothing is drawn while nothing changes, so an open launcher leaves the processor alone.
+- **Portable if you want it.** Take the launcher and everything in it along on a USB stick. See [Portable](#portable).
+
+## Themes
+
+| | | |
+| --- | --- | --- |
+| [![Paper, a light theme with round cards](docs/images/theme-paper.jpg)](docs/images/theme-paper.jpg) | [![Quarry, a theme with pixel letters and a stone wall](docs/images/theme-quarry.jpg)](docs/images/theme-quarry.jpg) | [![Terminal, a theme in green on black](docs/images/theme-terminal.jpg)](docs/images/theme-terminal.jpg) |
+| Paper | Quarry | Terminal |
+
+Open **Settings**, **Themes** to see the themes of the community and put one on with a click. They come from [tequila-themes](https://github.com/froyln/tequila-themes), and are only colours, shapes and a picture, so they cannot run anything.
+
+To make your own, choose **Make a theme** there, which starts from the look that you have now, or start from the [template](https://github.com/froyln/tequila-theme-template). When you like it, [send it in](https://github.com/froyln/tequila-themes/blob/main/CONTRIBUTING.md) and everybody finds it in their launcher.
 
 ## Install
 
@@ -43,6 +63,8 @@ Get the file for your system from the [latest release](https://github.com/froyln
 | macOS, Intel | `macos-amd64.zip` | The same |
 | Debian, Ubuntu | `amd64.deb` | `sudo apt install ./tequila-launcher_*_amd64.deb` |
 | Any other Linux | `linux-amd64.tar.gz` | `tar xzf tequila-launcher-*-linux-amd64.tar.gz -C ~/.local --strip-components=1` |
+
+To take Tequila along without installing it, get a file with `portable` in its name. See [Portable](#portable).
 
 The files are not signed, as that costs money every year, so the system warns you the first time. On Windows choose **More info** and then **Run anyway**. On macOS try to open Tequila once, then go to **System Settings**, **Privacy & Security** and choose **Open Anyway**. `checksums.txt` lets you check that a file arrived as it was made.
 
@@ -116,6 +138,18 @@ On macOS, use Command in place of Ctrl.
 | macOS | `~/Library/Application Support/tequila-launcher` |
 
 To use a different folder, set the `TEQUILA_HOME` environment variable before starting the launcher.
+
+### Portable
+
+Tequila keeps everything beside itself when there is a folder named `tequila-data` next to it. Move the two together, to a USB stick for example, and your instances, mods, worlds and settings come along.
+
+| System | How to get it |
+| --- | --- |
+| Windows | Unpack `windows-amd64-portable.zip` and open `Tequila.exe` |
+| Linux | Unpack `linux-amd64-portable.tar.gz` and start `tequila-launcher` |
+| macOS | Move Tequila to a folder that you like and make a folder `tequila-data` beside it |
+
+To take along what you already have, copy the contents of the folder above into `tequila-data` while Tequila is closed. Your sign-in stays in the safe place that each system has for passwords, so sign in once on every computer.
 
 ---
 
