@@ -205,6 +205,7 @@ type job struct {
 	copies  bool   // it is an import from another launcher
 	exports bool   // it makes a modpack from an instance
 	does    string // what it does with a world
+	silent  bool   // the user has not asked for it
 }
 
 func (j *job) verb() string {

@@ -114,6 +114,8 @@ type Settings struct {
 	// last one that the user heard of.
 	Quiet bool   `json:"quiet,omitempty"`
 	Told  string `json:"told,omitempty"`
+	// AutoUpdate installs new versions of the launcher without a question.
+	AutoUpdate bool `json:"autoUpdate,omitempty"`
 
 	// OpenLog opens the log of a game when it starts.
 	OpenLog bool `json:"openLog,omitempty"`

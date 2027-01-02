@@ -71,6 +71,7 @@ Four things keep memory low beyond that:
 | `internal/lang` | Built | The texts in other languages |
 | `internal/themes` | Built | Looks that others have made: reading, checking, sharing and the store of them |
 | `cmd/theme-index` | Built | Checks a folder of themes and prints the `index.json` of the store |
+| `internal/update` | Built | Puts a newer version of the launcher in the place of the one that runs |
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
 | `internal/auth` | Built | Microsoft sign-in, secrets in the keychain |
@@ -371,6 +372,14 @@ If the services cannot be reached or have problems of their own (`auth.Down`), a
 **Built.** `internal/web` is the only package that makes requests. It sets the `User-Agent`, limits response size, and retries twice on 429 and 5xx, waiting as long as `Retry-After` or `X-Ratelimit-Reset` asks. If that is more than ten seconds it reports the error instead of appearing stuck. Every call takes a context, so leaving a view or typing another search cancels work in flight. A server may send the launcher elsewhere, but an API key only goes along to servers of the same site, what was posted only goes to that site too, and nothing goes from HTTPS to HTTP.
 
 The window asks GitHub at its start whether there is a newer release (`ui/news.go`), which Settings can turn off. `web.Version` is the only place with the launcher's own number.
+
+**Updates.** `internal/update` gets the file of a release for this system and prepares it in a folder `.tequila-update-*` beside the program, so that the exchange is only a rename:
+
+1. The download has to match the SHA-256 that GitHub gives for it. That protects against damage, not against somebody who can change the releases, as nothing is signed.
+2. The new program is started with `--version` and has to answer with the number of the release. So every version has to know `--version`, which CI checks.
+3. Linux replaces the file in one step. Windows does not let go of a running program, and an app on macOS is a folder, so there the old one moves away first and comes back if something is wrong. `Finish` keeps the launcher from ending in between, and `CleanUp` deletes the old one at the next start.
+
+The button starts the launcher again, unless a game runs or something is being installed. Automatic updates, which are off until the user wants them, work in the background and wait for the next start. Where the program cannot be replaced, as with the `.deb` or in a folder that the user may not write, there is only the web page.
 
 The Minecraft version list is cached on disk. It is shown at once from the cache and refreshed in the background, so creating an instance works offline.
 

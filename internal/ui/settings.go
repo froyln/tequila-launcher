@@ -44,7 +44,7 @@ type prefs struct {
 	source                                           choice
 	loader, language                                 clickable
 	animate, gifs, snapshots, look, newer            clickable
-	choose, openLog, themes                          clickable
+	choose, openLog, themes, auto, restart           clickable
 	parts                                            [13]clickable
 	memory                                           stepper
 
@@ -233,8 +233,15 @@ func (p *prefs) update(gtx layout.Context, a *App) {
 		s.Quiet, save = !s.Quiet, true
 		a.lookForNews()
 	}
+	if p.auto.Clicked(gtx) {
+		s.AutoUpdate, save = !s.AutoUpdate, true
+		a.lookForNews()
+	}
+	if p.restart.Clicked(gtx) {
+		a.restart()
+	}
 	if p.newer.Clicked(gtx) {
-		a.open(latestPage)
+		a.getNews()
 	}
 	if save {
 		a.saveSettings()
@@ -478,12 +485,32 @@ func (p *prefs) layout(gtx layout.Context, a *App) layout.Dimensions {
 			setting(lang.T("Not signed in"), lang.T("Minecraft needs the Microsoft account that owns it. Your password stays between you and Microsoft."), add(lang.T("Sign in"), gold))
 		}
 	case sectionFiles:
-		if a.news != "" {
-			setting(lang.T("Tequila %s is out", a.news), lang.T("Close Tequila before you install it. Your instances stay as they are."), func(gtx layout.Context) layout.Dimensions {
+		switch v := a.news.release.Version; {
+		case a.news.ready != "":
+			setting(lang.T("Tequila %s is ready", a.news.ready), lang.T("It is used the next time you open Tequila."), func(gtx layout.Context) layout.Dimensions {
+				return t.button(gtx, &p.restart, gold, nil, lang.T("Restart now"))
+			})
+		case v != "" && a.canUpdate():
+			setting(lang.T("Tequila %s is out", v), lang.T("Tequila closes and opens again as the new version. Your instances stay as they are."), func(gtx layout.Context) layout.Dimensions {
+				if j := a.jobs[updateKey]; j != nil {
+					verb := lang.T("Cancel")
+					if j.silent {
+						verb = lang.T("Updating")
+					}
+					text, _ := a.progress(gtx, updateKey, verb)
+					return t.button(gtx, &p.newer, stone, nil, text)
+				}
+				return t.button(gtx, &p.newer, gold, nil, lang.T("Update"))
+			})
+		case v != "":
+			setting(lang.T("Tequila %s is out", v), lang.T("Close Tequila before you install it. Your instances stay as they are."), func(gtx layout.Context) layout.Dimensions {
 				return t.button(gtx, &p.newer, gold, nil, lang.T("Open page"))
 			})
 		}
 		setting(lang.T("Tequila %s", web.Version), lang.T("When it starts, it can ask GitHub whether there is a newer version."), check(&p.look, !s.Quiet, lang.T("Look for new versions")))
+		if a.news.possible && !s.Quiet {
+			setting(lang.T("Automatic updates"), lang.T("New versions are installed while you use Tequila. They are there the next time you open it."), check(&p.auto, s.AutoUpdate, lang.T("Update by itself")))
+		}
 		setting(lang.T("Log"), lang.T("What the game writes while it runs."), check(&p.openLog, s.OpenLog, lang.T("Open when a game starts")))
 		setting(lang.T("Data folder"), string(a.dir), func(gtx layout.Context) layout.Dimensions {
 			return t.button(gtx, &p.folder, stone, &iconFolder, lang.T("Open folder"))

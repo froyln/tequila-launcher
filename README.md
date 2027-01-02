@@ -39,6 +39,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Shared mods.** Instances with the same mods keep one copy together, which saves space and downloads. **Settings**, **Files** does the same for instances that you already have.
 - **Safe removal.** What you remove goes to the trash, so a misclick does not cost you a world. Put it back with a click, or delete it for good to free the space.
 - **Light.** Nothing is drawn while nothing changes, so an open launcher leaves the processor alone.
+- **Keeps itself up to date.** Tequila tells you about a new version and installs it with a click, or by itself if you turn on **Automatic updates** in **Settings**, **Files**.
 - **Portable if you want it.** Take the launcher and everything in it along on a USB stick. See [Portable](#portable).
 
 ## Themes
@@ -67,6 +68,8 @@ Get the file for your system from the [latest release](https://github.com/froyln
 To take Tequila along without installing it, get a file with `portable` in its name. See [Portable](#portable).
 
 The files are not signed, as that costs money every year, so the system warns you the first time. On Windows choose **More info** and then **Run anyway**. On macOS try to open Tequila once, then go to **System Settings**, **Privacy & Security** and choose **Open Anyway**. `checksums.txt` lets you check that a file arrived as it was made.
+
+Tequila can update itself from then on, except when installed from the `.deb`: download the new one and install it the same way.
 
 ### From the source code
 

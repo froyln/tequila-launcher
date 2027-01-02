@@ -91,6 +91,8 @@ jobs:
             ditto -x -k dist/*.zip /Applications
             app=/Applications/Tequila.app/Contents/MacOS/tequila-launcher ;;
           esac
+          # Updates ask a new version this before they use it.
+          test "$("$app" --version)" = "$(sed -n 's|^const Version = "\(.*\)"|\1|p' internal/web/web.go)"
           "$app" 2>seen/errors.txt &
           pid=$!
           sleep 15

@@ -6,8 +6,6 @@ import (
 )
 
 // launcher is kept here, as the lock ends when the file is closed.
-//
-//lint:ignore U1000 it is only there to be kept
 var launcher *os.File
 
 // Lock claims the data folder until the program ends, however it ends. It
@@ -22,4 +20,12 @@ func (d Dir) Lock() bool {
 		launcher = f
 	}
 	return free
+}
+
+// Unlock gives the data folder to another copy of the launcher.
+func (d Dir) Unlock() {
+	if launcher != nil {
+		launcher.Close()
+		launcher = nil
+	}
 }

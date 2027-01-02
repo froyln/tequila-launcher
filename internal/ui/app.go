@@ -44,6 +44,7 @@ import (
 	"github.com/froyln/tequila-launcher/internal/scene"
 	"github.com/froyln/tequila-launcher/internal/soft"
 	"github.com/froyln/tequila-launcher/internal/themes"
+	"github.com/froyln/tequila-launcher/internal/update"
 )
 
 type page int
@@ -126,8 +127,7 @@ type App struct {
 	fetchWorn     func(ctx context.Context, player string) (mojang.Worn, error)
 	fetchPast     func(ctx context.Context, player string) (crafty.History, error)
 
-	latest      func(context.Context) string // only in the real window, as it asks GitHub
-	news        string                       // a newer version of the launcher
+	news        news
 	toast       toast
 	enter       glide           // slides a page in
 	slide       glide           // how far the panel is open, in percent
@@ -224,8 +224,9 @@ func Run(dir core.Dir) error {
 	a.saveAs = files.CreateFile
 	a.quit = func() { w.Perform(system.ActionClose) }
 	a.title.wanted, a.title.do = light && bare, w.Perform
-	a.latest = latest
+	a.news.latest, a.news.install, a.news.possible = update.Newest, update.Install, update.Possible()
 	a.lookForNews()
+	go update.CleanUp()
 	var undo func()
 	if !light {
 		undo = oneDriver()
@@ -251,6 +252,11 @@ func Run(dir core.Dir) error {
 			if a.settings.Selected != a.library.selected {
 				a.settings.Selected = a.library.selected
 				a.saveSettings()
+			}
+			update.Finish()
+			if a.news.restart && e.Err == nil {
+				dir.Unlock()
+				return update.Restart()
 			}
 			return e.Err
 		case app.ConfigEvent:
@@ -351,7 +357,11 @@ func (a *App) mayClose() bool {
 			preparing = append(preparing, r)
 		}
 	}
-	if a.leaving || len(a.jobs) == 0 && len(preparing) == 0 {
+	waiting := len(a.jobs)
+	if j := a.jobs[updateKey]; j != nil && j.silent { // it is done at the next start
+		waiting--
+	}
+	if a.leaving || waiting == 0 && len(preparing) == 0 {
 		return true
 	}
 	a.ask(lang.T("Close Tequila now?"), lang.T("Something is still being downloaded, installed or copied. It stops if you close, and you can start it again later."), lang.T("Keep going"), lang.T("Close"), func() {
@@ -1106,13 +1116,23 @@ type toast struct {
 	since time.Time
 	slide glide
 	close clickable
-	tall  int // with the space around it, in the last frame
+
+	action string // what the button says, if it has one. It stays then
+	do     func()
+	button clickable
+
+	tall int // with the space around it, in the last frame
 }
 
 const toastTime = 6 * time.Second
 
 func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 	n, t := &a.toast, a.theme
+	if n.action != "" && n.button.Clicked(gtx) { // first, as it is a click on the message too
+		do := n.do
+		a.toast = toast{}
+		do()
+	}
 	if n.close.Clicked(gtx) {
 		n.text = ""
 	}
@@ -1125,7 +1145,7 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 		n.slide.to(gtx, hidden, 1) // start outside the window
 	}
 	target := float32(0)
-	if !n.bad {
+	if !n.bad && n.action == "" {
 		switch left := toastTime - gtx.Now.Sub(n.since); {
 		case left > 0:
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
@@ -1156,7 +1176,15 @@ func (a *App) layoutToast(gtx layout.Context, rest, panel image.Rectangle) {
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		}, pad(14, 16, func(gtx layout.Context) layout.Dimensions {
 			return row(gtx, layout.Rigid(mark), gap(14),
-				layout.Flexed(1, t.lines(5, body, medium, white, n.text)))
+				layout.Flexed(1, t.lines(5, body, medium, white, n.text)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if n.action == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Left: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return t.button(gtx, &n.button, gold, nil, n.action)
+					})
+				}))
 		}))
 	})
 	call := m.Stop()
