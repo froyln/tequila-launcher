@@ -93,7 +93,8 @@ Darwin)
 	build "-H windowsgui" "dist/Tequila-$version-windows-$(go env GOARCH).exe"
 	cp "$licenses" "dist/Tequila-$version-windows-licenses.txt"
 	cp "dist/Tequila-$version-windows-$(go env GOARCH).exe" "$portable/Tequila.exe"
-	powershell -NoProfile -Command "Compress-Archive -Path '$(cygpath -w "$portable")' -DestinationPath 'dist/Tequila-$version-windows-$(go env GOARCH)-portable.zip'"
+	# The tar of Windows, as Compress-Archive writes names that others cannot read.
+	"$(cygpath -S)/tar.exe" -a -cf "dist/Tequila-$version-windows-$(go env GOARCH)-portable.zip" -C "$(cygpath -w "$work")" Tequila
 	rm "$resource" packaging/resource.rc
 	;;
 esac
