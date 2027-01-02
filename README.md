@@ -42,6 +42,39 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Keeps itself up to date.** Tequila tells you about a new version and installs it with a click, or by itself if you turn on **Automatic updates** in **Settings**, **Files**.
 - **Portable if you want it.** Take the launcher and everything in it along on a USB stick. See [Portable](#portable).
 
+## Performance
+
+Each launcher was opened with 15 instances in a window of 1920x1080 and then left alone. Lower is better.
+
+| | Tequila 1.1.0 | MultiMC 5.0.4344 | Prism Launcher 12.0.0 | Modrinth App 0.24.2 |
+| --- | ---: | ---: | ---: | ---: |
+| Memory while open | **34 MB** | 101 MB | 117 MB | 481 MB |
+| Until the window appears | **0.08 s** | 0.42 s | 0.41 s | 1.23 s |
+| Processor time to start | **0.34 s** | 0.43 s | 0.55 s | 4.29 s |
+
+With nothing to do, all four leave the processor alone. Moving the mouse over the instances costs Tequila, MultiMC and Prism Launcher about the same, 4 % of one core.
+
+<details>
+<summary>The computer, and how it was measured</summary>
+
+| | |
+| --- | --- |
+| Processor | AMD Ryzen 5 2600, 6 cores and 12 threads |
+| Memory | 16 GB |
+| Graphics card | NVIDIA GeForce GTX 1660 SUPER, driver 620.85.02 |
+| Disk | Kingston NV3 1 TB, NVMe |
+| Mainboard | Gigabyte B450M H |
+| System | CachyOS, Linux 7.4.0 |
+
+- Measured on 1 January 2027. The numbers are the middle one of five rounds, in which the launchers took turns and only one was open at a time. Each had been opened before, so the files were already in memory.
+- They ran in Sway on a screen that is not shown, MultiMC through Xwayland, as it does not support Wayland.
+- Memory is the proportional set size (PSS) of all processes of a launcher, about ten seconds after its start. What programs share is divided between them.
+- Processor time is that of the first ten seconds or so, added up over all cores.
+- Nobody was signed in. Prism Launcher then first shows a window that asks for an account, and that is the one that was timed.
+- Other programs were open on the computer. On another computer or system the numbers will differ.
+
+</details>
+
 ## Themes
 
 | | | |
