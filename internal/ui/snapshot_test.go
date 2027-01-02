@@ -231,6 +231,7 @@ func TestLibrary(t *testing.T) {
 	s.click("Mod loader: None")
 	s.click("Fabric")
 	s.click("Frozen night")
+	s.waitFor("the loader to answer", func() bool { return a.form.ready() }) // the button is grey until then
 	s.click("Create instance")
 	s.waitFor("the instance", func() bool { return a.page == pageLibrary && l.current() != nil })
 	beans := l.current().Instance
