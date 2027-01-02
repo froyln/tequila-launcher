@@ -4,7 +4,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 
 ![The launcher showing all instances, with the selected one on the right](docs/images/play.jpg)
 
-> **Early development.** You can create and organise instances, and install modpacks, mods, resource packs, shaders and data packs. Playing needs a Microsoft account that owns the game, and signing in still waits for approval by Mojang. Wearing a skin or cape in the game is not available yet.
+> **First release.** Tequila is new, so keep a backup of worlds you care about, and [tell us](https://github.com/froyln/tequila-launcher/issues) what goes wrong. Playing needs a Microsoft account that owns the game.
 
 ## Features
 
@@ -13,7 +13,7 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Everything in one place.** See all your instances at once, sorted into groups, in the order you like, and searchable. Edit, duplicate, open the folder or remove from the side bar, a right-click or the keyboard.
 - **Press Play and it works.** The launcher gets Minecraft, the right Java and the mod loader by itself, and shows how far it is. If the game crashes, Tequila shows its log, says why when it knows, and offers a fix such as more memory or a repair.
 - **Your own Java settings.** Choose the memory, Java, its options and the size of the window for each instance, or leave it all alone.
-- **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D. Type a player's name to see the skins and capes they have worn.
+- **Skins and capes.** Keep a collection, see the ones you used recently, and turn each one around in 3D, a cape as an elytra too. Wear them in the game with a click. Type a player's name to see the skins and capes they have worn.
 - **Screenshots.** Browse the pictures from all your instances in one place.
 - **Two designs.** Fill the window with worlds, or switch to a minimal one with small icons on a plain background.
 - **Your layout.** Put the side bar and the tabs on the side you like or turn the side bar off, choose what it shows, pick one of five instance sizes, and set the colour, background and size of the interface.
@@ -32,13 +32,23 @@ A fast, lightweight Minecraft: Java Edition launcher for Linux, Windows and macO
 - **Safe removal.** What you remove goes to the trash, so a misclick does not cost you a world. Put it back with a click, or delete it for good to free the space.
 - **Portable if you want it.** Keep all launcher data in any folder you choose.
 
-## Planned
-
-- Playing with your Microsoft account
-
 ## Install
 
-There are no prebuilt downloads yet. With [Go](https://go.dev/dl/) 1.26 or newer:
+Get the file for your system from the [latest release](https://github.com/froyln/tequila-launcher/releases/latest). Java comes by itself when you first play.
+
+| System | File | To install |
+| --- | --- | --- |
+| Windows | `windows-amd64.exe` | Put it where you like and open it |
+| macOS, Apple chip | `macos-arm64.zip` | Open it and move Tequila to Applications |
+| macOS, Intel | `macos-amd64.zip` | The same |
+| Debian, Ubuntu | `amd64.deb` | `sudo apt install ./tequila-launcher_*_amd64.deb` |
+| Any other Linux | `linux-amd64.tar.gz` | `tar xzf tequila-launcher-*-linux-amd64.tar.gz -C ~/.local --strip-components=1` |
+
+The files are not signed, as that costs money every year, so the system warns you the first time. On Windows choose **More info** and then **Run anyway**. On macOS try to open Tequila once, then go to **System Settings**, **Privacy & Security** and choose **Open Anyway**. `checksums.txt` lets you check that a file arrived as it was made.
+
+### From the source code
+
+With [Go](https://go.dev/dl/) 1.26 or newer:
 
 ```sh
 go install github.com/froyln/tequila-launcher/cmd/tequila-launcher@latest

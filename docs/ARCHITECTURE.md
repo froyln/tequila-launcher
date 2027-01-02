@@ -73,7 +73,7 @@ Four things keep memory low beyond that:
 | `cmd/theme-index` | Built | Checks a folder of themes and prints the `index.json` of the store |
 | `internal/ui` | Built | Everything on screen |
 | `internal/launch` | Built | Version files, libraries, assets, Java, mod loaders, the command line, running the game, its log |
-| `internal/auth` | Built, waits for approval | Microsoft sign-in, secrets in the keychain |
+| `internal/auth` | Built | Microsoft sign-in, secrets in the keychain |
 | `internal/mods` | Built | Installing modpacks, and mods, resource packs, shaders and data packs with what they need. The list of them, updates |
 | `internal/migrate` | Built | Finds the instances of Prism Launcher, MultiMC and the Modrinth App, and copies them |
 | `internal/sqlite` | Built | Reads tables of SQLite databases, for the Modrinth App |
@@ -323,7 +323,7 @@ Not translated are names, what authors wrote about their mods, and values in fil
 
 ## Sign-in
 
-**Built** in `internal/auth`, but without a client ID yet, so releases cannot sign in. Nothing can be played without an account; only the tests in `internal/launch` start the demo. All launchers use the same chain:
+**Built** in `internal/auth`. Nothing can be played without an account; only the tests in `internal/launch` start the demo. All launchers use the same chain:
 
 | Step | Request | Gives |
 | --- | --- | --- |
@@ -334,7 +334,7 @@ Not translated are names, what authors wrote about their mods, and values in fil
 | 5 | `GET /minecraft/profile` | Name and UUID. Error 404 means that the account does not own the game |
 
 - **Flow for step 1.** Authorization code with PKCE, opened in the user's own browser and returning to a temporary listener on `127.0.0.1`. No password ever enters the launcher.
-- **Client ID.** The project needs its own Microsoft Entra application. Applications created since May 2023 must also be [approved by Mojang](https://help.minecraft.net/hc/en-us/articles/16254801392141); until then step 4 returns 403. This has a waiting time outside our control. The client ID is public and there is no client secret. It is set at build time with `-ldflags "-X github.com/froyln/tequila-launcher/internal/auth.ClientID=..."`.
+- **Client ID.** The project needs its own Microsoft Entra application. Applications created since May 2023 must also be [approved by Mojang](https://help.minecraft.net/hc/en-us/articles/16254801392141), as ours is; until then step 4 returns 403. The client ID is public and in the code, and there is no client secret. A fork needs its own, which it can set at build time with `-ldflags "-X github.com/froyln/tequila-launcher/internal/auth.ClientID=..."`.
 - **Errors.** Step 3 returns `XErr` codes that need plain explanations: `2148916233` no Xbox profile, `2148916235` region not supported, `2148916236` and `2148916237` adult verification needed, `2148916238` child account that must join a family.
 
 ### Storing tokens
